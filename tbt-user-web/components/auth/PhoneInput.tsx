@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import {
   AsYouType,
   getCountries,
@@ -80,12 +80,28 @@ export function readPhoneInput(text: string, current: CountryCode): PhoneValue {
 }
 
 /** Every country, by name. */
-export function countryOptions() {
+function countryOptions() {
   let names: Intl.DisplayNames | null = null;
   try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
   return getCountries()
     .map((code) => ({ code, name: names?.of(code) ?? code, dial: getCountryCallingCode(code) }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const noSubscription = () => () => {};
+
+/**
+ * The country list for a <select>. Node and the browser name and sort some
+ * countries differently ("Hong Kong SAR China" / "Hong Kong"), so the server
+ * render and hydration use only the default country; the browser then fills in
+ * the rest.
+ */
+export function useCountryOptions() {
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+  return useMemo(() => {
+    const all = countryOptions();
+    return hydrated ? all : all.filter((c) => c.code === DEFAULT_PHONE.country);
+  }, [hydrated]);
 }
 
 interface Props {
@@ -99,7 +115,7 @@ interface Props {
 }
 
 export function PhoneInput({ value, onChange, onFocus, onBlur, placeholder = "Mobile number", id, autoFocus }: Props) {
-  const countries = useMemo(countryOptions, []);
+  const countries = useCountryOptions();
 
   const display = value.national ? new AsYouType(value.country).input(value.national) : "";
 

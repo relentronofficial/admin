@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useCallback, useMemo, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Eye, EyeOff, Lock, ArrowRight, Loader2, Phone, User, Mail, Building2, MapPin, MessageSquare, Camera, Globe } from "lucide-react";
 import Link from "next/link";
 import apiClient from "@/lib/api/client";
 import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
-import { DEFAULT_PHONE, PhoneInput, countryOptions, formatPhoneInternational, phoneStatus, phoneStatusMessage, phoneToE164, type PhoneValue } from "./PhoneInput";
+import { DEFAULT_PHONE, PhoneInput, useCountryOptions, formatPhoneInternational, phoneStatus, phoneStatusMessage, phoneToE164, type PhoneValue } from "./PhoneInput";
 
 type Step = "form" | "otp";
 type FocusedField = "firstName" | "lastName" | "phone" | "email" | "password" | "businessName" | "businessType" | "country" | "city" | "state" | "otp" | null;
@@ -52,7 +52,7 @@ export function SignupScreen() {
   // Country follows the phone's country until the member picks one.
   const [country, setCountry] = useState<string>(DEFAULT_PHONE.country);
   const countryPicked = useRef(false);
-  const countries = useMemo(countryOptions, []);
+  const countries = useCountryOptions();
   const { states, cities, stateIsText, cityIsText } = useLocationOptions(country, state);
   const changeCountry = (c: string) => { setCountry(c); setState(""); setCity(""); };
   const changePhone = (v: PhoneValue) => {
