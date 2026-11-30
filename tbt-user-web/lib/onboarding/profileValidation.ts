@@ -1,6 +1,9 @@
 // Onboarding wizard ("sign-up form") validation. Every field is required unless
 // an exemption applies:
 //   - "No GST"      → GST Number is not needed.
+//   - "No last name", "No Instagram", "No Facebook" → those fields are not needed.
+//   - "No business yet" → brand name, start date, team, address, revenue so far and GST are not needed.
+//   - Outside India → the pincode may be any postal code.
 //   - "No website"  → Website URL and Domain & Hosting Details are not needed.
 //   - Marketing channel "None" only → Marketing Channel Name is not needed.
 //   - Team / video-editing details are asked only when the member answered "In-house" / "Yes".
@@ -11,6 +14,10 @@ export type Profile = Record<string, any>;
 export interface Exemptions {
   noGst: boolean;
   noWebsite: boolean;
+  noLastName?: boolean;
+  noBusiness?: boolean;
+  noInstagram?: boolean;
+  noFacebook?: boolean;
 }
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -53,6 +60,7 @@ export const FIELD_LABELS: Record<string, string> = {
 export const fieldLabel = (key: string) => FIELD_LABELS[key] ?? key;
 
 const PINCODE_RE = /^[1-9]\d{5}$/;
+const POSTAL_RE = /^[A-Z0-9][A-Z0-9 -]{1,11}$/i;
 // 15-character GSTIN: 2-digit state code, PAN (5 letters, 4 digits, 1 letter), entity number, "Z", checksum.
 const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const URL_RE = /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/\S*)?$/i;
@@ -77,7 +85,7 @@ export function profileStepErrors(p: Profile, ex: Exemptions, today = new Date()
 
   if (!text(p, "profilePhotoUrl")) e.profilePhotoUrl = "Profile photo is required.";
   req("firstName", "First name is required");
-  req("lastName", "Last name is required");
+  if (!ex.noLastName) req("lastName", "Last name is required (or tick “No last name”)");
 
   const dob = text(p, "dob");
   if (!dob) e.dob = "Date of birth is required";
@@ -93,15 +101,19 @@ export function profileStepErrors(p: Profile, ex: Exemptions, today = new Date()
   req("state", "State is required");
   req("city", "City is required");
   const pin = text(p, "pincode");
-  if (!pin) e.pincode = "Pincode is required";
+  const india = !text(p, "country") || text(p, "country") === "IN";
+  if (!pin) e.pincode = india ? "Pincode is required" : "Postal code is required (enter 00000 if your country has none)";
+  else if (!india) { if (!POSTAL_RE.test(pin)) e.pincode = "Enter a valid postal code"; }
   else if (!PINCODE_RE.test(pin)) e.pincode = "Enter a valid 6-digit pincode";
 
-  req("businessName", "Brand name is required");
+  if (!ex.noBusiness) req("businessName", "Brand name is required (or tick “No business yet”)");
   req("productServiceType", "Please select a business type");
-  const started = text(p, "businessStartedFrom");
-  if (!started) e.businessStartedFrom = "This field is required";
-  else if (ISO_DATE_RE.test(started) && new Date(started.slice(0, 10)) > today) e.businessStartedFrom = "This date can't be in the future";
-  req("teamSize", "Team size is required");
+  if (!ex.noBusiness) {
+    const started = text(p, "businessStartedFrom");
+    if (!started) e.businessStartedFrom = "This field is required";
+    else if (ISO_DATE_RE.test(started) && new Date(started.slice(0, 10)) > today) e.businessStartedFrom = "This date can't be in the future";
+    req("teamSize", "Team size is required");
+  }
 
   if (!ex.noWebsite) {
     const url = text(p, "websiteUrl");
@@ -109,16 +121,19 @@ export function profileStepErrors(p: Profile, ex: Exemptions, today = new Date()
     else if (!URL_RE.test(url)) e.websiteUrl = "Enter a valid website, e.g. https://yourbrand.com";
     req("domainHostingDetails", "Domain & hosting details are required (or tick “No website”)");
   }
-  req("businessAddress", "Business address is required");
-
-  req("annualTurnover", "Please select your revenue range");
+  if (!ex.noBusiness) {
+    req("businessAddress", "Business address is required");
+    req("annualTurnover", "Please select your revenue range");
+  }
   req("revenueGoalAfterTbt", "Revenue goal is required");
   req("goalAfter90Days", "Learning goal is required");
   if (p.preferredSessionMode == null || p.preferredSessionMode === "") e.preferredSessionMode = "Please select a session mode";
 
-  req("instagramLink", "Instagram link is required");
-  req("instagramStats", "Instagram stats are required");
-  req("facebookStats", "Facebook stats are required");
+  if (!ex.noInstagram) {
+    req("instagramLink", "Instagram link is required (or tick “No Instagram”)");
+    req("instagramStats", "Instagram stats are required (or tick “No Instagram”)");
+  }
+  if (!ex.noFacebook) req("facebookStats", "Facebook stats are required (or tick “No Facebook”)");
 
   const channels: string[] = Array.isArray(p.marketingChannels) ? p.marketingChannels : [];
   if (!channels.length) e.marketingChannels = "Select at least one channel (or “None”)";
@@ -130,7 +145,7 @@ export function profileStepErrors(p: Profile, ex: Exemptions, today = new Date()
   if (p.hasVideoEditing == null) e.hasVideoEditing = "Please select an option";
   else if (p.hasVideoEditing === true) req("videoEditingDetails", "Please describe your video editing setup");
 
-  if (!ex.noGst) {
+  if (!ex.noGst && !ex.noBusiness) {
     const gst = normalizeGst(p.gstNumber);
     if (!gst) e.gstNumber = "GST number is required (or tick “No GST”)";
     else if (!GST_RE.test(gst)) e.gstNumber = "Enter a valid 15-character GST number, e.g. 22AAAAA0000A1Z5";

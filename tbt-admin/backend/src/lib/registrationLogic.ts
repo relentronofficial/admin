@@ -111,3 +111,67 @@ export function checkSignupPhotoUrl(
   }
   return { ok: true, url };
 }
+
+// ── Required sign-up details ──────────────────────────────────────────────────
+// Every field on the sign-up form is mandatory. Two of them not everyone has,
+// so the member may say so instead of filling them in:
+//   - noLastName: "I don't use a last name"
+//   - noBusiness: "I haven't started a business yet" → no business name
+// Both answers are stored (member_profile_extras), so "not applicable" is never
+// confused with "not filled in".
+
+export interface SignupDetails {
+  firstName: string;
+  lastName: string | null;
+  businessName: string | null;
+  productServiceType: string;
+  country: string;
+  state: string;
+  city: string;
+  hasLastName: boolean;
+  hasBusiness: boolean;
+}
+
+const MAX_SIGNUP_FIELD = 150;
+
+/**
+ * The checked sign-up details, or the first problem. App versions without a
+ * country field get the phone number's country (India if unknown).
+ */
+export function checkSignupDetails(
+  body: Record<string, unknown>,
+  phoneCountry: string | null = null,
+): { ok: true; details: SignupDetails } | { ok: false; field: string; error: string } {
+  const read = (k: string) => (typeof body[k] === 'string' ? (body[k] as string).trim() : '');
+  const hasLastName = body.noLastName !== true;
+  const hasBusiness = body.noBusiness !== true;
+  const required: Array<[field: string, label: string]> = [
+    ['firstName', 'First name'],
+    ...(hasLastName ? [['lastName', 'Last name'] as [string, string]] : []),
+    ...(hasBusiness ? [['businessName', 'Business name'] as [string, string]] : []),
+    ['productServiceType', 'Business type'],
+    ['state', 'State'],
+    ['city', 'City'],
+  ];
+  for (const [field, label] of required) {
+    const v = read(field);
+    if (!v) return { ok: false, field, error: `${label} is required` };
+    if (v.length > MAX_SIGNUP_FIELD) return { ok: false, field, error: `${label} is too long` };
+  }
+  const country = read('country').toUpperCase() || phoneCountry || 'IN';
+  if (!/^[A-Z]{2}$/.test(country)) return { ok: false, field: 'country', error: 'Please select your country' };
+  return {
+    ok: true,
+    details: {
+      firstName: read('firstName'),
+      lastName: hasLastName ? read('lastName') : null,
+      businessName: hasBusiness ? read('businessName') : null,
+      productServiceType: read('productServiceType'),
+      country,
+      state: read('state'),
+      city: read('city'),
+      hasLastName,
+      hasBusiness,
+    },
+  };
+}

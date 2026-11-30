@@ -79,6 +79,15 @@ export function readPhoneInput(text: string, current: CountryCode): PhoneValue {
   return { country: current, national: digits };
 }
 
+/** Every country, by name. */
+export function countryOptions() {
+  let names: Intl.DisplayNames | null = null;
+  try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
+  return getCountries()
+    .map((code) => ({ code, name: names?.of(code) ?? code, dial: getCountryCallingCode(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 interface Props {
   value: PhoneValue;
   onChange: (v: PhoneValue) => void;
@@ -90,13 +99,7 @@ interface Props {
 }
 
 export function PhoneInput({ value, onChange, onFocus, onBlur, placeholder = "Mobile number", id, autoFocus }: Props) {
-  const countries = useMemo(() => {
-    let names: Intl.DisplayNames | null = null;
-    try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
-    return getCountries()
-      .map((code) => ({ code, name: names?.of(code) ?? code, dial: getCountryCallingCode(code) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, []);
+  const countries = useMemo(countryOptions, []);
 
   const display = value.national ? new AsYouType(value.country).input(value.national) : "";
 

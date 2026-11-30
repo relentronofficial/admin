@@ -7,6 +7,7 @@ import {
   canReviewOnboarding,
   canSubmitOnboarding,
   checkOnboardingReadyToSubmit,
+  missingFullProfileFields,
   detectProfilePhotoType,
   hasProfilePhoto,
   MAX_PROFILE_PHOTO_BYTES,
@@ -177,5 +178,54 @@ describe('profile photo (mandatory in onboarding)', () => {
     expect(approvalMissingProfilePhoto({ createdBy: null, profilePhotoUrl: 'https://cdn/x.jpg' })).toBe(false);
     expect(approvalMissingProfilePhoto({ createdBy: null, profilePhotoUrl: null, suppliedPhotoUrl: 'https://cdn/y.jpg' })).toBe(false);
     expect(approvalMissingProfilePhoto({ createdBy: 'admin-1', profilePhotoUrl: null })).toBe(false);
+  });
+});
+
+describe('full required list (form with the "I don\'t have one" choices)', () => {
+  const FULL: Record<string, unknown> = {
+    profilePhotoUrl: 'https://cdn.example.com/p.jpg', firstName: 'Asha', lastName: 'Kumar', dob: new Date('1990-01-01'), gender: 'female',
+    state: 'Tamil Nadu', city: 'Chennai', pincode: '600001', businessName: 'Asha Foods', productServiceType: 'Product-based',
+    businessStartedFrom: '2020-01-01', teamSize: '5', businessAddress: '1 Main Road', annualTurnover: '0-10L',
+    revenueGoalAfterTbt: '50L', goalAfter90Days: 'Grow', preferredSessionMode: 'online',
+    instagramLink: '@asha', instagramStats: '1k', facebookStats: '500', marketingChannels: ['SEO'], marketingChannelName: 'Blog',
+    hasMarketingTeam: false, hasVideoEditing: false, hasWebsite: true, weeklyWebsiteOrders: 0,
+    hasGst: true, gstNumber: '33ABCDE1234F1Z5', currentChallenges: ['a', 'b', 'c'],
+  };
+  const missing = (over: object) => missingFullProfileFields({ ...FULL, ...over });
+
+  it('a complete profile is ready', () => {
+    expect(missing({})).toEqual([]);
+    expect(checkOnboardingReadyToSubmit(FULL, 1).valid).toBe(true);
+  });
+
+  it('each field is required, whitespace counts as empty', () => {
+    for (const k of ['lastName', 'dob', 'pincode', 'businessAddress', 'teamSize', 'instagramLink', 'facebookStats', 'annualTurnover', 'marketingChannelName']) {
+      expect(missing({ [k]: k === 'dob' ? null : '  ' })).toEqual([k]);
+    }
+    expect(missing({ currentChallenges: ['a', '', 'c'] })).toEqual(['currentChallenges']);
+    expect(missing({ marketingChannels: [], marketingChannelName: '' })).toEqual(['marketingChannels']);
+  });
+
+  it('GST: required and valid, unless the member said they have none', () => {
+    expect(missing({ gstNumber: '' })).toEqual(['gstNumber']);
+    expect(missing({ gstNumber: '12345' })).toEqual(['gstNumber']);
+    expect(missing({ gstNumber: '', hasGst: false })).toEqual([]);
+  });
+
+  it('no last name, Instagram, Facebook or business: only their own fields are exempt', () => {
+    expect(missing({ lastName: null, hasLastName: false })).toEqual([]);
+    expect(missing({ instagramLink: '', instagramStats: '', hasInstagram: false })).toEqual([]);
+    expect(missing({ facebookStats: '', hasFacebook: false })).toEqual([]);
+    const noBusiness = { hasBusiness: false, businessName: null, businessStartedFrom: null, teamSize: null, businessAddress: null, annualTurnover: null, gstNumber: null, hasGst: false };
+    expect(missing(noBusiness)).toEqual([]);
+    expect(missing({ ...noBusiness, productServiceType: '' })).toEqual(['productServiceType']);
+  });
+
+  it('app versions that never asked about GST keep the minimal list; no-business members are not stuck on it', () => {
+    const minimal = { profilePhotoUrl: FULL.profilePhotoUrl, firstName: 'A', productServiceType: 'Coaching', city: 'C', state: 'S', hasGst: null };
+    expect(checkOnboardingReadyToSubmit({ ...minimal, businessName: 'B' }, 1).valid).toBe(true);
+    expect(checkOnboardingReadyToSubmit(minimal, 1).missingFields).toEqual(['businessName']);
+    expect(checkOnboardingReadyToSubmit({ ...minimal, hasBusiness: false }, 1).valid).toBe(true);
+    expect(checkOnboardingReadyToSubmit({ ...minimal, hasGst: false }, 1).missingFields).toContain('lastName');
   });
 });

@@ -55,7 +55,23 @@ export const onboardingUpdateSchema = z.object({
   websiteUrl: z.string().optional(),
   revenueGoalAfterTbt: z.string().optional(),
   watchedVideoSteps: z.array(z.string()).optional(),
+  country: z.string().regex(/^[A-Z]{2}$/, 'Please select your country').optional(),
+  hasLastName: z.boolean().optional(),
+  hasBusiness: z.boolean().optional(),
+  hasGst: z.boolean().optional(),
+  hasInstagram: z.boolean().optional(),
+  hasFacebook: z.boolean().optional(),
 }).strict();
+
+/** Drops nulls for fields that can't hold one. The app sends the profile back as
+ * it was read, so a field never filled in arrives as null; without this, one
+ * such field failed the whole save. Null means "not set": nothing is changed. */
+export function dropUnsetOnboardingFields(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const shape = onboardingUpdateSchema.shape as Record<string, z.ZodTypeAny>;
+  return Object.fromEntries(Object.entries(body).filter(([k, v]) =>
+    v !== null || !shape[k] || shape[k].safeParse(null).success));
+}
 
 export const registerDocumentSchema = z.object({
   documentType: z.string().min(1),

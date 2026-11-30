@@ -94,3 +94,26 @@ it("fieldLabel gives readable names for the Submit message", () => {
   expect(fieldLabel("gstNumber")).toBe("GST number");
   expect(fieldLabel("profilePhotoUrl")).toBe("Profile photo");
 });
+
+describe("things not every member has", () => {
+  const ex = (over: object) => ({ ...NONE, ...over });
+
+  it("no last name, Instagram, Facebook: only their own fields are exempt", () => {
+    expect(errs({ ...FULL, lastName: "" }, ex({ noLastName: true }))).toEqual({});
+    expect(errs({ ...FULL, instagramLink: "", instagramStats: "" }, ex({ noInstagram: true }))).toEqual({});
+    expect(errs({ ...FULL, facebookStats: "" }, ex({ noFacebook: true }))).toEqual({});
+    expect(errs({ ...FULL, facebookStats: "" }, ex({ noInstagram: true }))).toHaveProperty("facebookStats");
+  });
+
+  it("no business yet: business details and GST are exempt, business type and goals are not", () => {
+    const p = { ...FULL, businessName: "", businessStartedFrom: "", teamSize: "", businessAddress: "", annualTurnover: "", gstNumber: "" };
+    expect(errs(p, ex({ noBusiness: true }))).toEqual({});
+    expect(Object.keys(errs({ ...p, productServiceType: "", goalAfter90Days: "" }, ex({ noBusiness: true }))).sort()).toEqual(["goalAfter90Days", "productServiceType"]);
+  });
+
+  it("outside India any postal code is accepted; India keeps the 6-digit rule", () => {
+    expect(errs({ ...FULL, country: "GB", pincode: "SW1A 1AA" })).toEqual({});
+    expect(errs({ ...FULL, country: "GB", pincode: "" })).toHaveProperty("pincode");
+    expect(errs({ ...FULL, country: "IN", pincode: "SW1A 1AA" })).toHaveProperty("pincode");
+  });
+});

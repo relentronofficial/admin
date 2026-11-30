@@ -4,7 +4,7 @@ import { getPresignedUrlHandler } from '../upload/controller.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { canEditOnboarding, canSubmitOnboarding, checkOnboardingReadyToSubmit, detectProfilePhotoType, PROFILE_PHOTO_REQUIRED_MESSAGE, validateProfilePhotoUpload } from '../../lib/onboardingLogic.js';
 import { invalidateMemberModuleAccess } from '../../lib/memberModuleAccess.js';
-import { onboardingButtonSchema, onboardingContentSchema, onboardingUpdateSchema, presignDocumentSchema, registerDocumentSchema } from './schema.js';
+import { dropUnsetOnboardingFields, onboardingButtonSchema, onboardingContentSchema, onboardingUpdateSchema, presignDocumentSchema, registerDocumentSchema } from './schema.js';
 import { env } from '../../config/env.js';
 import { readProfileExtras, writeProfileExtras } from '../../lib/memberProfileExtras.js';
 import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
@@ -64,7 +64,7 @@ export async function getOnboardingHandler(req: FastifyRequest, reply: FastifyRe
 // PATCH /api/onboarding — save progress (member-facing)
 export async function updateOnboardingHandler(req: FastifyRequest, reply: FastifyReply) {
   const memberId = req.memberId!;
-  const parsed = onboardingUpdateSchema.partial().safeParse(req.body);
+  const parsed = onboardingUpdateSchema.partial().safeParse(dropUnsetOnboardingFields(req.body));
   if (!parsed.success) {
     return reply.status(400).send({ success: false, data: null, error: parsed.error.issues[0]?.message ?? 'Invalid request body' });
   }
@@ -81,6 +81,7 @@ export async function updateOnboardingHandler(req: FastifyRequest, reply: Fastif
     weeklyLearningHours,
     teamSize, businessStartedFrom, instagramStats, facebookStats, websiteUrl, revenueGoalAfterTbt,
     watchedVideoSteps,
+    country, hasLastName, hasBusiness, hasGst, hasInstagram, hasFacebook,
     ...prismaFields
   } = parsed.data;
 
@@ -100,6 +101,7 @@ export async function updateOnboardingHandler(req: FastifyRequest, reply: Fastif
       weeklyLearningHours,
       teamSize, businessStartedFrom, instagramStats, facebookStats, websiteUrl, revenueGoalAfterTbt,
       watchedVideoSteps,
+      country, hasLastName, hasBusiness, hasGst, hasInstagram, hasFacebook,
     }),
   ];
   const [updated] = await Promise.all(promises);
@@ -346,7 +348,7 @@ export async function submitOnboardingHandler(req: FastifyRequest, reply: Fastif
   }
 
   const requiredVideoStepKeys = videoContentRows.map((r: any) => r.stepKey as string);
-  const profileWithWatched = { ...(member as any), watchedVideoSteps: extras.watchedVideoSteps ?? [] };
+  const profileWithWatched = { ...(member as any), ...extras, watchedVideoSteps: extras.watchedVideoSteps ?? [] };
   const check = checkOnboardingReadyToSubmit(profileWithWatched, documentCount, requiredVideoStepKeys);
   if (!check.valid) {
     const onlyPhotoMissing = !check.hasProfilePhoto && check.missingFields.length === 1 && check.hasDocument && check.unwatchedVideoSteps.length === 0;

@@ -1,21 +1,23 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, Lock, ArrowRight, Loader2, Phone, User, Mail, Building2, MapPin, MessageSquare, Camera } from "lucide-react";
+import { Eye, EyeOff, Lock, ArrowRight, Loader2, Phone, User, Mail, Building2, MapPin, MessageSquare, Camera, Globe } from "lucide-react";
 import Link from "next/link";
 import apiClient from "@/lib/api/client";
-import { DEFAULT_PHONE, PhoneInput, formatPhoneInternational, phoneStatus, phoneStatusMessage, phoneToE164, type PhoneValue } from "./PhoneInput";
+import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
+import { DEFAULT_PHONE, PhoneInput, countryOptions, formatPhoneInternational, phoneStatus, phoneStatusMessage, phoneToE164, type PhoneValue } from "./PhoneInput";
 
 type Step = "form" | "otp";
-type FocusedField = "firstName" | "lastName" | "phone" | "email" | "password" | "businessName" | "city" | "state" | "otp" | null;
+type FocusedField = "firstName" | "lastName" | "phone" | "email" | "password" | "businessName" | "businessType" | "country" | "city" | "state" | "otp" | null;
 
 const BUSINESS_TYPES = ["Product-based", "Service-based", "Coaching"] as const;
 
 // Profile photo is mandatory at sign-up. Same limits as the server and the
 // onboarding wizard: JPG/PNG/WebP/GIF, up to 10 MB.
 const PHOTO_REQUIRED_MSG = "Profile photo is required";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const photoFileError = (f: File): string | null =>
@@ -43,10 +45,22 @@ export function SignupScreen() {
   const [photoUploading, setPhotoUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Location dropdowns
-  const [states, setStates] = useState<{ name: string; isoCode: string }[]>([]);
-  const [cities, setCities] = useState<string[]>([]);
-  const [selectedStateCode, setSelectedStateCode] = useState("");
+  // Every field is required, except what the member says they don't have.
+  const [noLastName, setNoLastName] = useState(false);
+  const [noBusiness, setNoBusiness] = useState(false);
+
+  // Country follows the phone's country until the member picks one.
+  const [country, setCountry] = useState<string>(DEFAULT_PHONE.country);
+  const countryPicked = useRef(false);
+  const countries = useMemo(countryOptions, []);
+  const { states, cities, stateIsText, cityIsText } = useLocationOptions(country, state);
+  const changeCountry = (c: string) => { setCountry(c); setState(""); setCity(""); };
+  const changePhone = (v: PhoneValue) => {
+    if (!countryPicked.current && v.country !== country) changeCountry(v.country);
+    setPhone(v);
+    clearError("phone");
+  };
+
   const [showPassword, setShowPassword] = useState(false);
 
   // OTP step
@@ -57,6 +71,10 @@ export function SignupScreen() {
   const [step, setStep] = useState<Step>("form");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const clearError = (...keys: string[]) =>
+    setFieldErrors((prev) => (keys.some((k) => prev[k]) ? Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.includes(k))) : prev));
   const [focused, setFocused] = useState<FocusedField>(null);
 
   const handleSignup = useCallback(async (e: React.FormEvent) => {
@@ -64,13 +82,28 @@ export function SignupScreen() {
     if (submitting) return;
 
     if (photoUploading) { setError("Please wait for your photo to finish uploading"); return; }
-    if (!photoUrl) { setError(PHOTO_REQUIRED_MSG); return; }
-    if (!firstName.trim()) { setError("First name is required"); return; }
+    // The server applies the same rules (registrationLogic.checkSignupDetails).
+    const errs: Record<string, string> = {};
+    if (!photoUrl) errs.photo = PHOTO_REQUIRED_MSG;
+    if (!firstName.trim()) errs.firstName = "First name is required";
+    if (!noLastName && !lastName.trim()) errs.lastName = "Last name is required";
     // Incomplete or invalid numbers never reach the OTP step.
     const e164 = phoneToE164(phone);
-    if (!e164) { setError(phoneStatusMessage(phoneStatus(phone)) ?? "Enter a valid phone number"); return; }
-    if (!email.trim()) { setError("Email is required"); return; }
-    if (password.length < 6) { setError("Password must be at least 6 characters"); return; }
+    if (!e164) errs.phone = phoneStatusMessage(phoneStatus(phone)) ?? "Enter a valid phone number";
+    if (!email.trim()) errs.email = "Email is required";
+    else if (!EMAIL_RE.test(email.trim())) errs.email = "Please enter a valid email address";
+    if (!noBusiness && !businessName.trim()) errs.businessName = "Business name is required";
+    if (!productServiceType) errs.businessType = "Business type is required";
+    if (!state.trim()) errs.state = "State is required";
+    if (!city.trim()) errs.city = "City is required";
+    if (!password) errs.password = "Password is required";
+    else if (password.length < 6) errs.password = "Password must be at least 6 characters";
+    setFieldErrors(errs);
+    if (!e164 || Object.keys(errs).length > 0) {
+      setError("");
+      setTimeout(() => formRef.current?.querySelector("[data-field-error]")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 50);
+      return;
+    }
 
     setSubmitting(true);
     setError("");
@@ -80,14 +113,17 @@ export function SignupScreen() {
       // created only once the OTP is verified.
       const res: any = await apiClient.post("/api/user-auth/signup", {
         firstName: firstName.trim(),
-        lastName: lastName.trim() || undefined,
+        lastName: noLastName ? undefined : lastName.trim(),
+        noLastName,
         phone: e164,
         email: email.trim().toLowerCase(),
         password,
-        businessName: businessName.trim() || undefined,
-        city: city.trim() || undefined,
-        state: state.trim() || undefined,
-        productServiceType: productServiceType || undefined,
+        businessName: noBusiness ? undefined : businessName.trim(),
+        noBusiness,
+        country,
+        city: city.trim(),
+        state: state.trim(),
+        productServiceType,
         profilePhotoUrl: photoUrl,
       });
       // In dev the OTP is returned directly
@@ -99,13 +135,14 @@ export function SignupScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [firstName, lastName, phone, email, password, businessName, city, state, productServiceType, photoUrl, photoUploading, submitting]);
+  }, [firstName, lastName, noLastName, phone, email, password, businessName, noBusiness, country, city, state, productServiceType, photoUrl, photoUploading, submitting]);
 
   const handlePhotoSelected = useCallback(async (file: File) => {
     // An invalid file never replaces a good photo.
     const invalid = photoFileError(file);
     if (invalid) { setError(invalid); return; }
     setError("");
+    setFieldErrors((prev) => { const n = { ...prev }; delete n.photo; return n; });
     setPhotoUploading(true);
     try {
       const res: any = await apiClient.post("/api/user-auth/signup/photo", await file.arrayBuffer(), {
@@ -149,19 +186,6 @@ export function SignupScreen() {
       setError(err.message || "Failed to resend OTP");
     }
   }, [otpPhone]);
-
-  useEffect(() => {
-    apiClient.get("/api/location/states?countryCode=IN")
-      .then((res: any) => setStates(res.data || []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!selectedStateCode) { setCities([]); return; }
-    apiClient.get(`/api/location/cities?countryCode=IN&stateCode=${selectedStateCode}`)
-      .then((res: any) => setCities(res.data || []))
-      .catch(() => {});
-  }, [selectedStateCode]);
 
   return (
     <div className="relative w-full min-h-screen flex items-center justify-center bg-black px-4 py-8">
@@ -221,9 +245,9 @@ export function SignupScreen() {
 
             {/* ── Step: form ── */}
             {step === "form" && (
-              <form onSubmit={handleSignup} className="space-y-3">
+              <form ref={formRef} onSubmit={handleSignup} noValidate className="space-y-3">
                 {/* Profile photo (required) */}
-                <div className="flex flex-col items-center gap-2 pb-1">
+                <div className="flex flex-col items-center gap-2 pb-1" data-field-error={fieldErrors.photo ? true : undefined}>
                   <button
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
@@ -259,124 +283,154 @@ export function SignupScreen() {
                     data-testid="signup-photo-input"
                     onChange={e => { const f = e.target.files?.[0]; if (f) handlePhotoSelected(f); e.target.value = ""; }}
                   />
+                  <ErrorText error={fieldErrors.photo} />
                 </div>
 
                 {/* Name row */}
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="First Name *" focused={focused === "firstName"}>
-                    <input type="text" value={firstName} onChange={e => setFirstName(e.target.value)}
+                <div className="grid grid-cols-2 gap-3 items-start">
+                  <Field error={fieldErrors.firstName} label="First Name *" focused={focused === "firstName"}>
+                    <input type="text" value={firstName} onChange={e => { setFirstName(e.target.value); clearError("firstName"); }}
                       onFocus={() => setFocused("firstName")} onBlur={() => setFocused(null)}
-                      placeholder="First name" autoComplete="given-name" required
+                      placeholder="First name *" autoComplete="given-name" required
                       className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
                       style={{ caretColor: "#dc2626" }} />
                     <FieldIcon focused={focused === "firstName"}><User className="w-[14px] h-[14px]" /></FieldIcon>
                   </Field>
-                  <Field label="Last Name" focused={focused === "lastName"}>
-                    <input type="text" value={lastName} onChange={e => setLastName(e.target.value)}
+                  <Field error={fieldErrors.lastName} label="Last Name *" focused={focused === "lastName"}>
+                    <input type="text" value={lastName} disabled={noLastName} onChange={e => { setLastName(e.target.value); clearError("lastName"); }}
                       onFocus={() => setFocused("lastName")} onBlur={() => setFocused(null)}
-                      placeholder="Last name" autoComplete="family-name"
-                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+                      placeholder={noLastName ? "Not applicable" : "Last name *"} autoComplete="family-name"
+                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
                       style={{ caretColor: "#dc2626" }} />
                     <FieldIcon focused={focused === "lastName"}><User className="w-[14px] h-[14px]" /></FieldIcon>
                   </Field>
                 </div>
+                <NotApplicable label="I don't use a last name" checked={noLastName}
+                  onChange={v => { setNoLastName(v); if (v) setLastName(""); clearError("lastName"); }} />
 
                 {/* Phone */}
-                <Field label="Phone *" focused={focused === "phone"}>
-                  <PhoneInput value={phone} onChange={setPhone}
+                <Field error={fieldErrors.phone} label="Phone *" focused={focused === "phone"}>
+                  <PhoneInput value={phone} onChange={changePhone} placeholder="Mobile number *"
                     onFocus={() => setFocused("phone")} onBlur={() => setFocused(null)} />
                 </Field>
 
                 {/* Email */}
-                <Field label="Email *" focused={focused === "email"}>
-                  <input type="email" value={email} onChange={e => setEmail(e.target.value)}
+                <Field error={fieldErrors.email} label="Email *" focused={focused === "email"}>
+                  <input type="email" value={email} onChange={e => { setEmail(e.target.value); clearError("email"); }}
                     onFocus={() => setFocused("email")} onBlur={() => setFocused(null)}
-                    placeholder="your@email.com" autoComplete="email" required
+                    placeholder="your@email.com *" autoComplete="email" required
                     className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "email"}><Mail className="w-[14px] h-[14px]" /></FieldIcon>
                 </Field>
 
                 {/* Business Name */}
-                <Field label="Business Name" focused={focused === "businessName"}>
-                  <input type="text" value={businessName} onChange={e => setBusinessName(e.target.value)}
+                <Field error={fieldErrors.businessName} label="Business Name *" focused={focused === "businessName"}>
+                  <input type="text" value={businessName} disabled={noBusiness} onChange={e => { setBusinessName(e.target.value); clearError("businessName"); }}
                     onFocus={() => setFocused("businessName")} onBlur={() => setFocused(null)}
-                    placeholder="Your business name (optional)"
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+                    placeholder={noBusiness ? "Not applicable" : "Your business name *"}
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "businessName"}><Building2 className="w-[14px] h-[14px]" /></FieldIcon>
                 </Field>
 
-                {/* Business Type */}
-                <div className="relative flex items-center rounded-xl transition-all duration-200"
-                  style={{
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.07)",
-                  }}>
-                  <span className="absolute left-3.5 flex-shrink-0" style={{ color: "rgba(255,255,255,0.28)" }}>
-                    <MessageSquare className="w-[14px] h-[14px]" />
-                  </span>
+                <NotApplicable label="I haven't started a business yet" checked={noBusiness}
+                  onChange={v => { setNoBusiness(v); if (v) setBusinessName(""); clearError("businessName"); }} />
+
+                {/* Business Type — asked either way: it decides which courses the member sees */}
+                <Field error={fieldErrors.businessType} label="Business Type *" focused={focused === "businessType"}>
+                  <FieldIcon focused={focused === "businessType"}><MessageSquare className="w-[14px] h-[14px]" /></FieldIcon>
                   <select
+                    aria-label="Business type"
                     value={productServiceType}
-                    onChange={e => setProductServiceType(e.target.value)}
+                    onChange={e => { setProductServiceType(e.target.value); clearError("businessType"); }}
+                    onFocus={() => setFocused("businessType")} onBlur={() => setFocused(null)}
                     className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer"
                     style={{ color: productServiceType ? "white" : "rgba(255,255,255,0.2)" }}
                   >
-                    <option value="" disabled style={{ color: "#888", background: "#111" }}>Business Type (optional)</option>
+                    <option value="" disabled style={{ color: "#888", background: "#111" }}>{noBusiness ? "Business you plan to start *" : "Business Type *"}</option>
                     {BUSINESS_TYPES.map(t => (
                       <option key={t} value={t} style={{ color: "white", background: "#111" }}>{t}</option>
                     ))}
                   </select>
-                </div>
+                </Field>
 
-                {/* State + City */}
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="State" focused={focused === "state"}>
+                {/* Country, State, City — a text box replaces a list that has no choices */}
+                <Field label="Country *" focused={focused === "country"}>
+                  <FieldIcon focused={focused === "country"}><Globe className="w-[14px] h-[14px]" /></FieldIcon>
+                  <select
+                    aria-label="Country"
+                    value={country}
+                    onChange={e => { countryPicked.current = true; changeCountry(e.target.value); clearError("state", "city"); }}
+                    onFocus={() => setFocused("country")} onBlur={() => setFocused(null)}
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] outline-none appearance-none cursor-pointer"
+                    style={{ colorScheme: "dark" }}
+                  >
+                    {countries.map(c => (
+                      <option key={c.code} value={c.code} style={{ color: "#f0f0f0", background: "#1a1a1a" }}>{c.name}</option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-2 gap-3 items-start">
+                  <Field error={fieldErrors.state} label="State *" focused={focused === "state"}>
                     <FieldIcon focused={focused === "state"}><MapPin className="w-[14px] h-[14px]" /></FieldIcon>
-                    <select
-                      value={state}
-                      onChange={e => {
-                        const s = states.find(s => s.name === e.target.value);
-                        setState(e.target.value);
-                        setSelectedStateCode(s?.isoCode ?? "");
-                        setCity("");
-                      }}
-                      onFocus={() => setFocused("state")} onBlur={() => setFocused(null)}
-                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer"
-                      style={{ color: state ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
-                    >
-                      <option value="" style={{ color: "#888", background: "#1a1a1a" }}>State</option>
-                      {states.map(s => (
-                        <option key={s.isoCode} value={s.name} style={{ color: "#f0f0f0", background: "#1a1a1a" }}>{s.name}</option>
-                      ))}
-                    </select>
+                    {stateIsText ? (
+                      <input type="text" aria-label="State" value={state}
+                        onChange={e => { setState(e.target.value); clearError("state"); }}
+                        onFocus={() => setFocused("state")} onBlur={() => setFocused(null)}
+                        placeholder="State / region *" autoComplete="address-level1"
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none" />
+                    ) : (
+                      <select
+                        aria-label="State"
+                        value={state}
+                        onChange={e => { setState(e.target.value); setCity(""); clearError("state", "city"); }}
+                        onFocus={() => setFocused("state")} onBlur={() => setFocused(null)}
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer"
+                        style={{ color: state ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
+                      >
+                        <option value="" style={{ color: "#888", background: "#1a1a1a" }}>State *</option>
+                        {states.map(s => (
+                          <option key={s.isoCode} value={s.name} style={{ color: "#f0f0f0", background: "#1a1a1a" }}>{s.name}</option>
+                        ))}
+                      </select>
+                    )}
                   </Field>
-                  <Field label="City" focused={focused === "city"}>
+                  <Field error={fieldErrors.city} label="City *" focused={focused === "city"}>
                     <FieldIcon focused={focused === "city"}><MapPin className="w-[14px] h-[14px]" /></FieldIcon>
-                    <select
-                      value={city}
-                      onChange={e => setCity(e.target.value)}
-                      onFocus={() => setFocused("city")} onBlur={() => setFocused(null)}
-                      disabled={!selectedStateCode}
-                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer disabled:opacity-40"
-                      style={{ color: city ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
-                    >
-                      <option value="" style={{ color: "#888", background: "#1a1a1a" }}>
-                        {selectedStateCode ? "City" : "Select state first"}
-                      </option>
-                      {cities.map(c => (
-                        <option key={c} value={c} style={{ color: "#f0f0f0", background: "#1a1a1a" }}>{c}</option>
-                      ))}
-                    </select>
+                    {cityIsText ? (
+                      <input type="text" aria-label="City" value={city}
+                        onChange={e => { setCity(e.target.value); clearError("city"); }}
+                        onFocus={() => setFocused("city")} onBlur={() => setFocused(null)}
+                        placeholder="City *" autoComplete="address-level2"
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none" />
+                    ) : (
+                      <select
+                        aria-label="City"
+                        value={city}
+                        onChange={e => { setCity(e.target.value); clearError("city"); }}
+                        onFocus={() => setFocused("city")} onBlur={() => setFocused(null)}
+                        disabled={!state}
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer disabled:opacity-40"
+                        style={{ color: city ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
+                      >
+                        <option value="" style={{ color: "#888", background: "#1a1a1a" }}>
+                          {state ? "City *" : "Select state first"}
+                        </option>
+                        {cities.map(c => (
+                          <option key={c} value={c} style={{ color: "#f0f0f0", background: "#1a1a1a" }}>{c}</option>
+                        ))}
+                      </select>
+                    )}
                   </Field>
                 </div>
 
                 {/* Password */}
-                <Field label="Password *" focused={focused === "password"}>
+                <Field error={fieldErrors.password} label="Password *" focused={focused === "password"}>
                   <input type={showPassword ? "text" : "password"} value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={e => { setPassword(e.target.value); clearError("password"); }}
                     onFocus={() => setFocused("password")} onBlur={() => setFocused(null)}
-                    placeholder="Min. 6 characters" autoComplete="new-password" required
+                    placeholder="Password * (min. 6 characters)" autoComplete="new-password" required
                     className="w-full bg-transparent pl-10 pr-10 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "password"}><Lock className="w-[14px] h-[14px]" /></FieldIcon>
@@ -475,16 +529,33 @@ export function SignupScreen() {
   );
 }
 
-function Field({ children, focused }: { label: string; focused: boolean; children: React.ReactNode }) {
+function Field({ children, focused, error }: { label: string; focused: boolean; error?: string; children: React.ReactNode }) {
   return (
-    <div className="relative flex items-center rounded-xl transition-all duration-200"
-      style={{
-        background: focused ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.04)",
-        border: focused ? "1px solid rgba(220,38,38,0.5)" : "1px solid rgba(255,255,255,0.07)",
-        boxShadow: focused ? "0 0 0 3px rgba(220,38,38,0.1)" : undefined,
-      }}>
-      {children}
+    <div data-field-error={error ? true : undefined}>
+      <div className="relative flex items-center rounded-xl transition-all duration-200"
+        style={{
+          background: focused ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.04)",
+          border: error ? "1px solid rgba(248,113,113,0.8)" : focused ? "1px solid rgba(220,38,38,0.5)" : "1px solid rgba(255,255,255,0.07)",
+          boxShadow: focused ? "0 0 0 3px rgba(220,38,38,0.1)" : undefined,
+        }}>
+        {children}
+      </div>
+      <ErrorText error={error} />
     </div>
+  );
+}
+
+function ErrorText({ error }: { error?: string }) {
+  return error ? <p role="alert" className="mt-1 text-[11px] text-red-300">{error}</p> : null;
+}
+
+/** The alternative for a required field not everyone can fill in. */
+function NotApplicable({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="inline-flex items-center gap-2 text-[12px] text-white/65 cursor-pointer">
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ accentColor: "#dc2626" }} />
+      {label}
+    </label>
   );
 }
 

@@ -202,13 +202,14 @@ export default function MemberDetailPage() {
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-5">
                     {[
                       { label: "First Name", value: member.firstName },
-                      { label: "Last Name", value: member.lastName },
+                      { label: "Last Name", value: member.lastName || (member.hasLastName === false ? "No last name" : null) },
                       { label: "Email", value: member.email, icon: <Mail size={11} className="inline mr-1" /> },
                       { label: "Phone", value: member.phone || member.contactNumber, icon: <Phone size={11} className="inline mr-1" /> },
                       { label: "Date of Birth", value: safeDate(member.dob || member.dateOfBirth), icon: <Calendar size={11} className="inline mr-1" /> },
                       { label: "Gender", value: member.gender },
                       { label: "City", value: member.city, icon: <MapPin size={11} className="inline mr-1" /> },
                       { label: "State", value: member.state },
+                      { label: "Country", value: member.country },
                       { label: "Tier", value: member.tier ? `Tier ${member.tier}` : null },
                     ].map(({ label, value, icon }) => (
                       <div key={label}>
@@ -225,10 +226,10 @@ export default function MemberDetailPage() {
                     <p className="text-[11px] font-bold text-[#dc2626] uppercase tracking-[2px] font-rajdhani flex items-center gap-2"><Briefcase size={13} /> Business Details</p>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-5">
                       {[
-                        { label: "Business Name", value: member.businessName },
+                        { label: "Business Name", value: member.businessName || (member.hasBusiness === false ? "No business yet" : null) },
                         { label: "Business Type", value: member.productServiceType },
                         { label: "Annual Turnover", value: member.annualTurnover },
-                        { label: "GST Number", value: member.gstNumber },
+                        { label: "GST Number", value: member.gstNumber || (member.hasGst === false ? "No GST" : null) },
                         { label: "Goal (90 Days)", value: member.goalAfter90Days },
                         { label: "Established", value: safeDate(member.businessEstablishedOn) },
                       ].map(({ label, value }) => (

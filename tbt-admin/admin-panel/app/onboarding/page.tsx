@@ -347,6 +347,20 @@ function MeetingDetailModal({ id, onClose }: { id: string; onClose: () => void }
   );
 }
 
+/** Field → the stored answer that says the member doesn't have it. */
+const NOT_APPLICABLE: Record<string, [flag: string, text: string]> = {
+  lastName: ["hasLastName", "No last name"],
+  businessName: ["hasBusiness", "No business yet"],
+  gstNumber: ["hasGst", "No GST"],
+  instagramLink: ["hasInstagram", "No Instagram"],
+  facebookStats: ["hasFacebook", "No Facebook"],
+  websiteUrl: ["hasWebsite", "No website"],
+};
+const notApplicable = (key: string, p: any): string | null => {
+  const na = NOT_APPLICABLE[key];
+  return na && !p?.[key] && p?.[na[0]] === false ? na[1] : null;
+};
+
 const PROFILE_DISPLAY_FIELDS: { key: string; label: string }[] = [
   { key: "firstName", label: "First Name" },
   { key: "lastName", label: "Last Name" },
@@ -354,6 +368,7 @@ const PROFILE_DISPLAY_FIELDS: { key: string; label: string }[] = [
   { key: "email", label: "Email" },
   { key: "city", label: "City" },
   { key: "state", label: "State" },
+  { key: "country", label: "Country" },
   { key: "businessName", label: "Business Name" },
   { key: "productServiceType", label: "Business Type" },
   { key: "businessStartedFrom", label: "Business Started From" },
@@ -444,7 +459,7 @@ function ApplicationDetail({ id, onBack, onOpenRoom, onOpenDetail }: { id: strin
           {PROFILE_DISPLAY_FIELDS.map(({ key, label }) => (
             <div key={key} className="flex justify-between text-xs border-b border-[#1f1f1f] pb-2">
               <span className="text-[#888]">{label}</span>
-              <span className="text-[#f0f0f0] text-right">{member[key] || "—"}</span>
+              <span className="text-[#f0f0f0] text-right">{member[key] || notApplicable(key, member) || "—"}</span>
             </div>
           ))}
         </div>
