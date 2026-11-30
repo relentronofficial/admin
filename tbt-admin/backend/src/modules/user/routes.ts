@@ -157,6 +157,7 @@ import {
   disconnectInstagramHandler,
   syncInstagramNowHandler,
 } from './controller.js';
+import { liveLocationHandlers } from '../../lib/chatLocationHandlers.js';
 import { getUserCreditPricingHandler, createCreditPurchaseHandler, getMyCreditPurchasesHandler } from '../credits/controller.js';
 import { createLifelineOrderHandler, verifyLifelinePaymentHandler } from './lifelinePurchase.js';
 import {
@@ -371,6 +372,9 @@ export async function userRoutes(fastify: FastifyInstance) {
   fastify.post('/conversations/:id/messages/:messageId/pin',          pinConversationMessageHandler);
   fastify.delete('/conversations/:id/messages/:messageId/pin',        unpinConversationMessageHandler);
   fastify.get('/conversations/:id/messages/:messageId/info',          getDmMessageInfoHandler);
+  const directLive = liveLocationHandlers('directMember');
+  fastify.patch('/conversations/:id/messages/:messageId/location',    directLive.update);
+  fastify.post('/conversations/:id/messages/:messageId/location/stop', directLive.stop);
 
   // ── Device Tracking ───────────────────────────────────────────────────────
   fastify.get('/my-devices', getMyDevicesHandler);

@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import type { ChatLocation } from "@/lib/chat/location";
 import { dashboardService } from "@/lib/api/services/dashboard.service";
 import { chatGroupKeys } from "./useChatGroups";
 
@@ -201,6 +203,21 @@ export const useConversationMessages = (id: string | null) =>
     enabled: !!id,
     staleTime: 30_000,
   });
+
+/** Move a live location in the loaded messages of its conversation. */
+export function applyConversationLocation(
+  qc: QueryClient,
+  update: { conversationId: string; messageId: string; location: ChatLocation },
+) {
+  qc.setQueryData(["user", "conversations", update.conversationId, "messages"], (prev: any) =>
+    Array.isArray(prev?.data)
+      ? {
+          ...prev,
+          data: prev.data.map((m: any) => (m.id === update.messageId && m.location ? { ...m, location: update.location } : m)),
+        }
+      : prev,
+  );
+}
 
 export const useMarkConversationRead = () => {
   const queryClient = useQueryClient();

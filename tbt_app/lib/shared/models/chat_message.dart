@@ -3,6 +3,8 @@
 // reply fields without a build_runner cycle. Matches the hand-written
 // pattern used by chat_group_models.dart.
 
+import '../../features/chat_location/chat_location.dart';
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -17,6 +19,7 @@ class ChatMessage {
     this.replyToId,
     this.replyToBody,
     this.replyToSenderName,
+    this.location,
   });
 
   final String id;
@@ -37,6 +40,7 @@ class ChatMessage {
   /// Short preview of the parent message body (backend may embed).
   final String? replyToBody;
   final String? replyToSenderName;
+  final ChatLocation? location;
 
   bool get hasMedia => mediaUrl != null && mediaUrl!.isNotEmpty;
 
@@ -44,6 +48,7 @@ class ChatMessage {
     String? body,
     String? mediaUrl,
     String? mediaType,
+    ChatLocation? location,
   }) =>
       ChatMessage(
         id: id,
@@ -58,6 +63,7 @@ class ChatMessage {
         replyToId: replyToId,
         replyToBody: replyToBody,
         replyToSenderName: replyToSenderName,
+        location: location ?? this.location,
       );
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
@@ -79,6 +85,7 @@ class ChatMessage {
           (replyTo?['body'] as String?),
       replyToSenderName: (j['replyToSenderName'] as String?) ??
           (replyTo?['senderName'] as String?),
+      location: ChatLocation.maybe(j['location']),
     );
   }
 

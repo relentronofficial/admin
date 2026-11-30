@@ -12,6 +12,7 @@ import {
   Info,
   LifeBuoy,
   Loader2,
+  MapPin,
   MessageSquare,
   Pin,
   PinOff,
@@ -39,10 +40,12 @@ import {
   useMe,
 } from "@/lib/hooks/useAdmin";
 import { getAdminSocket } from "@/lib/socket/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import toast from "react-hot-toast";
 import { FormattedText } from "@/components/chat/FormattedText";
+import { LocationBubble, LocationPicker } from "@/components/chat/LocationSharing";
+import type { ChatLocation } from "@/lib/utils/chatLocation";
 import { handleFormatShortcut, stripFormatting } from "@/lib/utils/chatFormatting";
 
 const TYPING_DEBOUNCE_MS = 2000;
@@ -55,6 +58,16 @@ function defaultDeadline() {
   const d = new Date(Date.now() + 24 * 3_600_000);
   d.setSeconds(0, 0);
   return d.toISOString().slice(0, 16);
+}
+
+// ── Live locations ───────────────────────────────────────────────────────────
+
+function moveLocation(qc: QueryClient, u: { conversationId: string; messageId: string; location: ChatLocation }) {
+  qc.setQueryData(["admin", "conversations", u.conversationId, "messages"], (prev: any) =>
+    Array.isArray(prev?.data)
+      ? { ...prev, data: prev.data.map((m: any) => (m.id === u.messageId && m.location ? { ...m, location: u.location } : m)) }
+      : prev,
+  );
 }
 
 // ── AdminBubble ───────────────────────────────────────────────────────────────
@@ -112,6 +125,7 @@ function AdminBubble({
   const forwardMsg   = useForwardDmMessage();
   const togglePin    = useToggleDmPin();
   const toggleStar   = useToggleDmStar();
+  const qc           = useQueryClient();
 
   const isAdmin  = message.senderType === "admin";
   const deleted  = !!message.deletedForEveryone;
@@ -332,6 +346,14 @@ function AdminBubble({
                 </button>
               </div>
             </div>
+          ) : !deleted && message.location ? (
+            <LocationBubble
+              location={message.location}
+              messageId={message.id}
+              basePath={`/api/conversations/${conversationId}/messages`}
+              mine={isAdmin && message.senderId === myAdminId}
+              onChange={(location) => moveLocation(qc, { conversationId, messageId: message.id, location })}
+            />
           ) : (
             !deleted && message.body && (
               <p className="text-sm text-[#f0f0f0] leading-relaxed px-3.5 py-2 whitespace-pre-wrap break-words">
@@ -437,7 +459,7 @@ function AdminBubble({
               <div className="my-1 border-t border-[#2a2a2a]" />
 
               {/* 5. Forward */}
-              {!deleted && (
+              {!deleted && message.location?.kind !== "live" && (
                 <button
                   onClick={() => { setMenuOpen(false); setFwdSearch(""); setFwdSelected(new Set()); setForwardOpen(true); }}
                   className="w-full text-left flex items-center gap-2 px-3 py-2 text-xs text-[#a0a0a0] hover:text-[#f0f0f0] hover:bg-white/[0.04]"
@@ -877,6 +899,7 @@ export default function AdminMessagesPage() {
   const [isTyping, setIsTyping]     = useState(false);
   const [typingName, setTypingName] = useState("");
   const [replyTo, setReplyTo]       = useState<any | null>(null);
+  const [locationOpen, setLocationOpen] = useState(false);
 
   const typingTimer    = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -926,7 +949,7 @@ export default function AdminMessagesPage() {
   }, [messages.length]);
 
   // Clear reply when switching conversation
-  useEffect(() => { setReplyTo(null); }, [activeId]);
+  useEffect(() => { setReplyTo(null); setLocationOpen(false); }, [activeId]);
 
   // Global socket
   useEffect(() => {
@@ -969,6 +992,8 @@ export default function AdminMessagesPage() {
         queryClient.invalidateQueries({ queryKey: ["admin", "conversations", activeId, "messages"] });
       });
 
+      s.on("chat:location", (u: any) => moveLocation(queryClient, u));
+
       s.on("chat:typing", ({ senderType, isTyping: t }: any) => {
         if (senderType !== "member") return;
         setIsTyping(t);
@@ -989,6 +1014,7 @@ export default function AdminMessagesPage() {
         s.off("chat:message");
         s.off("chat:reaction");
         s.off("chat:read");
+        s.off("chat:location");
         s.off("chat:typing");
         s.off("chat:conversation_closed");
       });
@@ -1277,7 +1303,28 @@ export default function AdminMessagesPage() {
                         </button>
                       </div>
                     )}
+                    {locationOpen && (
+                      <LocationPicker
+                        basePath={`/api/conversations/${activeId}/messages`}
+                        replyToId={replyTo?.id}
+                        onClose={() => setLocationOpen(false)}
+                        onSent={() => {
+                          setReplyTo(null);
+                          queryClient.invalidateQueries({ queryKey: ["admin", "conversations", activeId, "messages"] });
+                          queryClient.invalidateQueries({ queryKey: ["admin", "conversations"] });
+                        }}
+                      />
+                    )}
                     <div className="flex items-end gap-2 px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setLocationOpen(true)}
+                        className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-[#a0a0a0] hover:text-white hover:bg-[#2a2a2a]"
+                        aria-label="Share location"
+                        title="Share location"
+                      >
+                        <MapPin size={16} />
+                      </button>
                       <textarea
                         ref={inputRef}
                         value={input}

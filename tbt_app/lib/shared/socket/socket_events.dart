@@ -74,6 +74,9 @@ const String kSocketLiveAttendeeCount = 'live:attendee_count';
 /// A new chat message was received in a conversation.
 const String kSocketChatMessage = 'chat:message';
 
+/// A live location in a direct message moved or ended — room `conversation:{id}`.
+const String kSocketChatLocation = 'chat:location';
+
 /// Someone is typing in a conversation.
 const String kSocketChatTyping = 'chat:typing';
 

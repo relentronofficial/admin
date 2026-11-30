@@ -50,6 +50,12 @@ export const CHAT_POLL_DDL: readonly string[] = [
   )`,
 ];
 
+// Location messages (lib/chatLocationLogic.ts). Also run by chatLocation.pg.test.ts.
+export const CHAT_LOCATION_DDL: readonly string[] = [
+  `ALTER TABLE chat_group_messages ADD COLUMN IF NOT EXISTS location JSONB`,
+  `ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS location JSONB`,
+];
+
 function buildDatasourceUrl(raw: string): string {
   try {
     const url = new URL(raw);
@@ -1783,8 +1789,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     ).catch(() => {});
 
     // Group-chat polls — after the parallel block so chat_group_messages exists.
-    for (const ddl of CHAT_POLL_DDL) {
-      await prisma.$executeRawUnsafe(ddl).catch((err) => fastify.log.warn({ err }, 'chat poll DDL failed'));
+    for (const ddl of [...CHAT_POLL_DDL, ...CHAT_LOCATION_DDL]) {
+      await prisma.$executeRawUnsafe(ddl).catch((err) => fastify.log.warn({ err }, 'chat poll/location DDL failed'));
     }
 
     // lesson_feedback.liked — must run after the parallel block because the

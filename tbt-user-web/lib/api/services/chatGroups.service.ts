@@ -1,4 +1,5 @@
 import apiClient from "../client";
+import type { ChatLocation } from "@/lib/chat/location";
 import type { ApiResponse } from "@/types";
 
 export interface ChatGroupMemberRef {
@@ -98,6 +99,7 @@ export interface ChatGroupMessage {
   isPinned?: boolean;
   pinnedAt?: string | null;
   poll?: ChatGroupPoll | null;
+  location?: ChatLocation | null;
 }
 
 export interface ChatGroupPresenceEntry {

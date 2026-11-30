@@ -1,6 +1,8 @@
 // Plain-data models for the group chat feature (WhatsApp-inspired).
 // Hand-written to match community/ and support/ — no Freezed / codegen.
 
+import '../../chat_location/chat_location.dart';
+
 class ChatGroup {
   const ChatGroup({
     required this.id,
@@ -293,6 +295,7 @@ class ChatGroupMessage {
     this.forwardedFromMessageId,
     this.linkPreview,
     this.poll,
+    this.location,
   });
 
   final String id;
@@ -318,6 +321,7 @@ class ChatGroupMessage {
   final String? forwardedFromMessageId;
   final ChatGroupLinkPreview? linkPreview;
   final ChatGroupPoll? poll;
+  final ChatLocation? location;
 
   bool get isDeleted => deletedForEveryone || deletedAt != null;
   bool get isPinned => pinnedAt != null;
@@ -336,6 +340,7 @@ class ChatGroupMessage {
     ChatGroupLinkPreview? linkPreview,
     bool clearLinkPreview = false,
     ChatGroupPoll? poll,
+    ChatLocation? location,
   }) {
     return ChatGroupMessage(
       id: id,
@@ -361,6 +366,7 @@ class ChatGroupMessage {
       forwardedFromMessageId: forwardedFromMessageId,
       linkPreview: clearLinkPreview ? null : (linkPreview ?? this.linkPreview),
       poll: poll ?? this.poll,
+      location: location ?? this.location,
     );
   }
 
@@ -406,6 +412,7 @@ class ChatGroupMessage {
             ? ChatGroupPoll.fromJson(
                 (j['poll'] as Map<dynamic, dynamic>).cast<String, dynamic>())
             : null,
+        location: ChatLocation.maybe(j['location']),
       );
 }
 

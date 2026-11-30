@@ -2,6 +2,8 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { notifyMembers } from '../../lib/notifications.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { notifyMember } from '../../lib/memberNotifications.js';
+import { locationBody, locationFromBody, locationJson, type ChatLocation } from '../../lib/chatLocationLogic.js';
+import { loadDirectLocations, saveDirectLocation } from '../../lib/chatLocationHandlers.js';
 
 // ── GET /api/conversations ────────────────────────────────────────────────────
 export async function listAdminConversationsHandler(request: FastifyRequest, reply: FastifyReply) {
@@ -135,6 +137,11 @@ export async function getAdminConversationMessagesHandler(request: FastifyReques
       ])
     : [[], [], []];
 
+  const locations = await loadDirectLocations(request.server.prisma, msgIds).catch((err) => {
+    request.log.warn({ err }, 'conversation locations read failed');
+    return new Map<string, ChatLocation>();
+  });
+
   // Build lookup maps
   const reactionMap = new Map<string, { emoji: string; count: number; senderIds: string[] }[]>();
   for (const rx of rxRows as RxRow[]) {
@@ -152,6 +159,7 @@ export async function getAdminConversationMessagesHandler(request: FastifyReques
       body:               m.deletedForEveryone ? null : m.body,
       mediaUrl:           m.deletedForEveryone ? null : m.mediaUrl,
       mediaType:          m.deletedForEveryone ? null : m.mediaType,
+      location:           m.deletedForEveryone || !locations.has(m.id) ? null : locationJson(locations.get(m.id)!, m.deletedAt),
       replyToId:          m.replyToId,
       editedAt:           m.editedAt,
       deletedAt:          m.deletedAt,
@@ -195,12 +203,14 @@ export async function getAdminConversationMessagesHandler(request: FastifyReques
 // ── POST /api/conversations/:id/messages ──────────────────────────────────────
 export async function sendAdminChatMessageHandler(request: FastifyRequest, reply: FastifyReply) {
   const { id } = request.params as { id: string };
-  const { body, mediaUrl, mediaType, replyToId } = request.body as {
-    body?: string;
+  const { mediaUrl, mediaType, replyToId } = request.body as {
     mediaUrl?: string;
     mediaType?: string;
     replyToId?: string;
   };
+  const { location, error: locationError } = locationFromBody(request.body as any);
+  if (locationError) return reply.status(400).send({ success: false, data: null, error: locationError });
+  const body = location ? locationBody(location) : (request.body as { body?: string }).body;
 
   if (!body?.trim() && !mediaUrl) {
     return reply.status(400).send({ success: false, data: null, error: 'body or mediaUrl required' });
@@ -228,6 +238,7 @@ export async function sendAdminChatMessageHandler(request: FastifyRequest, reply
         replyToId:      replyToId ?? null,
       },
     });
+    if (location) await saveDirectLocation(tx, msg.id, location);
     await tx.conversation.update({
       where: { id },
       data: { lastMessageAt: new Date(), memberUnreadCount: { increment: 1 } },
@@ -246,6 +257,7 @@ export async function sendAdminChatMessageHandler(request: FastifyRequest, reply
       body:            message.body,
       mediaUrl:        message.mediaUrl,
       mediaType:       message.mediaType,
+      location:        location ? locationJson(location) : null,
       replyToId:       message.replyToId,
       createdAt:       message.createdAt,
     },
@@ -287,6 +299,9 @@ export async function editAdminChatMessageHandler(request: FastifyRequest, reply
   if (!msg) return reply.status(404).send({ success: false, data: null, error: 'Message not found' });
   if (msg.senderType !== 'admin' || msg.senderId !== admin.id)
     return reply.status(403).send({ success: false, data: null, error: 'Not your message' });
+
+  if ((await loadDirectLocations(request.server.prisma, [messageId])).size > 0)
+    return reply.status(400).send({ success: false, data: null, error: 'A location cannot be edited' });
 
   const updated = await request.server.prisma.directMessage.update({
     where: { id: messageId },
@@ -495,6 +510,10 @@ export async function forwardDmMessageHandler(request: FastifyRequest, reply: Fa
   const original = await request.server.prisma.directMessage.findFirst({ where: { id: messageId, conversationId: id } });
   if (!original || original.deletedForEveryone) return reply.status(404).send({ success: false, data: null, error: 'Message not found' });
 
+  const location = (await loadDirectLocations(request.server.prisma, [messageId])).get(messageId) ?? null;
+  // Only the sender decides who can follow them live.
+  if (location?.kind === 'live') return reply.status(400).send({ success: false, data: null, error: 'A live location cannot be forwarded' });
+
   let forwarded = 0;
   for (const targetId of conversationIds) {
     const targetConvo = await request.server.prisma.conversation.findFirst({ where: { id: targetId, status: 'open' } });
@@ -513,6 +532,7 @@ export async function forwardDmMessageHandler(request: FastifyRequest, reply: Fa
           forwardedFromMessageId: messageId,
         },
       });
+      if (location) await saveDirectLocation(tx, m.id, location);
       await tx.conversation.update({
         where: { id: targetId },
         data: { lastMessageAt: new Date(), memberUnreadCount: { increment: 1 } },
@@ -531,6 +551,7 @@ export async function forwardDmMessageHandler(request: FastifyRequest, reply: Fa
         body:                  newMsg.body,
         mediaUrl:              newMsg.mediaUrl,
         mediaType:             newMsg.mediaType,
+        location:              location ? locationJson(location) : null,
         isForwarded:           true,
         forwardedFromMessageId: messageId,
         createdAt:             newMsg.createdAt,

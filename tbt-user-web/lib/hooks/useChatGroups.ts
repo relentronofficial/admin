@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatLocation } from "@/lib/chat/location";
 import { useEffect, useRef } from "react";
 import {
   useInfiniteQuery,
@@ -157,6 +158,22 @@ export function applyPollUpdate(qc: QueryClient, update: ChatGroupPollUpdate) {
       ...prev,
       pages: prev.pages.map((page: ChatGroupMessage[]) =>
         page.map((m) => (m.id === update.messageId && m.poll ? { ...m, poll: update.poll } : m)),
+      ),
+    };
+  });
+}
+
+/** Move a live location in the loaded messages of its group. */
+export function applyGroupLocation(
+  qc: QueryClient,
+  update: { groupId: string; messageId: string; location: ChatLocation },
+) {
+  qc.setQueryData(chatGroupKeys.messages(update.groupId), (prev: any) => {
+    if (!prev) return prev;
+    return {
+      ...prev,
+      pages: prev.pages.map((page: ChatGroupMessage[]) =>
+        page.map((m) => (m.id === update.messageId && m.location ? { ...m, location: update.location } : m)),
       ),
     };
   });

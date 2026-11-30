@@ -15,7 +15,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,6 +22,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/routes.dart';
 import '../../../core/exceptions/app_exception.dart';
+import '../../../features/chat_location/chat_location.dart';
+import '../../../features/chat_location/chat_location_views.dart';
 import '../../../features/community/presentation/image_viewer.dart';
 import '../../../features/community/presentation/video_viewer.dart';
 import '../../../features/support/domain/support_models.dart';
@@ -297,7 +298,7 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
                 child: const Icon(Icons.location_on_rounded, color: Color(0xFF22C55E), size: 20),
               ),
               title: Text('Location', style: TextStyle(color: tokens.textPrimary, fontSize: 14)),
-              subtitle: Text('Share your current location', style: TextStyle(color: tokens.textMuted, fontSize: 12)),
+              subtitle: Text('Current or live location', style: TextStyle(color: tokens.textMuted, fontSize: 12)),
               onTap: () {
                 Navigator.pop(context);
                 _sendLocation();
@@ -442,42 +443,20 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
 
   // ── F-21: Location sharing ─────────────────────────────────────────────────
 
-  Future<void> _sendLocation() async {
-    LocationPermission perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
-    }
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location permission required')),
-        );
-      }
-      return;
-    }
-    try {
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+  Future<void> _sendLocation() => showShareLocationSheet(
+        context,
+        basePath: '/api/chat-groups/${widget.groupId}/messages',
+        replyToId: _replyingTo?.id,
+        onSent: (_, __) {
+          if (!mounted) return;
+          setState(() => _replyingTo = null);
+          _markTailRead();
+        },
       );
-      final lat = pos.latitude.toStringAsFixed(6);
-      final lng = pos.longitude.toStringAsFixed(6);
-      final mapsUrl = 'https://maps.google.com/?q=$lat,$lng';
-      await ref.read(chatGroupsServiceProvider).sendMessage(
-        widget.groupId,
-        body: mapsUrl,
-        mediaType: 'location',
-        mentionedMemberIds: const [],
-      );
-      // Mark the tail read after sending.
-      _markTailRead();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not get location')),
-        );
-      }
-    }
-  }
+
+  void _moveLocation(String messageId, ChatLocation location) => ref
+      .read(chatGroupMessagesNotifierProvider(widget.groupId).notifier)
+      .applyLocation(messageId, location);
 
   // ── Voice recording flow ───────────────────────────────────────────────
 
@@ -970,6 +949,7 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
                         isMine: isMine,
                         meId: me?.id,
                         onVote: (ids) => _votePoll(msg.id, ids),
+                        onLocation: (loc) => _moveLocation(msg.id, loc),
                         showSender: showSender,
                         otherMemberIds: otherMemberIds,
                         isStarred: isStarred,
@@ -2332,6 +2312,7 @@ class _MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.meId,
     required this.onVote,
+    required this.onLocation,
     required this.showSender,
     required this.otherMemberIds,
     required this.isStarred,
@@ -2355,6 +2336,7 @@ class _MessageBubble extends StatelessWidget {
   final bool isMine;
   final String? meId;
   final Future<void> Function(List<String> optionIds) onVote;
+  final void Function(ChatLocation location) onLocation;
   final bool showSender;
   final List<String> otherMemberIds;
   final bool isStarred;
@@ -2493,6 +2475,16 @@ class _MessageBubble extends StatelessWidget {
                     poll: message.poll!,
                     meId: meId,
                     onVote: onVote,
+                    enabled: !inSelectionMode,
+                  )
+                else if (message.location != null)
+                  ChatLocationCard(
+                    location: message.location!,
+                    messageId: message.id,
+                    path:
+                        '/api/chat-groups/${message.groupId}/messages/${message.id}',
+                    mine: isMine,
+                    onChange: onLocation,
                     enabled: !inSelectionMode,
                   )
                 else if (message.body != null && message.body!.isNotEmpty)
@@ -2744,14 +2736,15 @@ class _MessageBubble extends StatelessWidget {
                     onCopy!();
                   },
                 ),
-              ListTile(
-                leading: const Icon(Icons.forward_rounded),
-                title: const Text('Forward'),
-                onTap: () {
-                  Navigator.pop(bs);
-                  onForward();
-                },
-              ),
+              if (message.location?.isLiveKind != true)
+                ListTile(
+                  leading: const Icon(Icons.forward_rounded),
+                  title: const Text('Forward'),
+                  onTap: () {
+                    Navigator.pop(bs);
+                    onForward();
+                  },
+                ),
               ListTile(
                 leading: Icon(
                   isStarred
@@ -2788,6 +2781,7 @@ class _MessageBubble extends StatelessWidget {
               if (isMine &&
                   message.mediaUrl == null &&
                   message.poll == null &&
+                  message.location == null &&
                   message.body != null &&
                   _withinEditWindow)
                 ListTile(
@@ -2931,10 +2925,6 @@ class _MediaContent extends StatelessWidget {
     if (type == 'audio') {
       return _AudioBubble(url: url);
     }
-    // F-21: Location card.
-    if (type == 'location') {
-      return _LocationCard(mapsUrl: url);
-    }
     // Video / document → tap to open.
     final isVideo = type == 'video';
     final filename = url.split('/').last.split('?').first;
@@ -2981,116 +2971,6 @@ class _MediaContent extends StatelessWidget {
                 Icon(Icons.open_in_new_rounded, size: 14, color: tokens.textMuted),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// F-21: Location card — static map image (when API key is set via
-/// --dart-define=GOOGLE_MAPS_KEY=xxx) with coordinate fallback.
-/// Taps to open in the native Maps app.
-class _LocationCard extends StatelessWidget {
-  const _LocationCard({required this.mapsUrl});
-  final String mapsUrl;
-
-  // Injected at build time: flutter run --dart-define=GOOGLE_MAPS_KEY=xxx
-  static const _mapsKey = String.fromEnvironment('GOOGLE_MAPS_KEY');
-
-  String get _coords {
-    final q = Uri.tryParse(mapsUrl)?.queryParameters['q'] ?? '';
-    return q.isEmpty ? 'Location' : q;
-  }
-
-  String? get _staticMapUrl {
-    if (_mapsKey.isEmpty) return null;
-    final q = Uri.tryParse(mapsUrl)?.queryParameters['q'] ?? '';
-    if (q.isEmpty) return null;
-    return 'https://maps.googleapis.com/maps/api/staticmap'
-        '?center=$q&zoom=14&size=300x150&markers=color:red%7C$q&key=$_mapsKey';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final staticUrl = _staticMapUrl;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final uri = Uri.tryParse(mapsUrl);
-          if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-        },
-        child: Container(
-          width: 240,
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D2B1A),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Static map image — shown only when API key is set.
-              if (staticUrl != null)
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
-                  child: CachedNetworkImage(
-                    imageUrl: staticUrl,
-                    height: 110,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                  ),
-                ),
-              // Coordinate row — always shown.
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF22C55E).withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.location_on_rounded, color: Color(0xFF22C55E), size: 20),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Location',
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _coords,
-                            style: const TextStyle(color: Color(0xFF22C55E), fontSize: 11),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 3),
-                          const Text(
-                            'Tap to open in Maps',
-                            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ),
         ),
       ),

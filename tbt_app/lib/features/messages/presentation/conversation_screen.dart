@@ -8,7 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/constants/api.dart';
 import '../../../features/chat_groups/data/chat_groups_service.dart';
+import '../../../features/chat_location/chat_location.dart';
+import '../../../features/chat_location/chat_location_views.dart';
 import '../../../features/community/presentation/image_viewer.dart';
 import '../../../features/community/presentation/video_viewer.dart';
 import '../../../shared/models/chat_message.dart';
@@ -119,6 +122,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               title: const Text('Document'),
               onTap: () => Navigator.pop(bs, _AttachChoice.document),
             ),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: const Text('Location'),
+              onTap: () => Navigator.pop(bs, _AttachChoice.location),
+            ),
             const SizedBox(height: 8),
           ],
         ),
@@ -144,6 +152,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           final path = res?.files.first.path;
           if (path != null) file = File(path);
           break;
+        case _AttachChoice.location:
+          return _shareLocation();
       }
     } catch (_) {
       return;
@@ -164,6 +174,35 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       _pendingMediaUrl = uploaded?.publicUrl;
       _pendingMediaType = uploaded?.mediaType;
     });
+  }
+
+  Future<void> _shareLocation() async {
+    if (!mounted) return;
+    final replyingTo = _replyingTo;
+    await showShareLocationSheet(
+      context,
+      basePath: '$kConversations/${widget.conversationId}/messages',
+      replyToId: replyingTo?.id,
+      onSent: (id, location) {
+        if (!mounted) return;
+        setState(() => _replyingTo = null);
+        final me = ref.read(meNotifierProvider).valueOrNull;
+        ref
+            .read(conversationMessagesProvider(widget.conversationId).notifier)
+            .appendSent(ChatMessage(
+              id: id,
+              senderType: 'member',
+              senderId: me?.id ?? '',
+              senderName: me?.name ?? 'You',
+              body: '',
+              createdAt: DateTime.now().toIso8601String(),
+              replyToId: replyingTo?.id,
+              replyToBody: replyingTo?.body,
+              replyToSenderName: replyingTo?.senderName,
+              location: location,
+            ));
+      },
+    );
   }
 
   void _clearPendingMedia() {
@@ -486,8 +525,15 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       for (final m in g.messages) {
         if (index == cursor) {
           return _MessageBubble(
+            key: ValueKey(m.id),
             message: m,
             accent: accent,
+            path:
+                '$kConversations/${widget.conversationId}/messages/${m.id}',
+            onLocation: (location) => ref
+                .read(conversationMessagesProvider(widget.conversationId)
+                    .notifier)
+                .applyLocation(m.id, location),
             onReply: () {
               setState(() => _replyingTo = m);
             },
@@ -516,7 +562,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
 // ── Attach choice enum ────────────────────────────────────────────────────────
 
-enum _AttachChoice { camera, gallery, document }
+enum _AttachChoice { camera, gallery, document, location }
 
 // ── Day separator ─────────────────────────────────────────────────────────────
 
@@ -669,14 +715,21 @@ class _PendingMediaStrip extends StatelessWidget {
 
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
+    super.key,
     required this.message,
     required this.accent,
+    required this.path,
+    required this.onLocation,
     required this.onReply,
     required this.onCopy,
   });
 
   final ChatMessage message;
   final Color accent;
+
+  /// The message's endpoint.
+  final String path;
+  final void Function(ChatLocation location) onLocation;
   final VoidCallback onReply;
   final VoidCallback? onCopy;
 
@@ -790,7 +843,16 @@ class _MessageBubble extends StatelessWidget {
                             type: message.mediaType ?? 'document',
                             onDark: isMine,
                           ),
-                        if (message.body.isNotEmpty)
+                        if (message.location != null)
+                          ChatLocationCard(
+                            location: message.location!,
+                            messageId: message.id,
+                            path: path,
+                            mine: isMine,
+                            onChange: onLocation,
+                            onAccent: isMine,
+                          )
+                        else if (message.body.isNotEmpty)
                           Padding(
                             padding: EdgeInsets.only(
                                 top: message.hasMedia ? 4 : 0),

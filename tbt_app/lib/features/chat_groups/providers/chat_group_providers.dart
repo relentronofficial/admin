@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/providers/socket_provider.dart';
+import '../../chat_location/chat_location.dart';
 import '../data/chat_groups_service.dart';
 import '../domain/chat_group_models.dart';
 
@@ -62,8 +63,13 @@ class ChatGroupMessagesNotifier
     final socket = ref.read(socketNotifierProvider.notifier);
 
     // Join the group's Socket.IO room while this notifier is alive.
-    socket.emit('join:chat_group', {'groupId': groupId});
+    // Again after a reconnect: rooms don't survive one.
+    void join([dynamic _]) =>
+        socket.emit('join:chat_group', {'groupId': groupId});
+    join();
+    socket.on('connect', join);
     ref.onDispose(() {
+      socket.off('connect', join);
       socket.emit('leave:chat_group', {'groupId': groupId});
     });
 
@@ -196,6 +202,16 @@ class ChatGroupMessagesNotifier
       } catch (_) {}
     }
 
+    void onLocation(dynamic raw) {
+      try {
+        final map = (raw as Map<dynamic, dynamic>).cast<String, dynamic>();
+        if (map['groupId'] != groupId) return;
+        applyLocation(
+            map['messageId'] as String, ChatLocation.maybe(map['location'])!);
+      } catch (_) {}
+    }
+
+    socket.on('group:location', onLocation);
     socket.on('group:poll', onPoll);
     socket.on('group:message:new', onNew);
     socket.on('group:message:edited', onEdited);
@@ -204,6 +220,7 @@ class ChatGroupMessagesNotifier
     socket.on('group:read', onRead);
     socket.on('group:pinned', onPinned);
     ref.onDispose(() {
+      socket.off('group:location', onLocation);
       socket.off('group:poll', onPoll);
       socket.off('group:message:new', onNew);
       socket.off('group:message:edited', onEdited);
@@ -256,6 +273,19 @@ class ChatGroupMessagesNotifier
     state = AsyncData(cur.copyWith(
       messages: cur.messages
           .map((m) => m.id == messageId ? m.copyWith(poll: poll) : m)
+          .toList(),
+    ));
+  }
+
+  /// Moves (or ends) a live location.
+  void applyLocation(String messageId, ChatLocation location) {
+    final cur = state.valueOrNull;
+    if (cur == null) return;
+    state = AsyncData(cur.copyWith(
+      messages: cur.messages
+          .map((m) => m.id == messageId && m.location != null
+              ? m.copyWith(location: location)
+              : m)
           .toList(),
     ));
   }

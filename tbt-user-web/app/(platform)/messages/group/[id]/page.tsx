@@ -37,6 +37,7 @@ import { copyMessageText, noTextToCopyMessage } from "@/lib/utils/copyMessageTex
 import { getSocket } from "@/lib/socket/client";
 import { useMe } from "@/lib/hooks/useUser";
 import {
+  applyGroupLocation,
   applyPollUpdate,
   chatGroupKeys,
   getLocalMuteState,
@@ -63,6 +64,7 @@ import { cn } from "@/lib/utils/cn";
 import { AttachMenu } from "@/components/features/chat/AttachMenu";
 import { PollBubble } from "@/components/features/chat/PollBubble";
 import { PollComposer } from "@/components/features/chat/PollComposer";
+import { LocationBubble, LocationPicker } from "@/components/features/chat/LocationSharing";
 import { VoiceRecorder } from "@/components/features/chat/VoiceRecorder";
 import { ForwardPickerSheet } from "@/components/features/chat/ForwardPickerSheet";
 import { PinStrip } from "@/components/features/chat/PinStrip";
@@ -119,6 +121,7 @@ export default function GroupChatPage() {
     mediaType: "image" | "video" | "document" | "audio";
   } | null>(null);
   const [creatingPoll, setCreatingPoll] = useState(false);
+  const [sharingLocation, setSharingLocation] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [infoMsgId, setInfoMsgId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -276,8 +279,10 @@ export default function GroupChatPage() {
       };
 
       const onPoll = (update: ChatGroupPollUpdate) => applyPollUpdate(qc, update);
+      const onLocation = (update: Parameters<typeof applyGroupLocation>[1]) => applyGroupLocation(qc, update);
 
       socket.on("group:poll", onPoll);
+      socket.on("group:location", onLocation);
       socket.on("group:message:new", onNew);
       socket.on("group:message:edited", onEdited);
       socket.on("group:message:deleted", onDeleted);
@@ -298,6 +303,7 @@ export default function GroupChatPage() {
       cleanup = () => {
         socket.emit("leave:chat_group", { groupId });
         socket.off("group:poll", onPoll);
+        socket.off("group:location", onLocation);
         socket.off("group:message:new", onNew);
         socket.off("group:message:edited", onEdited);
         socket.off("group:message:deleted", onDeleted);
@@ -934,6 +940,7 @@ export default function GroupChatPage() {
             disabled={sending || !!pendingMedia || !!editing}
             onFile={(file) => void onPickFile(file)}
             onPoll={() => setCreatingPoll(true)}
+            onLocation={() => setSharingLocation(true)}
           />
           <VoiceRecorder
             disabled={sending || !!pendingMedia || !!editing}
@@ -1034,6 +1041,18 @@ export default function GroupChatPage() {
         </div>
       </div>
 
+      {sharingLocation && (
+        <LocationPicker
+          basePath={`/api/chat-groups/${groupId}/messages`}
+          replyToId={replyingTo?.id}
+          onClose={() => setSharingLocation(false)}
+          onSent={() => {
+            setReplyingTo(null);
+            qc.invalidateQueries({ queryKey: chatGroupKeys.messages(groupId) });
+            qc.invalidateQueries({ queryKey: chatGroupKeys.mine });
+          }}
+        />
+      )}
       {creatingPoll && (
         <PollComposer
           onClose={() => setCreatingPoll(false)}
@@ -1138,6 +1157,7 @@ function MessageBubble({
   onShowReactors: (emoji: string) => void;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  const locationCache = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{
     top: number;
@@ -1384,6 +1404,15 @@ function MessageBubble({
             {!deleted && message.poll && (
               <PollBubble poll={message.poll} groupId={message.groupId} messageId={message.id} meId={meId} />
             )}
+            {!deleted && message.location && (
+              <LocationBubble
+                location={message.location}
+                messageId={message.id}
+                basePath={`/api/chat-groups/${message.groupId}/messages`}
+                mine={isMine}
+                onChange={(location) => applyGroupLocation(locationCache, { groupId: message.groupId, messageId: message.id, location })}
+              />
+            )}
 
             {/* Body + meta */}
             <div className="px-3.5 py-2">
@@ -1391,7 +1420,7 @@ function MessageBubble({
                 <p className="text-xs text-muted-foreground italic">
                   {message.deletedForEveryone ? "This message was deleted" : "You deleted this message"}
                 </p>
-              ) : message.body && !message.poll ? (
+              ) : message.body && !message.poll && !message.location ? (
                 <p className="text-sm text-foreground whitespace-pre-wrap break-words">
                   <LinkifiedText text={message.body} mentions />
                 </p>
@@ -1478,6 +1507,7 @@ function MessageBubble({
                   >
                     <Reply size={13} /> Reply
                   </button>
+                  {message.location?.kind !== "live" && (
                   <button
                     onClick={() => {
                       setMenuOpen(false); setMenuPos(null);
@@ -1487,6 +1517,7 @@ function MessageBubble({
                   >
                     <Forward size={13} /> Forward
                   </button>
+                  )}
                   {message.body && (
                     <button
                       onClick={() => {
@@ -1525,7 +1556,7 @@ function MessageBubble({
                   >
                     <Info size={13} /> Info
                   </button>
-                  {isMine && !message.mediaUrl && !message.poll && message.body && (
+                  {isMine && !message.mediaUrl && !message.poll && !message.location && message.body && (
                     <button
                       onClick={() => {
                         setMenuOpen(false); setMenuPos(null);

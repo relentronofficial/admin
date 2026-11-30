@@ -55,6 +55,21 @@
 		<string>Microphone access is required to participate in live workshop calls.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>Camera access may be required for live workshop calls.</string>
+		<!-- Chat location sharing. Only when-in-use access is requested; the Always
+		     text is there because the location library contains that call. -->
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Your location is used only when you share it in a chat.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>Your location is used only when you share it in a chat, including while a live location you started is running.</string>
+		<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+		<dict>
+			<key>ChatLocation</key>
+			<string>Precise location lets people in the chat find you within a few metres.</string>
+		</dict>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>location</string>
+		</array>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Photo library access lets you upload a profile picture or share images in workshops.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>

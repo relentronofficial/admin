@@ -42,6 +42,7 @@ import {
   memberListGroupMediaHandler,
   memberRaiseTicketHandler,
 } from './controller.js';
+import { liveLocationHandlers } from '../../lib/chatLocationHandlers.js';
 import {
   adminListScheduledHandler,
   adminBulkCreateRelativeHandler,
@@ -60,6 +61,8 @@ import {
  *                                    the groups they belong to.
  */
 export async function chatGroupsRoutes(fastify: FastifyInstance) {
+  const adminLive = liveLocationHandlers('groupAdmin');
+  const memberLive = liveLocationHandlers('groupMember');
   // ── Admin (Clerk) ───────────────────────────────────────────────
   fastify.register(
     async (adminScope) => {
@@ -82,6 +85,8 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
       adminScope.delete('/:id/messages/:messageId', adminDeleteMessageHandler);
       adminScope.post('/:id/messages/:messageId/forward', adminForwardMessageHandler);
       adminScope.get('/:id/messages/:messageId/info', adminMessageInfoHandler);
+      adminScope.patch('/:id/messages/:messageId/location', adminLive.update);
+      adminScope.post('/:id/messages/:messageId/location/stop', adminLive.stop);
       // Scheduled messages (one-time or daily) — scheduled.controller.ts
       adminScope.get('/:id/scheduled-messages', adminListScheduledHandler);
       adminScope.post('/:id/scheduled-messages', adminCreateScheduledHandler);
@@ -114,6 +119,8 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
     userScope.post('/:id/messages/:messageId/pin', memberPinMessageHandler);
     userScope.delete('/:id/messages/:messageId/pin', memberUnpinMessageHandler);
     userScope.get('/:id/messages/:messageId/info', memberMessageInfoHandler);
+    userScope.patch('/:id/messages/:messageId/location', memberLive.update);
+    userScope.post('/:id/messages/:messageId/location/stop', memberLive.stop);
     userScope.post('/:id/messages/:messageId/raise-ticket', memberRaiseTicketHandler);
     userScope.post('/:id/mute', memberMuteGroupHandler);
     userScope.post('/:id/read', memberMarkReadHandler);

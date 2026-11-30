@@ -40,6 +40,7 @@ import {
   useEditChatMessage,
   useDeleteChatMessage,
   useReactChatMessage,
+  applyConversationLocation,
   useForwardChatMessage,
   useStartConversation,
   useSendChatMessage,
@@ -63,12 +64,14 @@ import {
   useTogglePinChatGroupMessage,
   useStarredMessages,
   useMarkGroupReadOnView,
+  applyGroupLocation,
   applyPollUpdate,
   chatGroupKeys,
 } from '@/lib/hooks/useChatGroups';
 import { AttachMenu } from '@/components/features/chat/AttachMenu';
 import { PollBubble } from '@/components/features/chat/PollBubble';
 import { PollComposer } from '@/components/features/chat/PollComposer';
+import { LocationBubble, LocationPicker } from '@/components/features/chat/LocationSharing';
 import { ForwardPickerSheet } from '@/components/features/chat/ForwardPickerSheet';
 import { GroupMessageInfoSheet } from '@/components/features/chat/GroupMessageInfoSheet';
 import { senderColor } from '@/components/features/chat/senderColor';
@@ -223,6 +226,7 @@ export default function MessagesPage() {
   const [groupForwardMsg, setGroupForwardMsg] = useState<any | null>(null);
   const [groupInfoMsgId, setGroupInfoMsgId]   = useState<string | null>(null);
   const [groupPollOpen, setGroupPollOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
   const [pendingMedia, setPendingMedia] = useState<{
     file: File;
     previewUrl: string;
@@ -401,6 +405,9 @@ export default function MessagesPage() {
       queryClient.invalidateQueries({ queryKey: ['user', 'dm-msg-info', activeId] });
     };
 
+    const handleLocation = (update: Parameters<typeof applyConversationLocation>[1]) =>
+      applyConversationLocation(queryClient, update);
+
     getSocket().then((s) => {
       if (!mounted) return;
       socketRef.current = s;
@@ -411,6 +418,7 @@ export default function MessagesPage() {
       s.on('chat:conversation_closed', handleClosed);
       s.on('chat:conversation_reopened', handleReopened);
       s.on('chat:pinned', handlePinned);
+      s.on('chat:location', handleLocation);
       s.on('chat:read', handleRead);
     });
 
@@ -423,6 +431,7 @@ export default function MessagesPage() {
         socketRef.current.off('chat:typing', handleTyping);
         socketRef.current.off('chat:conversation_closed', handleClosed);
         socketRef.current.off('chat:pinned', handlePinned);
+        socketRef.current.off('chat:location', handleLocation);
         socketRef.current.off('chat:read', handleRead);
         socketRef.current.off('chat:conversation_reopened', handleReopened);
       }
@@ -449,6 +458,7 @@ export default function MessagesPage() {
     };
 
     const handlePoll = (update: ChatGroupPollUpdate) => applyPollUpdate(queryClient, update);
+    const handleLocation = (update: Parameters<typeof applyGroupLocation>[1]) => applyGroupLocation(queryClient, update);
 
     const handleGroupRead = () => {
       queryClient.invalidateQueries({ queryKey: ['chat-group-msg-info', activeGroupId] });
@@ -464,6 +474,7 @@ export default function MessagesPage() {
       // thread live too (the full group page does the same).
       for (const ev of GROUP_REFRESH_EVENTS) s.on(ev, handleChange);
       s.on('group:poll', handlePoll);
+      s.on('group:location', handleLocation);
     });
 
     return () => {
@@ -472,6 +483,7 @@ export default function MessagesPage() {
         sock.emit('leave:chat_group', { groupId: activeGroupId });
         for (const ev of GROUP_REFRESH_EVENTS) sock.off(ev, handleChange);
         sock.off('group:poll', handlePoll);
+        sock.off('group:location', handleLocation);
         sock.off('group:message:new', handleNew);
         sock.off('group:read', handleGroupRead);
       }
@@ -559,6 +571,7 @@ export default function MessagesPage() {
     setGroupForwardMsg(null);
     setGroupInfoMsgId(null);
     setGroupPollOpen(false);
+    setLocationOpen(false);
     if (pendingMedia?.previewUrl) URL.revokeObjectURL(pendingMedia.previewUrl);
     setPendingMedia(null);
     if (groupTextareaRef.current) groupTextareaRef.current.style.height = 'auto';
@@ -1047,6 +1060,18 @@ export default function MessagesPage() {
                 }}
               />
             )}
+            {locationOpen && (
+              <LocationPicker
+                basePath={`/api/chat-groups/${activeGroupId}/messages`}
+                replyToId={groupReplyTo?.id}
+                onClose={() => setLocationOpen(false)}
+                onSent={() => {
+                  setGroupReplyTo(null);
+                  queryClient.invalidateQueries({ queryKey: chatGroupKeys.messages(activeGroupId!) });
+                  queryClient.invalidateQueries({ queryKey: chatGroupKeys.mine });
+                }}
+              />
+            )}
             {groupPollOpen && (
               <PollComposer
                 onClose={() => setGroupPollOpen(false)}
@@ -1109,6 +1134,7 @@ export default function MessagesPage() {
                   disabled={sendGroupMessage.isPending || !!pendingMedia || !!groupEditing}
                   onFile={(file) => void onPickFile(file)}
                   onPoll={() => setGroupPollOpen(true)}
+                  onLocation={() => setLocationOpen(true)}
                 />
                 <textarea
                   ref={groupTextareaRef}
@@ -1175,6 +1201,19 @@ export default function MessagesPage() {
                 </div>
               </div>
             </div>
+
+            {locationOpen && (
+              <LocationPicker
+                basePath={`/api/user/conversations/${activeId}/messages`}
+                replyToId={replyingTo?.id}
+                onClose={() => setLocationOpen(false)}
+                onSent={() => {
+                  setReplyingTo(null);
+                  queryClient.invalidateQueries({ queryKey: ['user', 'conversations', activeId, 'messages'] });
+                  queryClient.invalidateQueries({ queryKey: ['user', 'conversations'] });
+                }}
+              />
+            )}
 
             {/* Pin strip */}
             {dmPinnedMsg && (
@@ -1295,6 +1334,7 @@ export default function MessagesPage() {
                 <AttachMenu
                   disabled={sendMessage.isPending || !!pendingMedia}
                   onFile={(file) => void onPickFile(file)}
+                  onLocation={() => setLocationOpen(true)}
                 />
                 <textarea
                   ref={textareaRef}
@@ -1532,10 +1572,11 @@ function DmBubble({
   const reactMsg = useReactChatMessage();
   const forwardMsg = useForwardChatMessage();
   const starMsg = useStarChatMessage();
+  const locationCache = useQueryClient();
 
   const deleted = !!message.deletedForEveryone;
   const canEdit =
-    isMe && !deleted && !!message.body &&
+    isMe && !deleted && !!message.body && !message.location &&
     getServerNow() - new Date(message.createdAt).getTime() < DM_EDIT_WINDOW_MS;
   const forwardTargets = conversations.filter((c: any) => c.id !== conversationId);
   const reactions: Array<{ emoji: string; count: number; reactedByMe: boolean }> = message.reactions ?? [];
@@ -1696,6 +1737,14 @@ function DmBubble({
                 </button>
               </div>
             </div>
+          ) : message.location ? (
+            <LocationBubble
+              location={message.location}
+              messageId={message.id}
+              basePath={`/api/user/conversations/${conversationId}/messages`}
+              mine={isMe}
+              onChange={(location) => applyConversationLocation(locationCache, { conversationId, messageId: message.id, location })}
+            />
           ) : (
             message.body && (
               <p className="text-sm text-foreground leading-relaxed px-3.5 py-2 whitespace-pre-wrap break-words">
@@ -1821,6 +1870,7 @@ function DmBubble({
             >
               <Smile size={13} /> React
             </button>
+            {message.location?.kind !== 'live' && (
             <button
               onClick={() => {
                 setMenuOpen(false);
@@ -1830,6 +1880,7 @@ function DmBubble({
             >
               <Reply size={13} className="scale-x-[-1]" /> Forward
             </button>
+            )}
             <button
               onClick={() => {
                 setMenuOpen(false);
@@ -2345,7 +2396,7 @@ function InlineGroupBubble({
   const pinMsg = useTogglePinChatGroupMessage(groupId);
   const qc = useQueryClient();
   const isPinned = !!message.isPinned;
-  const canEdit = isMe && !!message.body && !message.mediaUrl && !message.poll;
+  const canEdit = isMe && !!message.body && !message.mediaUrl && !message.poll && !message.location;
 
   function react(emoji: string) {
     setReactPickerOpen(false);
@@ -2471,10 +2522,19 @@ function InlineGroupBubble({
             {!deleted && message.poll && (
               <PollBubble poll={message.poll} groupId={groupId} messageId={message.id} meId={meId} />
             )}
+            {!deleted && message.location && (
+              <LocationBubble
+                location={message.location}
+                messageId={message.id}
+                basePath={`/api/chat-groups/${groupId}/messages`}
+                mine={isMe}
+                onChange={(location) => applyGroupLocation(qc, { groupId, messageId: message.id, location })}
+              />
+            )}
             {deleted ? (
               <p className="text-sm italic text-muted-foreground px-3.5 py-2">This message was deleted</p>
             ) : (
-              message.body && !message.poll && (
+              message.body && !message.poll && !message.location && (
                 <p className="text-sm text-foreground leading-relaxed px-3.5 py-2 whitespace-pre-wrap break-words">
                   <LinkifiedText text={message.body} />
                 </p>
@@ -2525,9 +2585,11 @@ function InlineGroupBubble({
                 <button onClick={() => { closeMenu(); setReactPickerOpen(true); }} className="w-full text-left flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)]">
                   <Smile size={13} /> React
                 </button>
+                {message.location?.kind !== 'live' && (
                 <button onClick={() => { closeMenu(); onForward(); }} className="w-full text-left flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)]">
                   <Reply size={13} className="scale-x-[-1]" /> Forward
                 </button>
+                )}
                 <button onClick={toggleStar} disabled={starMsg.isPending} className="w-full text-left flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)] disabled:opacity-50">
                   <Star size={13} className={isStarred ? 'fill-current' : ''} style={isStarred ? { color: '#f59e0b' } : {}} />
                   {isStarred ? 'Unstar' : 'Star'}

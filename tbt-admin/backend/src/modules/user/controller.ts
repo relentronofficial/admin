@@ -21,6 +21,8 @@ import {
   notifyQuizPassed,
 } from '../../lib/courseNotifications.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
+import { locationBody, locationFromBody, locationJson, type ChatLocation } from '../../lib/chatLocationLogic.js';
+import { loadDirectLocations, saveDirectLocation } from '../../lib/chatLocationHandlers.js';
 import { computeMemberStats, syncLegacyPointsToLedger } from '../../lib/tbtStats.js';
 import { computeStreakSummary, type StreakActivityRow } from '../../lib/streakSummaryLogic.js';
 import { QUALIFYING_SOURCES_SQL, resolveProgramTimezone, programToday, localDayKey, computeTierActiveDays } from '../../lib/activityDays.js';
@@ -5884,6 +5886,11 @@ export async function getMemberConversationMessagesHandler(request: FastifyReque
     }
   }
 
+  const locations = await loadDirectLocations(request.server.prisma, messages.map((m) => m.id)).catch((err) => {
+    request.log.warn({ err }, 'conversation locations read failed');
+    return new Map<string, ChatLocation>();
+  });
+
   const data = messages.map((m) => {
     const admin = m.senderType === 'admin' ? adminMap[m.senderId] : null;
     return {
@@ -5897,6 +5904,7 @@ export async function getMemberConversationMessagesHandler(request: FastifyReque
       body:               m.deletedForEveryone ? null : m.body,
       mediaUrl:           m.deletedForEveryone ? null : m.mediaUrl,
       mediaType:          m.deletedForEveryone ? null : m.mediaType,
+      location:           m.deletedForEveryone || !locations.has(m.id) ? null : locationJson(locations.get(m.id)!, m.deletedAt),
       replyToId:          m.replyToId,
       editedAt:           m.editedAt,
       deletedAt:          m.deletedAt,
@@ -5915,12 +5923,14 @@ export async function getMemberConversationMessagesHandler(request: FastifyReque
 export async function sendMemberChatMessageHandler(request: FastifyRequest, reply: FastifyReply) {
   const memberId = request.memberId!;
   const { id } = request.params as { id: string };
-  const { body, mediaUrl, mediaType, replyToId } = request.body as {
-    body?: string;
+  const { mediaUrl, mediaType, replyToId } = request.body as {
     mediaUrl?: string;
     mediaType?: string;
     replyToId?: string;
   };
+  const { location, error: locationError } = locationFromBody(request.body as any);
+  if (locationError) return fail(reply, 400, locationError);
+  const body = location ? locationBody(location) : (request.body as { body?: string }).body;
 
   if (!body?.trim() && !mediaUrl) return fail(reply, 400, 'body or mediaUrl required');
 
@@ -5942,6 +5952,7 @@ export async function sendMemberChatMessageHandler(request: FastifyRequest, repl
         replyToId:      replyToId ?? null,
       },
     });
+    if (location) await saveDirectLocation(tx, msg.id, location);
     await tx.conversation.update({
       where: { id },
       data: {
@@ -5969,6 +5980,7 @@ export async function sendMemberChatMessageHandler(request: FastifyRequest, repl
       body:       message.body,
       mediaUrl:   message.mediaUrl,
       mediaType:  message.mediaType,
+      location:   location ? locationJson(location) : null,
       replyToId:  message.replyToId,
       createdAt:  message.createdAt,
     },
