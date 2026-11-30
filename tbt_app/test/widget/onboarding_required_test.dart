@@ -2,14 +2,18 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tbt_app/core/exceptions/app_exception.dart';
 import 'package:tbt_app/features/onboarding/data/onboarding_repository.dart';
 import 'package:tbt_app/features/onboarding/domain/onboarding_state.dart';
 import 'package:tbt_app/features/onboarding/presentation/onboarding_screen.dart';
+import 'package:tbt_app/features/onboarding/presentation/onboarding_video.dart';
 import 'package:tbt_app/features/onboarding/providers/onboarding_provider.dart';
 
 class _FakeRepository extends OnboardingRepository {
-  _FakeRepository(this.profile) : super(Dio());
+  _FakeRepository(this.profile, {this.content = const []}) : super(Dio());
   final Map<String, dynamic> profile;
+  final List<OnboardingContentStep> content;
+  bool failSaves = false;
   final saved = <Map<String, dynamic>>[];
 
   @override
@@ -24,7 +28,7 @@ class _FakeRepository extends OnboardingRepository {
       );
 
   @override
-  Future<List<OnboardingContentStep>> getContent() async => const [];
+  Future<List<OnboardingContentStep>> getContent() async => content;
 
   @override
   Future<List<(String, String)>> getCountries() async =>
@@ -32,6 +36,7 @@ class _FakeRepository extends OnboardingRepository {
 
   @override
   Future<Map<String, dynamic>> saveProgress(Map<String, dynamic> profile) async {
+    if (failSaves) throw const NetworkException();
     saved.add(profile);
     return {};
   }
@@ -44,15 +49,21 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 Future<_FakeRepository> _openProfile(
-    WidgetTester t, Map<String, dynamic> profile) async {
+    WidgetTester t, Map<String, dynamic> profile,
+    {List<OnboardingContentStep> content = const []}) async {
   // Phone width, so overflowing rows fail the test. Tall, because the test
   // font's height doesn't fit the welcome step's fixed layout.
   t.view.physicalSize = const Size(400, 1100);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  final repo = _FakeRepository(profile);
+  final repo = _FakeRepository(profile, content: content);
   await t.pumpWidget(ProviderScope(
-    overrides: [onboardingRepositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      onboardingRepositoryProvider.overrideWithValue(repo),
+      // Stands in for the native player: a tap is "watched to 80 %".
+      onboardingVideoBuilderProvider.overrideWithValue((url, onWatched) =>
+          TextButton(onPressed: onWatched, child: Text('play $url'))),
+    ],
     child: const MaterialApp(home: OnboardingScreen()),
   ));
   await _settle(t);
@@ -145,5 +156,83 @@ void main() {
     expect(repo.saved, hasLength(2));
     expect(repo.saved.last['weeklyWebsiteOrders'], 0);
     expect(repo.saved.last['skillAds'], 5);
+  });
+
+  group('video steps', () {
+    const steps = [
+      OnboardingContentStep(
+          id: '1', stepKey: 'intro', title: 'Intro', videoUrl: 'v1'),
+      OnboardingContentStep(
+          id: '2', stepKey: 'rules', title: 'Rules', videoUrl: 'v2'),
+      OnboardingContentStep(
+          id: '3', stepKey: 'text', title: 'Text only', videoUrl: ''),
+    ];
+
+    testWidgets('Continue waits for each video, and each is saved', (t) async {
+      final repo = await _openProfile(t, {}, content: steps);
+      expect(find.text('Watch the video to continue'), findsOneWidget);
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+      expect(find.text('play v1'), findsOneWidget);
+
+      await t.tap(find.text('play v1'));
+      await t.tap(find.text('play v1')); // reported again: saved once
+      await _settle(t);
+      expect(repo.saved, [
+        {
+          'watchedVideoSteps': ['intro']
+        }
+      ]);
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+
+      expect(find.text('Watch the video to continue'), findsOneWidget);
+      await t.tap(find.text('play v2'));
+      await _settle(t);
+      expect(repo.saved.last, {
+        'watchedVideoSteps': ['intro', 'rules']
+      });
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+
+      // No video here: nothing to wait for.
+      expect(find.text('Text only'), findsOneWidget);
+      expect(find.text('Watch the video to continue'), findsNothing);
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+      expect(find.text('Personal Information'), findsOneWidget);
+    });
+
+    testWidgets('videos already watched do not block', (t) async {
+      await _openProfile(
+          t,
+          {
+            'watchedVideoSteps': ['intro']
+          },
+          content: steps);
+      expect(find.text('Watch the video to continue'), findsNothing);
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+      expect(find.text('play v2'), findsOneWidget);
+    });
+
+    testWidgets('a failed save does not trap the member', (t) async {
+      final repo = await _openProfile(t, {}, content: steps);
+      repo.failSaves = true;
+      await t.tap(find.text('play v1'));
+      await _settle(t);
+      await t.tap(find.text('Continue'));
+      await _settle(t);
+      expect(find.text('play v2'), findsOneWidget);
+      // The next save carries the one that failed.
+      repo.failSaves = false;
+      await t.tap(find.text('play v2'));
+      await _settle(t);
+      expect(repo.saved, [
+        {
+          'watchedVideoSteps': ['intro', 'rules']
+        }
+      ]);
+    });
   });
 }

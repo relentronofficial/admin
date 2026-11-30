@@ -1,4 +1,3 @@
-import 'package:better_player_plus/better_player_plus.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +18,9 @@ import '../../auth/providers/auth_provider.dart';
 import '../domain/onboarding_meeting.dart';
 import '../domain/onboarding_state.dart';
 import '../domain/onboarding_validation.dart';
+import '../domain/onboarding_video_rules.dart';
 import '../providers/onboarding_provider.dart';
+import 'onboarding_video.dart';
 import '../../courses/providers/courses_provider.dart';
 import '../../courses/data/courses_service.dart' show PsychometricQuestion, coursesServiceProvider;
 
@@ -339,6 +340,10 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
   GlobalKey _fieldKey(String field) =>
       _fieldKeys.putIfAbsent(field, () => GlobalKey());
 
+  // Step keys of the videos watched, stored as each one is watched.
+  late Set<String> _watched;
+  bool _watchedSaved = true;
+
   // Psychometric step state
   Map<String, String> _psychoAnswers = {};
   bool _psychoSubmitting = false;
@@ -347,6 +352,8 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
   void initState() {
     super.initState();
     _profile = editableProfile(widget.state.profile);
+    final watched = widget.state.profile['watchedVideoSteps'];
+    _watched = {if (watched is List) ...watched.map((k) => k.toString())};
   }
 
   @override
@@ -413,6 +420,25 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
     final body = skillsSaveBody(_profile);
     _profile.addAll(body);
     await _save(body);
+  }
+
+  Future<void> _markWatched(String stepKey) async {
+    if (!mounted || !_watched.add(stepKey)) return;
+    setState(() {});
+    try {
+      await _saveWatched();
+    } catch (_) {
+      // Not blocking here: submitting retries it.
+    }
+  }
+
+  Future<void> _saveWatched() async {
+    _watchedSaved = false;
+    final sent = _watched.toList();
+    await ref
+        .read(onboardingRepositoryProvider)
+        .saveProgress({'watchedVideoSteps': sent});
+    if (sent.length == _watched.length) _watchedSaved = true;
   }
 
   Future<void> _save(Map<String, dynamic> body) async {
@@ -519,6 +545,7 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
   Future<void> _submit() async {
     setState(() => _submitting = true);
     try {
+      if (!_watchedSaved) await _saveWatched();
       await ref.read(onboardingRepositoryProvider).submit();
       ref.invalidate(onboardingStateProvider);
       ref.invalidate(meNotifierProvider);
@@ -552,9 +579,6 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
   List<String> get _missingFields =>
       {...profileErrors(_profile), ...skillsErrors(_profile)}.keys.toList();
 
-  bool get _ready =>
-      _missingFields.isEmpty && widget.state.documents.isNotEmpty;
-
   @override
   Widget build(BuildContext context) {
     final contentAsync = ref.watch(onboardingContentProvider);
@@ -563,6 +587,11 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
     // Only include content steps that are explicitly active (null → treat as active
     // for backwards compat with backends that don't return the isActive field).
     final activeContent = content.where((c) => c.isActive != false).toList();
+
+    final unwatched = unwatchedVideoSteps(activeContent, _watched);
+    final ready = _missingFields.isEmpty &&
+        widget.state.documents.isNotEmpty &&
+        unwatched.isEmpty;
 
     // Dynamic indices — depend on how many admin content steps are active.
     final profileIdx = 1 + activeContent.length;   // welcome + N content steps
@@ -583,7 +612,11 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
       const _WelcomeStep(),
       ...activeContent.asMap().entries.map(
         (e) => _ContentStep(
+          // One instance per step: a video never carries over to the next one.
+          key: ValueKey('content-${e.value.stepKey}'),
           content: e.value,
+          watched: _watched.contains(e.value.stepKey),
+          onWatched: () => _markWatched(e.value.stepKey),
           stepLabel: _contentStepLabel(e.key),
         ),
       ),
@@ -631,7 +664,8 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
         profile: _profile,
         documentCount: widget.state.documents.length,
         missingFields: _missingFields,
-        ready: _ready,
+        ready: ready,
+        unwatchedVideos: unwatched.map((c) => c.title).toList(),
       ),
     ];
 
@@ -648,7 +682,9 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
       final allAnswered = questions.isEmpty || questions.every((q) => _psychoAnswers.containsKey(q.id));
       onNext = allAnswered && !_psychoSubmitting ? _submitPsychometricAndAdvance : null;
     } else if (_page == reviewIdx) {
-      onNext = (_ready && !_submitting && !_uploading) ? _submit : null;
+      onNext = (ready && !_submitting && !_uploading) ? _submit : null;
+    } else if (onContentStep && unwatched.contains(activeContent[_page - 1])) {
+      onNext = null; // "Watch the video to continue"
     } else {
       onNext = () => _goTo(_page + 1);
     }
@@ -867,13 +903,21 @@ class _PulsePainter extends CustomPainter {
 
 // ── Step 2 / 5: Rich admin content (education / guided media) ─────────────────
 
-class _ContentStep extends StatelessWidget {
-  const _ContentStep({this.content, required this.stepLabel});
+class _ContentStep extends ConsumerWidget {
+  const _ContentStep({
+    super.key,
+    this.content,
+    required this.stepLabel,
+    required this.watched,
+    required this.onWatched,
+  });
   final OnboardingContentStep? content;
+  final bool watched;
+  final VoidCallback onWatched;
   final String stepLabel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = content;
     final hasHero = c != null && (c.lottieUrl != null || c.imageUrl != null);
 
@@ -933,9 +977,18 @@ class _ContentStep extends StatelessWidget {
                         style: TextStyle(color: _kMuted, fontSize: 14, height: 1.75),
                       ),
                     ),
-                  if (c?.videoUrl != null) ...[
+                  if (c != null && stepHasVideo(c)) ...[
                     const SizedBox(height: 20),
-                    _InlineVideo(url: c!.videoUrl!),
+                    ref.watch(onboardingVideoBuilderProvider)(
+                        c.videoUrl!, onWatched),
+                    if (!watched)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: Center(
+                          child: Text('Watch the video to continue',
+                              style: TextStyle(color: _kMuted, fontSize: 12)),
+                        ),
+                      ),
                   ],
                   if (c?.audioUrl != null) ...[
                     const SizedBox(height: 16),
@@ -1808,11 +1861,13 @@ class _ReviewStep extends StatelessWidget {
     required this.documentCount,
     required this.missingFields,
     required this.ready,
+    required this.unwatchedVideos,
   });
   final Map<String, dynamic> profile;
   final int documentCount;
   final List<String> missingFields;
   final bool ready;
+  final List<String> unwatchedVideos;
 
   @override
   Widget build(BuildContext context) {
@@ -1879,6 +1934,14 @@ class _ReviewStep extends StatelessWidget {
             done: documentCount > 0,
             note: documentCount > 0 ? '$documentCount document(s)' : 'Required',
           ),
+
+          if (unwatchedVideos.isNotEmpty)
+            _checkItem(
+              icon: Icons.play_circle_outline_rounded,
+              label: 'Videos watched',
+              done: false,
+              note: 'Not watched: ${unwatchedVideos.join(", ")}',
+            ),
 
           // Profile summary
           if (profile.isNotEmpty) ...[
@@ -2328,46 +2391,6 @@ class _ChangesBanner extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-// ── Inline video player ───────────────────────────────────────────────────────
-
-class _InlineVideo extends StatefulWidget {
-  const _InlineVideo({required this.url});
-  final String url;
-
-  @override
-  State<_InlineVideo> createState() => _InlineVideoState();
-}
-
-class _InlineVideoState extends State<_InlineVideo> {
-  BetterPlayerController? _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = BetterPlayerController(
-      const BetterPlayerConfiguration(aspectRatio: 16 / 9, autoPlay: false),
-      betterPlayerDataSource: BetterPlayerDataSource(
-          BetterPlayerDataSourceType.network, widget.url),
-    );
-  }
-
-  @override
-  void dispose() {
-    _ctrl?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: AspectRatio(
-          aspectRatio: 16 / 9,
-          child: BetterPlayer(controller: _ctrl!)),
     );
   }
 }
