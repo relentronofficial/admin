@@ -1,5 +1,6 @@
 "use client";
 
+import { documentFileError, documentFileName } from "@/lib/onboarding/documentUpload";
 import { fieldLabel, normalizeGst, profileStepErrors, skillsStepErrors } from "@/lib/onboarding/profileValidation";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -604,7 +605,9 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [documentType, setDocumentType] = useState(DOCUMENT_TYPES[0].value);
-  const [uploading, setUploading] = useState(false);
+  // Documents upload one after another; null = nothing uploading.
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
+  const uploading = uploadProgress !== null;
   const [photoUploading, setPhotoUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | undefined>(undefined);
   const [isDark, setIsDark] = useState(true);
@@ -728,16 +731,25 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
     }
   };
 
-  const handleDocUpload = async (file: File) => {
-    setUploading(true);
-    try {
-      await uploadDoc.mutateAsync({ file, documentType });
-      toast.success("Document uploaded");
-    } catch {
-      toast.error("Upload failed. Please try again.");
-    } finally {
-      setUploading(false);
+  const handleDocUpload = async (files: File[]) => {
+    if (uploading || files.length === 0) return;
+    // One bad file never stops the others: each failure is named at the end.
+    const failed: string[] = [];
+    let uploaded = 0;
+    for (const [i, file] of files.entries()) {
+      setUploadProgress({ current: i + 1, total: files.length });
+      const invalid = documentFileError(file);
+      if (invalid) { failed.push(`${file.name} (${invalid})`); continue; }
+      try {
+        await uploadDoc.mutateAsync({ file, documentType });
+        uploaded++;
+      } catch {
+        failed.push(file.name);
+      }
     }
+    setUploadProgress(null);
+    if (uploaded > 0) toast.success(uploaded === 1 ? "Document uploaded" : `${uploaded} documents uploaded`);
+    if (failed.length > 0) toast.error(`Upload failed: ${failed.join(", ")}. Please try again.`, { duration: 8000 });
   };
 
   const handlePhotoUpload = async (file: File) => {
@@ -1505,10 +1517,11 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
         {/* ── Documents ── */}
         {step === "documents" && (
           <StepShell
-            title="Upload a document"
-            subtitle="We need at least one document to verify your identity or business."
+            title="Upload your documents"
+            subtitle="We need at least one document to verify your identity or business. You can upload as many as you need."
             onBack={prevStep ? () => setStep(prevStep) : undefined}
             onNext={() => setStep(nextStep ?? "review")}
+            nextDisabled={uploading}
           >
             <div className="space-y-4">
               <div>
@@ -1543,15 +1556,15 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                 )}
                 <div className="text-center">
                   <p className="text-sm font-semibold text-foreground">
-                    {uploading ? "Uploading…" : "Click to upload"}
+                    {!uploadProgress ? "Click to upload" : uploadProgress.total > 1 ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}…` : "Uploading…"}
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: "var(--color-text-subtle)" }}>
-                    PDF, JPG or PNG · Max 50 MB
+                    Select one or more files · PDF, JPG or PNG · Max 30 MB each
                   </p>
                 </div>
                 <input
-                  type="file" accept="image/*,application/pdf" className="hidden" disabled={uploading}
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleDocUpload(f); e.target.value = ""; }}
+                  type="file" multiple aria-label="Upload documents" accept="image/*,application/pdf" className="hidden" disabled={uploading}
+                  onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; handleDocUpload(files); }}
                 />
               </label>
 
@@ -1570,10 +1583,12 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                       >
                         <CheckCircle2 size={15} style={{ color: "var(--color-success, #22c55e)" }} />
                       </div>
-                      <span className="flex-1 text-sm font-medium text-foreground capitalize">
-                        {doc.documentType.replace(/_/g, " ")}
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium text-foreground capitalize">{doc.documentType.replace(/_/g, " ")}</span>
+                        <span className="block text-xs truncate" style={{ color: "var(--color-text-subtle)" }}>{documentFileName(doc.documentUrl)}</span>
                       </span>
                       <button
+                        type="button" aria-label={`Remove ${documentFileName(doc.documentUrl)}`}
                         onClick={() => deleteDoc.mutate(doc.id)}
                         className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:opacity-80"
                         style={{ background: "color-mix(in srgb, var(--color-alert, #ef4444) 10%, transparent)" }}
@@ -1833,7 +1848,7 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                 </button>
                 <button
                   onClick={handleSubmit}
-                  disabled={!readyToSubmit || submit.isPending}
+                  disabled={!readyToSubmit || uploading || submit.isPending}
                   className="flex items-center gap-2 px-7 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-40"
                   style={{
                     background: "var(--color-accent)",
