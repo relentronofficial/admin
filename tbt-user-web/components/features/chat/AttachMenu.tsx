@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, FileText, Film, Headphones, Image as ImageIcon, Paperclip } from "lucide-react";
+import { BarChart3, FileText, Film, Headphones, Image as ImageIcon, MapPin, Paperclip } from "lucide-react";
 
 const FILE_CHOICES = [
   { label: "Photos", icon: ImageIcon, color: "#3b82f6", accept: "image/*" },
@@ -17,16 +17,19 @@ const FILE_CHOICES = [
 
 /**
  * WhatsApp-style attach button: a menu of attachment kinds, each opening the
- * file picker for that kind only. "Poll" shows when `onPoll` is given.
+ * file picker for that kind only. "Poll" and "Location" show when their
+ * handlers are given.
  */
 export function AttachMenu({
   disabled,
   onFile,
   onPoll,
+  onLocation,
 }: {
   disabled?: boolean;
   onFile: (file: File) => void;
   onPoll?: () => void;
+  onLocation?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -109,6 +112,19 @@ export function AttachMenu({
               }}
             >
               <BarChart3 size={17} color="#eab308" /> Poll
+            </button>
+          )}
+          {onLocation && (
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen(false);
+                onLocation();
+              }}
+            >
+              <MapPin size={17} color="#22c55e" /> Location
             </button>
           )}
         </div>

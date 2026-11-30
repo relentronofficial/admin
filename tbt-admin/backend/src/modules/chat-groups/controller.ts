@@ -16,7 +16,7 @@
  * Real-time:
  *   Every group has a Socket.IO room `group:{id}`. Members join it when
  *   the chat screen opens (`join:chat_group`) and leave on close.
- *   Emitted events: group:poll · group:message:new · group:message:edited ·
+ *   Emitted events: group:poll · group:location · group:message:new · group:message:edited ·
  *   group:message:deleted · group:reaction · group:typing · group:read ·
  *   group:member_added · group:member_removed · group:updated
  */
@@ -27,6 +27,8 @@ import { notifyMembers, filterUnmutedMembers } from '../../lib/notifications.js'
 import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { canEditMessage, canRaiseTicketForMessage, isBlockingDuplicateStatus } from '../../lib/chatMessageActionRules.js';
 import { parsePollInput, parsePollVote, pollBody, pollJson, type ChatPoll, type PollVoteRow } from '../../lib/chatPollLogic.js';
+import { locationBody, locationFromBody, locationJson, type ChatLocation } from '../../lib/chatLocationLogic.js';
+import { endGroupLiveLocations } from '../../lib/chatLocationHandlers.js';
 
 type RawGroupRow = {
   id: string;
@@ -67,6 +69,7 @@ type RawMessageRow = {
   link_preview?: Record<string, unknown> | null;
   is_pinned?: boolean;
   poll?: ChatPoll | null;
+  location?: ChatLocation | null;
 };
 
 // ── Link preview scraper (Sprint 3, 2026-08-19) ─────────────────────────────
@@ -371,6 +374,7 @@ function messageJson(m: HydratedMessage) {
     linkPreview: m.deleted_for_everyone ? null : (m.link_preview ?? null),
     isPinned: !m.deleted_for_everyone && !!m.is_pinned,
     poll: m.deleted_for_everyone || !m.poll ? null : pollJson(m.poll, m.pollVotes),
+    location: m.deleted_for_everyone || !m.location ? null : locationJson(m.location, m.deleted_at),
   };
 }
 
@@ -557,8 +561,10 @@ export async function adminRemoveMemberHandler(req: FastifyRequest<{ Params: { i
     id,
     memberId,
   );
+  await endGroupLiveLocations(req.server.prisma, id, memberId);
   const io = (req.server as any).io;
   if (io) {
+    io.in(`user:${memberId}`).socketsLeave(`group:${id}`);
     io.to(`user:${memberId}`).emit('group:removed', { groupId: id });
     io.to(`group:${id}`).emit('group:member_removed', { groupId: id, memberId });
   }
@@ -671,6 +677,8 @@ interface SendMessageBody {
   mentionedMemberIds?: string[];
   /** A poll: { question, options: string[], allowMultiple? }. Sent without text or media. */
   poll?: unknown;
+  /** A location: { kind, latitude, longitude, accuracy, durationSeconds? }. Sent on its own. */
+  location?: unknown;
 }
 
 /**
@@ -692,7 +700,9 @@ export async function memberSendMessageHandler(req: FastifyRequest<{ Params: { i
   if (!(await requireMemberOfGroup(req, id))) return fail(reply, 403, 'FORBIDDEN', "You aren't in this group.");
   const { poll, error: pollError } = pollFromBody(req.body);
   if (pollError) return fail(reply, 400, 'BAD_REQUEST', pollError);
-  const body = poll ? pollBody(poll) : req.body.body;
+  const { location, error: locationError } = locationFromBody(req.body);
+  if (locationError) return fail(reply, 400, 'BAD_REQUEST', locationError);
+  const body = poll ? pollBody(poll) : location ? locationBody(location) : req.body.body;
   if (!body?.trim() && !mediaUrl) return fail(reply, 400, 'BAD_REQUEST', 'Message body or media required.');
   if (body && body.length > 5000) return fail(reply, 400, 'BAD_REQUEST', 'Message body too long.');
 
@@ -728,8 +738,8 @@ export async function memberSendMessageHandler(req: FastifyRequest<{ Params: { i
 
   const inserted = await prisma.$queryRawUnsafe<RawMessageRow[]>(
     `INSERT INTO chat_group_messages
-       (group_id, sender_member_id, body, media_url, media_type, reply_to_id, mentioned_member_ids${poll ? ', poll' : ''})
-     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid[]${poll ? ', $8::jsonb' : ''})
+       (group_id, sender_member_id, body, media_url, media_type, reply_to_id, mentioned_member_ids${poll ? ', poll' : location ? ', location' : ''})
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid[]${poll || location ? ', $8::jsonb' : ''})
      RETURNING *`,
     id,
     memberId,
@@ -738,7 +748,7 @@ export async function memberSendMessageHandler(req: FastifyRequest<{ Params: { i
     mediaType || null,
     replyToId || null,
     validatedMentions,
-    ...(poll ? [JSON.stringify(poll)] : []),
+    ...(poll || location ? [JSON.stringify(poll ?? location)] : []),
   );
 
   // Bump last_message_at + unread counts for everyone except the sender.
@@ -888,6 +898,7 @@ export async function memberEditMessageHandler(req: FastifyRequest<{ Params: { i
   );
   if (rows.length === 0) return fail(reply, 404, 'NOT_FOUND', 'Message not found.');
   if (rows[0].poll) return fail(reply, 400, 'BAD_REQUEST', 'A poll cannot be edited.');
+  if (rows[0].location) return fail(reply, 400, 'BAD_REQUEST', 'A location cannot be edited.');
 
   const check = canEditMessage({
     senderMemberId: rows[0].sender_member_id,
@@ -1426,8 +1437,12 @@ export async function memberLeaveGroupHandler(req: FastifyRequest<{ Params: { id
     memberId,
   );
 
+  await endGroupLiveLocations(req.server.prisma, id, memberId);
   const io = (req.server as any).io;
-  if (io) io.to(`group:${id}`).emit('group:member_removed', { groupId: id, memberId });
+  if (io) {
+    io.in(`user:${memberId}`).socketsLeave(`group:${id}`);
+    io.to(`group:${id}`).emit('group:member_removed', { groupId: id, memberId });
+  }
 
   return ok(reply, { left: true });
 }
@@ -1490,6 +1505,10 @@ export async function memberForwardMessageHandler(
   );
   const validSources = source.filter((s) => !s.deleted_for_everyone);
   if (validSources.length === 0) return fail(reply, 404, 'NOT_FOUND', 'No forwardable messages found.');
+  // Only the sender decides who can follow them live.
+  if (validSources.some((s) => s.location?.kind === 'live')) {
+    return fail(reply, 400, 'BAD_REQUEST', 'A live location cannot be forwarded.');
+  }
 
   // Filter targets to groups the caller is actually a member of. Silently
   // drops anything they don't have access to — matches WhatsApp behaviour
@@ -1512,8 +1531,8 @@ export async function memberForwardMessageHandler(
     for (const src of validSources) {
     const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
       `INSERT INTO chat_group_messages
-         (group_id, sender_member_id, body, media_url, media_type, forwarded_from_message_id${src.poll ? ', poll' : ''})
-       VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid${src.poll ? ', $7::jsonb' : ''})
+         (group_id, sender_member_id, body, media_url, media_type, forwarded_from_message_id${src.poll ? ', poll' : src.location ? ', location' : ''})
+       VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid${src.poll || src.location ? ', $7::jsonb' : ''})
        RETURNING id`,
       t.group_id,
       memberId,
@@ -1522,7 +1541,7 @@ export async function memberForwardMessageHandler(
       src.media_type,
       src.id,
       // A forwarded poll is a new poll: same question, no votes.
-      ...(src.poll ? [JSON.stringify(src.poll)] : []),
+      ...(src.poll || src.location ? [JSON.stringify(src.poll ?? src.location)] : []),
     );
     if (rows[0]) {
       insertedIds.push({ groupId: t.group_id, messageId: rows[0].id });
@@ -1988,10 +2007,12 @@ export async function postAdminGroupMessage(
     forwardedFromMessageId?: string | null;
     /** A poll; `body` is ignored. */
     poll?: ChatPoll | null;
+    /** A location; `body` is ignored. */
+    location?: ChatLocation | null;
   },
 ): Promise<string> {
-  const { groupId, adminId, poll } = args;
-  const body = poll ? pollBody(poll) : args.body.trim();
+  const { groupId, adminId, poll, location } = args;
+  const body = poll ? pollBody(poll) : location ? locationBody(location) : args.body.trim();
   const mediaUrl = args.mediaUrl || null;
   const mediaType = mediaUrl ? args.mediaType || 'document' : null;
   const prisma = server.prisma;
@@ -1999,8 +2020,8 @@ export async function postAdminGroupMessage(
 
   const inserted = await prisma.$queryRawUnsafe<RawMessageRow[]>(
     `INSERT INTO chat_group_messages
-       (group_id, sender_admin_id, body, media_url, media_type, reply_to_id, forwarded_from_message_id${poll ? ', poll' : ''})
-     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid${poll ? ', $8::jsonb' : ''})
+       (group_id, sender_admin_id, body, media_url, media_type, reply_to_id, forwarded_from_message_id${poll ? ', poll' : location ? ', location' : ''})
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid${poll || location ? ', $8::jsonb' : ''})
      RETURNING *`,
     groupId,
     adminId,
@@ -2009,7 +2030,7 @@ export async function postAdminGroupMessage(
     mediaType,
     args.replyToId || null,
     args.forwardedFromMessageId || null,
-    ...(poll ? [JSON.stringify(poll)] : []),
+    ...(poll || location ? [JSON.stringify(poll ?? location)] : []),
   );
   await prisma.$executeRawUnsafe(`UPDATE chat_groups SET last_message_at = NOW() WHERE id = $1::uuid`, groupId);
   await prisma.$executeRawUnsafe(
@@ -2070,7 +2091,9 @@ export async function adminSendMessageHandler(
   const { body, mediaUrl, mediaType, replyToId } = req.body ?? {};
   const { poll, error: pollError } = pollFromBody(req.body);
   if (pollError) return fail(reply, 400, 'BAD_REQUEST', pollError);
-  if (!poll && !body?.trim() && !mediaUrl) return fail(reply, 400, 'BAD_REQUEST', 'Message body or media required.');
+  const { location, error: locationError } = locationFromBody(req.body);
+  if (locationError) return fail(reply, 400, 'BAD_REQUEST', locationError);
+  if (!poll && !location && !body?.trim() && !mediaUrl) return fail(reply, 400, 'BAD_REQUEST', 'Message body or media required.');
   if (body && body.length > 5000) return fail(reply, 400, 'BAD_REQUEST', 'Message body too long.');
   if (mediaType && !['image', 'video', 'audio', 'document'].includes(mediaType)) {
     return fail(reply, 400, 'BAD_REQUEST', 'Unsupported media type.');
@@ -2101,6 +2124,7 @@ export async function adminSendMessageHandler(
     mediaType,
     replyToId,
     poll,
+    location,
   });
   const rows = await prisma.$queryRawUnsafe<RawMessageRow[]>(
     `SELECT * FROM chat_group_messages WHERE id = $1::uuid`,
@@ -2148,6 +2172,7 @@ export async function adminEditMessageHandler(
   );
   if (rows.length === 0) return fail(reply, 404, 'NOT_FOUND', 'Message not found.');
   if (rows[0].poll) return fail(reply, 400, 'BAD_REQUEST', 'A poll cannot be edited.');
+  if (rows[0].location) return fail(reply, 400, 'BAD_REQUEST', 'A location cannot be edited.');
   const check = canEditMessage({
     senderMemberId: rows[0].sender_admin_id,
     requesterMemberId: adminId,
@@ -2222,6 +2247,7 @@ export async function adminForwardMessageHandler(
   if (!src || src.deleted_for_everyone || src.is_system || (!src.body && !src.media_url)) {
     return fail(reply, 404, 'NOT_FOUND', 'Message not found.');
   }
+  if (src.location?.kind === 'live') return fail(reply, 400, 'BAD_REQUEST', 'A live location cannot be forwarded.');
 
   const targets = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
     `SELECT id FROM chat_groups WHERE id = ANY($1::uuid[]) AND is_deleted = false`,
@@ -2240,6 +2266,7 @@ export async function adminForwardMessageHandler(
       mediaType: src.media_type,
       forwardedFromMessageId: src.id,
       poll: src.poll,
+      location: src.location,
     });
     forwardedTo.push(t.id);
   }

@@ -187,8 +187,21 @@ async function socketPlugin(fastify: FastifyInstance, _opts: FastifyPluginOption
       io.to(`live:${webinarId}`).emit('live:attendee_count', { count });
     });
 
-    socket.on('chat:join', ({ conversationId }: { conversationId: string }) => {
-      socket.join(`conversation:${conversationId}`);
+    // Chat rooms carry messages and live locations: a member may only listen to
+    // their own conversations and to groups they are in. Admins see every chat.
+    const isOwnChat = async (sql: string, id: unknown): Promise<boolean> => {
+      if (socket.data.role === 'admin') return true;
+      if (!socket.data.memberId) return false;
+      const rows = await fastify.prisma
+        .$queryRawUnsafe<unknown[]>(sql, id, socket.data.memberId)
+        .catch(() => []);
+      return rows.length > 0;
+    };
+
+    socket.on('chat:join', async ({ conversationId }: { conversationId: string }) => {
+      if (await isOwnChat(`SELECT 1 FROM conversations WHERE id = $1::uuid AND member_id = $2::uuid`, conversationId)) {
+        socket.join(`conversation:${conversationId}`);
+      }
     });
 
     socket.on('chat:leave', ({ conversationId }: { conversationId: string }) => {
@@ -207,8 +220,9 @@ async function socketPlugin(fastify: FastifyInstance, _opts: FastifyPluginOption
     // Clients emit `join:chat_group` when opening a group chat and
     // `leave:chat_group` when closing it. Backend handlers emit to
     // `group:{id}` in the chat_group_messages controller.
-    socket.on('join:chat_group', ({ groupId }: { groupId: string }) => {
-      if (typeof groupId === 'string' && groupId.length > 0) {
+    socket.on('join:chat_group', async ({ groupId }: { groupId: string }) => {
+      if (typeof groupId !== 'string' || groupId.length === 0) return;
+      if (await isOwnChat(`SELECT 1 FROM chat_group_members WHERE group_id = $1::uuid AND member_id = $2::uuid AND left_at IS NULL`, groupId)) {
         socket.join(`group:${groupId}`);
       }
     });

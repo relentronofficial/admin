@@ -8,6 +8,7 @@ import '../../../shared/models/chat_message.dart';
 import '../../../shared/models/conversation.dart';
 import '../../../shared/providers/socket_provider.dart';
 import '../../../shared/socket/socket_events.dart';
+import '../../chat_location/chat_location.dart';
 import '../data/messages_service.dart';
 
 part 'messages_provider.g.dart';
@@ -73,24 +74,56 @@ class ConversationMessages extends _$ConversationMessages {
     // Backend broadcasts `chat:message` on that room whenever anyone
     // (member or admin) sends into this thread.
     final socket = ref.read(socketNotifierProvider.notifier);
-    socket.emit('join:conversation', {'conversationId': conversationId});
+    // Joined again after a reconnect: rooms don't survive one.
+    void join([dynamic _]) =>
+        socket.emit('chat:join', {'conversationId': conversationId});
+    join();
+    socket.on('connect', join);
 
     void handler(dynamic data) {
       try {
         final map = (data as Map<dynamic, dynamic>).cast<String, dynamic>();
         if (map['conversationId'] != conversationId) return;
-        final msg = ChatMessage.fromJson(map);
+        // Edits and deletions carry no message.
+        final raw = map['message'];
+        if (raw is! Map) return;
+        final msg = ChatMessage.fromJson(raw.cast<String, dynamic>());
         final prev = state.valueOrNull ?? [];
         if (prev.any((m) => m.id == msg.id)) return; // dedupe echo
-        state = AsyncData([...prev, msg]);
+        // Our own message coming back replaces its unsaved copy.
+        final pending = msg.senderType == 'member'
+            ? prev.indexWhere((m) =>
+                m.id.startsWith('tmp_') &&
+                m.body == msg.body &&
+                m.mediaUrl == msg.mediaUrl)
+            : -1;
+        state = AsyncData([
+          for (final (i, m) in prev.indexed)
+            if (i != pending) m,
+          msg,
+        ]);
       } catch (_) {
         // Malformed payload — ignore.
       }
     }
+    void onLocation(dynamic data) {
+      try {
+        final map = (data as Map<dynamic, dynamic>).cast<String, dynamic>();
+        if (map['conversationId'] != conversationId) return;
+        applyLocation(
+            map['messageId'] as String, ChatLocation.maybe(map['location'])!);
+      } catch (_) {
+        // Malformed payload — ignore.
+      }
+    }
+
     socket.on(kSocketChatMessage, handler);
+    socket.on(kSocketChatLocation, onLocation);
     ref.onDispose(() {
+      socket.off('connect', join);
+      socket.off(kSocketChatLocation, onLocation);
       socket.off(kSocketChatMessage, handler);
-      socket.emit('leave:conversation', {'conversationId': conversationId});
+      socket.emit('chat:leave', {'conversationId': conversationId});
     });
 
     _page = 1;
@@ -126,8 +159,21 @@ class ConversationMessages extends _$ConversationMessages {
     }
   }
 
+  /// Moves (or ends) a live location.
+  void applyLocation(String messageId, ChatLocation location) {
+    final prev = state.valueOrNull;
+    if (prev == null) return;
+    state = AsyncData([
+      for (final m in prev)
+        m.id == messageId && m.location != null
+            ? m.copyWith(location: location)
+            : m,
+    ]);
+  }
+
   void appendSent(ChatMessage message) {
     final prev = state.valueOrNull ?? [];
+    if (prev.any((m) => m.id == message.id)) return;
     state = AsyncData([...prev, message]);
   }
 }
@@ -145,6 +191,7 @@ class ConversationTypingNotifier extends _$ConversationTypingNotifier {
       try {
         final map = (data as Map<dynamic, dynamic>).cast<String, dynamic>();
         if (map['conversationId'] != conversationId) return;
+        if (map['isTyping'] == false) return;
         state = true;
         _clearTimer?.cancel();
         _clearTimer =

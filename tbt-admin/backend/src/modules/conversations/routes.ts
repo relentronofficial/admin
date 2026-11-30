@@ -13,9 +13,11 @@ import {
   toggleDmAdminStarHandler,
   listAdminStarredMessagesHandler,
 } from './controller.js';
+import { liveLocationHandlers } from '../../lib/chatLocationHandlers.js';
 
 export async function conversationsRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', fastify.authenticate);
+  const live = liveLocationHandlers('directAdmin');
 
   fastify.get('/',         listAdminConversationsHandler);
   fastify.get('/starred',  listAdminStarredMessagesHandler);   // before /:id to avoid param conflict
@@ -25,8 +27,8 @@ export async function conversationsRoutes(fastify: FastifyInstance) {
     schema: {
       body: {
         type: 'object',
-        required: ['body'],
-        properties: { body: { type: 'string', minLength: 1, maxLength: 5000 } },
+        // Text, an attachment or a location — checked by the handler.
+        properties: { body: { type: 'string', maxLength: 5000 } },
       },
     },
   }, sendAdminChatMessageHandler);
@@ -37,5 +39,7 @@ export async function conversationsRoutes(fastify: FastifyInstance) {
   fastify.post('/:id/messages/:messageId/forward',             forwardDmMessageHandler);
   fastify.patch('/:id/messages/:messageId/pin',                toggleDmPinHandler);
   fastify.patch('/:id/messages/:messageId/star',               toggleDmAdminStarHandler);
+  fastify.patch('/:id/messages/:messageId/location',           live.update);
+  fastify.post('/:id/messages/:messageId/location/stop',       live.stop);
   fastify.patch('/:id/close',                                  closeConversationHandler);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatLocation } from "@/lib/utils/chatLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/apiClient";
 import type { HelpdeskTicket } from "@/lib/hooks/useHelpdesk";
@@ -66,6 +67,7 @@ export interface AdminChatGroupMessage {
   reactions?: Array<{ emoji: string; memberId: string; memberName: string | null }>;
   readByCount?: number;
   poll?: ChatGroupPoll | null;
+  location?: ChatLocation | null;
 }
 
 interface CreateGroupBody {

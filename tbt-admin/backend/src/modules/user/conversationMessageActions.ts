@@ -8,6 +8,8 @@ import {
   nextDmReaction,
   validateForwardRequest,
 } from '../../lib/dmMessageActionRules.js';
+import { locationJson, type ChatLocation } from '../../lib/chatLocationLogic.js';
+import { saveDirectLocation } from '../../lib/chatLocationHandlers.js';
 
 // Member actions on their direct (member ↔ TBT team) conversation messages:
 //   PUT    /api/user/conversations/:id/messages/:messageId          edit own message
@@ -37,6 +39,7 @@ interface DmRow {
   edited_at: Date | null;
   deleted_at: Date | null;
   deleted_for_everyone: boolean;
+  location?: ChatLocation | null;
 }
 
 type Params = { id: string; messageId: string };
@@ -45,7 +48,7 @@ type Params = { id: string; messageId: string };
 async function loadOwnConversationMessage(req: FastifyRequest, conversationId: string, messageId: string): Promise<DmRow | null> {
   const rows = await req.server.prisma.$queryRawUnsafe<DmRow[]>(
     `SELECT dm.id::text AS id, dm.sender_type::text AS sender_type, dm.sender_id::text AS sender_id, dm.body, dm.media_url, dm.media_type,
-            dm.created_at, dm.edited_at, dm.deleted_at, dm.deleted_for_everyone
+            dm.created_at, dm.edited_at, dm.deleted_at, dm.deleted_for_everyone, dm.location
        FROM direct_messages dm
        JOIN conversations c ON c.id = dm.conversation_id
       WHERE dm.id = $1::uuid AND dm.conversation_id = $2::uuid AND c.member_id = $3::uuid`,
@@ -81,6 +84,7 @@ export async function editConversationMessageHandler(req: FastifyRequest, reply:
       now: new Date(),
     });
     if (!check.allowed) return fail(reply, check.code === 'FORBIDDEN' ? 403 : 400, check.message ?? 'Cannot edit this message');
+    if (m.location) return fail(reply, 400, 'A location cannot be edited');
     if (!m.body && m.media_url) return fail(reply, 400, 'Only text messages can be edited');
 
     const rows = await req.server.prisma.$queryRawUnsafe<Array<{ id: string; body: string; edited_at: Date }>>(
@@ -182,6 +186,8 @@ export async function forwardConversationMessageHandler(req: FastifyRequest, rep
     if (!m) return fail(reply, 404, 'Message not found');
     if (m.deleted_at) return fail(reply, 400, 'Cannot forward a deleted message');
     if (!m.body && !m.media_url) return fail(reply, 400, 'Nothing to forward');
+    // Only the sender decides who can follow them live.
+    if (m.location?.kind === 'live') return fail(reply, 400, 'A live location cannot be forwarded');
 
     const owned = conversationIds.length
       ? await prisma.conversation.findMany({
@@ -223,6 +229,7 @@ export async function forwardConversationMessageHandler(req: FastifyRequest, rep
             forwardedFromMessageId: messageId,
           },
         });
+        if (m.location) await saveDirectLocation(tx, message.id, m.location);
         await tx.conversation.update({
           where: { id: c.id },
           data: { lastMessageAt: new Date(), adminUnreadCount: { increment: 1 }, ...(reopened && { status: 'open' }) },
@@ -232,10 +239,11 @@ export async function forwardConversationMessageHandler(req: FastifyRequest, rep
       const groupOut: Array<{ groupId: string; messageId: string }> = [];
       for (const groupId of groupIds) {
         const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>(
-          `INSERT INTO chat_group_messages (group_id, sender_member_id, body, media_url, media_type, forwarded_from_message_id)
-           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid)
+          `INSERT INTO chat_group_messages (group_id, sender_member_id, body, media_url, media_type, forwarded_from_message_id${m.location ? ', location' : ''})
+           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid${m.location ? ', $7::jsonb' : ''})
            RETURNING id::text AS id`,
           groupId, memberId, m.body, m.media_url, m.media_type, messageId,
+          ...(m.location ? [JSON.stringify(m.location)] : []),
         );
         await tx.$executeRawUnsafe(`UPDATE chat_groups SET last_message_at = NOW() WHERE id = $1::uuid`, groupId);
         await tx.$executeRawUnsafe(
@@ -263,6 +271,7 @@ export async function forwardConversationMessageHandler(req: FastifyRequest, rep
           body: message.body,
           mediaUrl: message.mediaUrl,
           mediaType: message.mediaType,
+          location: m.location ? locationJson(m.location) : null,
           replyToId: null,
           createdAt: message.createdAt,
         },

@@ -1,7 +1,7 @@
 "use client";
 
 // Admin — group chat viewer for one group: read the latest messages, post
-// as an admin (text, an attachment or a poll, optionally as a reply), and act on
+// as an admin (text, an attachment, a poll or a location, optionally as a reply), and act on
 // a message from its hover menu (reply, copy, forward, pin, info, edit own
 // message, raise a ticket, delete for everyone). Admin posts reach members exactly like a
 // member's message (live socket event, unread count, push notification)
@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ChevronDown,
@@ -46,6 +47,9 @@ import {
 } from "@/lib/hooks/useChatGroups";
 import { useUploadImage } from "@/lib/hooks/useAdmin";
 import { AttachMenu, CreatePollDialog, PollResults } from "@/components/groups/ChatAttachments";
+import { LocationBubble, LocationPicker } from "@/components/chat/LocationSharing";
+import { getAdminSocket } from "@/lib/socket/client";
+import type { ChatLocation } from "@/lib/utils/chatLocation";
 import { FormattedText } from "@/components/chat/FormattedText";
 import { handleFormatShortcut, stripFormatting } from "@/lib/utils/chatFormatting";
 
@@ -81,6 +85,7 @@ function canEdit(m: AdminChatGroupMessage): boolean {
     !!m.body &&
     !m.mediaUrl &&
     !m.poll &&
+    !m.location &&
     !m.deletedForEveryone &&
     Date.now() - new Date(m.createdAt).getTime() < EDIT_WINDOW_MS
   );
@@ -110,9 +115,43 @@ export function GroupMessagesModal({ group, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [replyTo, setReplyTo] = useState<AdminChatGroupMessage | null>(null);
   const [creatingPoll, setCreatingPoll] = useState(false);
+  const [sharingLocation, setSharingLocation] = useState(false);
+  const qc = useQueryClient();
   const textInput = useRef<HTMLTextAreaElement>(null);
   const listEnd = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.length ? messages[messages.length - 1].id : null;
+
+  const listKey = ["admin", "chat-group", group.id, "messages"];
+  const moveLocation = (messageId: string, location: ChatLocation) =>
+    qc.setQueryData<AdminChatGroupMessage[]>(listKey, (prev) =>
+      prev?.map((m) => (m.id === messageId && m.location ? { ...m, location } : m)),
+    );
+
+  // Live locations move between the list's 10-second refreshes.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let closed = false;
+    void getAdminSocket().then((s) => {
+      if (closed) return;
+      const join = () => s.emit("join:chat_group", { groupId: group.id });
+      const onLocation = (u: { groupId: string; messageId: string; location: ChatLocation }) => {
+        if (u.groupId === group.id) moveLocation(u.messageId, u.location);
+      };
+      join();
+      s.on("connect", join);
+      s.on("group:location", onLocation);
+      off = () => {
+        s.emit("leave:chat_group", { groupId: group.id });
+        s.off("connect", join);
+        s.off("group:location", onLocation);
+      };
+    });
+    return () => {
+      closed = true;
+      off?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group.id]);
 
   // Keep the newest message in view as messages arrive.
   useEffect(() => {
@@ -262,7 +301,18 @@ export function GroupMessagesModal({ group, onClose }: Props) {
                       )
                     )}
                     {m.poll && <PollResults poll={m.poll} />}
-                    {!m.poll && (m.body || m.deletedForEveryone || !m.mediaUrl) && (
+                    {m.location && (
+                      <div className="mt-2 w-fit max-w-full rounded-lg border border-[#2a2a2a] bg-[#111]">
+                        <LocationBubble
+                          location={m.location}
+                          messageId={m.id}
+                          basePath={`/api/chat-groups/admin/${group.id}/messages`}
+                          mine={!!m.sentByMe}
+                          onChange={(location) => moveLocation(m.id, location)}
+                        />
+                      </div>
+                    )}
+                    {!m.poll && !m.location && (m.body || m.deletedForEveryone || !m.mediaUrl) && (
                       <p
                         className={`text-sm mt-1 whitespace-pre-wrap break-words ${
                           m.deletedForEveryone ? "italic text-[#606060]" : "text-[#a0a0a0]"
@@ -341,7 +391,7 @@ export function GroupMessagesModal({ group, onClose }: Props) {
             </div>
           )}
           <div className="flex items-end gap-2">
-            <AttachMenu disabled={busy || !!editing} onFile={setFile} onPoll={() => setCreatingPoll(true)} />
+            <AttachMenu disabled={busy || !!editing} onFile={setFile} onPoll={() => setCreatingPoll(true)} onLocation={() => setSharingLocation(true)} />
             <textarea
               ref={textInput}
               value={text}
@@ -381,6 +431,17 @@ export function GroupMessagesModal({ group, onClose }: Props) {
         </div>
       </div>
 
+      {sharingLocation && (
+        <LocationPicker
+          basePath={`/api/chat-groups/admin/${group.id}/messages`}
+          replyToId={replyTo?.id}
+          onClose={() => setSharingLocation(false)}
+          onSent={() => {
+            setReplyTo(null);
+            void qc.invalidateQueries({ queryKey: listKey });
+          }}
+        />
+      )}
       {creatingPoll && (
         <CreatePollDialog
           group={group}
@@ -520,7 +581,7 @@ function MessageMenu({
                   <Copy size={13} /> Copy
                 </button>
               )}
-              {(message.body || message.mediaUrl) && (
+              {(message.body || message.mediaUrl) && message.location?.kind !== "live" && (
                 <button role="menuitem" className={item} onClick={run(onForward)}>
                   <Forward size={13} /> Forward
                 </button>
