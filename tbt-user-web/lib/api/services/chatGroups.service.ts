@@ -46,6 +46,30 @@ export interface ChatGroupMessageReplyPreview {
   deletedForEveryone: boolean;
 }
 
+export interface ChatGroupPoll {
+  question: string;
+  allowMultiple: boolean;
+  totalVoters: number;
+  options: Array<{
+    id: string;
+    text: string;
+    voters: Array<{ memberId: string; name: string; profilePhotoUrl: string | null }>;
+  }>;
+}
+
+export interface NewChatGroupPoll {
+  question: string;
+  options: string[];
+  allowMultiple: boolean;
+}
+
+/** A poll's new result: the vote response and the `group:poll` socket event. */
+export interface ChatGroupPollUpdate {
+  groupId: string;
+  messageId: string;
+  poll: ChatGroupPoll;
+}
+
 export interface ChatGroupMessage {
   id: string;
   groupId: string;
@@ -73,6 +97,7 @@ export interface ChatGroupMessage {
   readByMemberIds: string[];
   isPinned?: boolean;
   pinnedAt?: string | null;
+  poll?: ChatGroupPoll | null;
 }
 
 export interface ChatGroupPresenceEntry {
@@ -117,6 +142,7 @@ export const chatGroupsService = {
       mediaType?: string;
       replyToId?: string;
       mentionedMemberIds?: string[];
+      poll?: NewChatGroupPoll;
     },
   ) => apiClient.post<never, ApiResponse<ChatGroupMessage>>(`/api/chat-groups/${id}/messages`, body),
 
@@ -136,6 +162,12 @@ export const chatGroupsService = {
     apiClient.post<never, ApiResponse<{ added: boolean; emoji: string }>>(
       `/api/chat-groups/${id}/messages/${messageId}/react`,
       { emoji },
+    ),
+
+  votePoll: (id: string, messageId: string, optionIds: string[]) =>
+    apiClient.post<never, ApiResponse<ChatGroupPollUpdate>>(
+      `/api/chat-groups/${id}/messages/${messageId}/vote`,
+      { optionIds },
     ),
 
   markRead: (id: string, messageId: string) =>

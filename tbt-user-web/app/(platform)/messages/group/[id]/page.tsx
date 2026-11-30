@@ -20,7 +20,6 @@ import {
   Loader2,
   MapPin,
   MoreVertical,
-  Paperclip,
   Pause,
   Play,
   Reply,
@@ -38,6 +37,7 @@ import { copyMessageText, noTextToCopyMessage } from "@/lib/utils/copyMessageTex
 import { getSocket } from "@/lib/socket/client";
 import { useMe } from "@/lib/hooks/useUser";
 import {
+  applyPollUpdate,
   chatGroupKeys,
   getLocalMuteState,
   isLocallyMuted,
@@ -58,8 +58,11 @@ import {
   useToggleChatGroupStar,
   useTogglePinChatGroupMessage,
 } from "@/lib/hooks/useChatGroups";
-import type { ChatGroupMessage } from "@/lib/api/services/chatGroups.service";
+import type { ChatGroupMessage, ChatGroupPollUpdate } from "@/lib/api/services/chatGroups.service";
 import { cn } from "@/lib/utils/cn";
+import { AttachMenu } from "@/components/features/chat/AttachMenu";
+import { PollBubble } from "@/components/features/chat/PollBubble";
+import { PollComposer } from "@/components/features/chat/PollComposer";
 import { VoiceRecorder } from "@/components/features/chat/VoiceRecorder";
 import { ForwardPickerSheet } from "@/components/features/chat/ForwardPickerSheet";
 import { PinStrip } from "@/components/features/chat/PinStrip";
@@ -115,6 +118,7 @@ export default function GroupChatPage() {
     uploadedUrl: string | null;
     mediaType: "image" | "video" | "document" | "audio";
   } | null>(null);
+  const [creatingPoll, setCreatingPoll] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [infoMsgId, setInfoMsgId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -133,7 +137,6 @@ export default function GroupChatPage() {
   const [presenceMap, setPresenceMap] = useState<Map<string, boolean>>(new Map());
   const scrollRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Local mute state, re-hydrated whenever the group id changes so the
   // info sheet can render the chip. Backend also has an authoritative
@@ -272,6 +275,9 @@ export default function GroupChatPage() {
         qc.invalidateQueries({ queryKey: chatGroupKeys.pinned(groupId) });
       };
 
+      const onPoll = (update: ChatGroupPollUpdate) => applyPollUpdate(qc, update);
+
+      socket.on("group:poll", onPoll);
       socket.on("group:message:new", onNew);
       socket.on("group:message:edited", onEdited);
       socket.on("group:message:deleted", onDeleted);
@@ -291,6 +297,7 @@ export default function GroupChatPage() {
 
       cleanup = () => {
         socket.emit("leave:chat_group", { groupId });
+        socket.off("group:poll", onPoll);
         socket.off("group:message:new", onNew);
         socket.off("group:message:edited", onEdited);
         socket.off("group:message:deleted", onDeleted);
@@ -476,10 +483,7 @@ export default function GroupChatPage() {
     }
   }
 
-  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  async function onPickFile(file: File) {
     if (file.size > 20 * 1024 * 1024) {
       // 20 MB cap — matches Community composer.
       alert("File too large (max 20 MB).");
@@ -777,6 +781,7 @@ export default function GroupChatPage() {
                   key={m.id}
                   message={m}
                   isMine={isMine}
+                  meId={meId ?? ""}
                   showSender={showSender}
                   showMeta={showMeta}
                   clustered={isClustered}
@@ -925,22 +930,11 @@ export default function GroupChatPage() {
         )}
 
         <div className="flex items-end gap-2 p-3">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
-            onChange={onPickFile}
+          <AttachMenu
+            disabled={sending || !!pendingMedia || !!editing}
+            onFile={(file) => void onPickFile(file)}
+            onPoll={() => setCreatingPoll(true)}
           />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={sending || !!pendingMedia}
-            className="w-10 h-10 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)] disabled:opacity-40 flex-shrink-0"
-            aria-label="Attach file"
-            title="Attach file"
-          >
-            <Paperclip size={16} />
-          </button>
           <VoiceRecorder
             disabled={sending || !!pendingMedia || !!editing}
             uploading={uploadingAudio}
@@ -1040,6 +1034,16 @@ export default function GroupChatPage() {
         </div>
       </div>
 
+      {creatingPoll && (
+        <PollComposer
+          onClose={() => setCreatingPoll(false)}
+          onSend={async (poll) => {
+            await send.mutateAsync({ poll, replyToId: replyingTo?.id });
+            setReplyingTo(null);
+          }}
+        />
+      )}
+
       {infoOpen && (
         <GroupInfoSheet
           group={group}
@@ -1096,6 +1100,7 @@ async function useLeaveChatGroupOnce(id: string) {
 function MessageBubble({
   message,
   isMine,
+  meId,
   showSender,
   showMeta,
   clustered,
@@ -1115,6 +1120,7 @@ function MessageBubble({
 }: {
   message: ChatGroupMessage;
   isMine: boolean;
+  meId: string;
   showSender: boolean;
   showMeta: boolean;
   clustered: boolean;
@@ -1375,13 +1381,17 @@ function MessageBubble({
               />
             )}
 
+            {!deleted && message.poll && (
+              <PollBubble poll={message.poll} groupId={message.groupId} messageId={message.id} meId={meId} />
+            )}
+
             {/* Body + meta */}
             <div className="px-3.5 py-2">
               {deleted ? (
                 <p className="text-xs text-muted-foreground italic">
                   {message.deletedForEveryone ? "This message was deleted" : "You deleted this message"}
                 </p>
-              ) : message.body ? (
+              ) : message.body && !message.poll ? (
                 <p className="text-sm text-foreground whitespace-pre-wrap break-words">
                   <LinkifiedText text={message.body} mentions />
                 </p>
@@ -1515,7 +1525,7 @@ function MessageBubble({
                   >
                     <Info size={13} /> Info
                   </button>
-                  {isMine && !message.mediaUrl && message.body && (
+                  {isMine && !message.mediaUrl && !message.poll && message.body && (
                     <button
                       onClick={() => {
                         setMenuOpen(false); setMenuPos(null);

@@ -37,6 +37,18 @@ export const LIFELINE_ORDERS_DDL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_lifeline_rzp_orders_unpaid ON lifeline_razorpay_orders(created_at) WHERE status = 'created'`,
 ];
 
+// Group-chat polls (lib/chatPollLogic.ts). The poll itself is on its message;
+// one row per option a member chose. Also run by chatPolls.pg.test.ts.
+export const CHAT_POLL_DDL: readonly string[] = [
+  `ALTER TABLE chat_group_messages ADD COLUMN IF NOT EXISTS poll JSONB`,
+  `CREATE TABLE IF NOT EXISTS chat_group_poll_votes (
+    message_id UUID NOT NULL REFERENCES chat_group_messages(id) ON DELETE CASCADE,
+    member_id  UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    option_id  TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (message_id, member_id, option_id)
+  )`,
+];
 
 function buildDatasourceUrl(raw: string): string {
   try {
@@ -1769,6 +1781,11 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS idx_chat_sched_group ON chat_group_scheduled_messages(group_id, created_at DESC)`
     ).catch(() => {});
+
+    // Group-chat polls — after the parallel block so chat_group_messages exists.
+    for (const ddl of CHAT_POLL_DDL) {
+      await prisma.$executeRawUnsafe(ddl).catch((err) => fastify.log.warn({ err }, 'chat poll DDL failed'));
+    }
 
     // lesson_feedback.liked — must run after the parallel block because the
     // CREATE TABLE and ALTER TABLE ran in parallel, creating a race condition

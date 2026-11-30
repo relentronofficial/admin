@@ -158,6 +158,71 @@ class ChatGroupLinkPreview {
       );
 }
 
+class ChatGroupPollVoter {
+  const ChatGroupPollVoter({required this.memberId, required this.name});
+  final String memberId;
+  final String name;
+
+  factory ChatGroupPollVoter.fromJson(Map<String, dynamic> j) =>
+      ChatGroupPollVoter(
+        memberId: j['memberId'] as String,
+        name: j['name'] as String? ?? 'Member',
+      );
+}
+
+class ChatGroupPollOption {
+  const ChatGroupPollOption({
+    required this.id,
+    required this.text,
+    this.voters = const [],
+  });
+  final String id;
+  final String text;
+  final List<ChatGroupPollVoter> voters;
+
+  factory ChatGroupPollOption.fromJson(Map<String, dynamic> j) =>
+      ChatGroupPollOption(
+        id: j['id'] as String,
+        text: j['text'] as String,
+        voters: ((j['voters'] as List<dynamic>?) ?? const [])
+            .map((v) => ChatGroupPollVoter.fromJson(
+                (v as Map<dynamic, dynamic>).cast<String, dynamic>()))
+            .toList(),
+      );
+}
+
+/// A poll on a message, with its current votes.
+class ChatGroupPoll {
+  const ChatGroupPoll({
+    required this.question,
+    required this.allowMultiple,
+    required this.totalVoters,
+    required this.options,
+  });
+  final String question;
+  final bool allowMultiple;
+
+  /// People who voted (not answers given).
+  final int totalVoters;
+  final List<ChatGroupPollOption> options;
+
+  /// Ids of the options [memberId] chose.
+  List<String> votesOf(String? memberId) => [
+        for (final o in options)
+          if (o.voters.any((v) => v.memberId == memberId)) o.id,
+      ];
+
+  factory ChatGroupPoll.fromJson(Map<String, dynamic> j) => ChatGroupPoll(
+        question: j['question'] as String,
+        allowMultiple: (j['allowMultiple'] as bool?) ?? true,
+        totalVoters: (j['totalVoters'] as int?) ?? 0,
+        options: (j['options'] as List<dynamic>)
+            .map((o) => ChatGroupPollOption.fromJson(
+                (o as Map<dynamic, dynamic>).cast<String, dynamic>()))
+            .toList(),
+      );
+}
+
 /// Compact preview of a message this one is replying to.
 class ChatGroupReplyPreview {
   const ChatGroupReplyPreview({
@@ -227,6 +292,7 @@ class ChatGroupMessage {
     this.pinnedAt,
     this.forwardedFromMessageId,
     this.linkPreview,
+    this.poll,
   });
 
   final String id;
@@ -251,6 +317,7 @@ class ChatGroupMessage {
   final DateTime? pinnedAt;
   final String? forwardedFromMessageId;
   final ChatGroupLinkPreview? linkPreview;
+  final ChatGroupPoll? poll;
 
   bool get isDeleted => deletedForEveryone || deletedAt != null;
   bool get isPinned => pinnedAt != null;
@@ -268,6 +335,7 @@ class ChatGroupMessage {
     bool clearPinnedAt = false,
     ChatGroupLinkPreview? linkPreview,
     bool clearLinkPreview = false,
+    ChatGroupPoll? poll,
   }) {
     return ChatGroupMessage(
       id: id,
@@ -292,6 +360,7 @@ class ChatGroupMessage {
       pinnedAt: clearPinnedAt ? null : (pinnedAt ?? this.pinnedAt),
       forwardedFromMessageId: forwardedFromMessageId,
       linkPreview: clearLinkPreview ? null : (linkPreview ?? this.linkPreview),
+      poll: poll ?? this.poll,
     );
   }
 
@@ -332,6 +401,10 @@ class ChatGroupMessage {
         forwardedFromMessageId: j['forwardedFromMessageId'] as String?,
         linkPreview: j['linkPreview'] != null
             ? ChatGroupLinkPreview.fromJson(j['linkPreview'] as Map<String, dynamic>)
+            : null,
+        poll: j['poll'] != null
+            ? ChatGroupPoll.fromJson(
+                (j['poll'] as Map<dynamic, dynamic>).cast<String, dynamic>())
             : null,
       );
 }

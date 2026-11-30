@@ -6,10 +6,13 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import {
   chatGroupsService,
   type ChatGroupMessage,
+  type ChatGroupPollUpdate,
+  type NewChatGroupPoll,
 } from "@/lib/api/services/chatGroups.service";
 
 export const chatGroupKeys = {
@@ -117,6 +120,7 @@ export function useSendChatGroupMessage(id: string) {
       mediaType?: string;
       replyToId?: string;
       mentionedMemberIds?: string[];
+      poll?: NewChatGroupPoll;
     }) => chatGroupsService.sendMessage(id, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: chatGroupKeys.mine });
@@ -142,6 +146,30 @@ export function useToggleChatGroupReaction(id: string) {
   return useMutation({
     mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
       chatGroupsService.toggleReaction(id, messageId, emoji),
+  });
+}
+
+/** Put a poll's new result into the loaded messages of its group. */
+export function applyPollUpdate(qc: QueryClient, update: ChatGroupPollUpdate) {
+  qc.setQueryData(chatGroupKeys.messages(update.groupId), (prev: any) => {
+    if (!prev) return prev;
+    return {
+      ...prev,
+      pages: prev.pages.map((page: ChatGroupMessage[]) =>
+        page.map((m) => (m.id === update.messageId && m.poll ? { ...m, poll: update.poll } : m)),
+      ),
+    };
+  });
+}
+
+export function useVoteChatGroupPoll(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, optionIds }: { messageId: string; optionIds: string[] }) =>
+      chatGroupsService.votePoll(id, messageId, optionIds),
+    onSuccess: (res) => {
+      if (res.data) applyPollUpdate(qc, res.data);
+    },
   });
 }
 

@@ -37,6 +37,7 @@ import '../providers/chat_group_providers.dart';
 import 'chat_group_info_sheet.dart';
 import 'chat_group_media_preview.dart';
 import 'chat_group_search_sheet.dart';
+import 'chat_poll.dart';
 import 'forward_picker_sheet.dart';
 // F-11/F-12: full emoji picker.
 // ignore: depend_on_referenced_packages
@@ -241,17 +242,19 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
         .catchError((_) => null);
   }
 
-  // ── F-21: Attach sheet (file + location) ──────────────────────────────────
+  // ── F-21: Attach sheet (files, poll, location) ──────────────────────────────────
 
   void _showAttachSheet(BuildContext context, ThemeTokens tokens) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: tokens.bgSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (_) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 8),
@@ -260,18 +263,33 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
               decoration: BoxDecoration(color: tokens.borderCard, borderRadius: BorderRadius.circular(2)),
             ),
             const SizedBox(height: 8),
-            ListTile(
-              leading: Container(
-                width: 40, height: 40,
-                decoration: BoxDecoration(color: const Color(0xFF3B82F6).withValues(alpha: 0.15), shape: BoxShape.circle),
-                child: const Icon(Icons.insert_drive_file_rounded, color: Color(0xFF3B82F6), size: 20),
+            for (final (label, icon, color, onTap) in [
+              ('Photos', Icons.photo_rounded, const Color(0xFF3B82F6),
+                  () => _pickMedia(FileType.image)),
+              ('Videos', Icons.videocam_rounded, const Color(0xFFEC4899),
+                  () => _pickMedia(FileType.video)),
+              ('Document', Icons.insert_drive_file_rounded,
+                  const Color(0xFF8B5CF6),
+                  () => _pickMedia(FileType.custom, _documentExtensions)),
+              // By extension: FileType.audio opens the music library on iOS,
+              // which needs its own permission.
+              ('Audio', Icons.headphones_rounded, const Color(0xFFF97316),
+                  () => _pickMedia(FileType.custom, _audioExtensions)),
+              ('Poll', Icons.poll_rounded, const Color(0xFFEAB308),
+                  _createPoll),
+            ])
+              ListTile(
+                leading: Container(
+                  width: 40, height: 40,
+                  decoration: BoxDecoration(color: color.withValues(alpha: 0.15), shape: BoxShape.circle),
+                  child: Icon(icon, color: color, size: 20),
+                ),
+                title: Text(label, style: TextStyle(color: tokens.textPrimary, fontSize: 14)),
+                onTap: () {
+                  Navigator.pop(context);
+                  onTap();
+                },
               ),
-              title: Text('Document / Media', style: TextStyle(color: tokens.textPrimary, fontSize: 14)),
-              onTap: () {
-                Navigator.pop(context);
-                _pickMedia();
-              },
-            ),
             ListTile(
               leading: Container(
                 width: 40, height: 40,
@@ -287,18 +305,49 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
             ),
             const SizedBox(height: 8),
           ],
+          ),
         ),
       ),
     );
   }
 
+  static const _documentExtensions = [
+    'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt',
+  ];
+  static const _audioExtensions = ['mp3', 'm4a', 'aac', 'wav', 'ogg'];
+
+  Future<void> _createPoll() => showCreatePollSheet(
+        context,
+        onSend: (question, options, allowMultiple) async {
+          await ref.read(chatGroupsServiceProvider).sendPoll(
+                widget.groupId,
+                question: question,
+                options: options,
+                allowMultiple: allowMultiple,
+                replyToId: _replyingTo?.id,
+              );
+          if (mounted) setState(() => _replyingTo = null);
+        },
+      );
+
+  Future<void> _votePoll(String messageId, List<String> optionIds) async {
+    final poll = await ref
+        .read(chatGroupsServiceProvider)
+        .votePoll(widget.groupId, messageId, optionIds);
+    if (!mounted) return;
+    ref
+        .read(chatGroupMessagesNotifierProvider(widget.groupId).notifier)
+        .applyPoll(messageId, poll);
+  }
+
   // ── Attach flow (image/video/document) ─────────────────────────────────
 
-  Future<void> _pickMedia() async {
+  Future<void> _pickMedia(FileType type, [List<String>? extensions]) async {
     if (_pendingMediaFile != null) return;
     try {
       final res = await FilePicker.platform.pickFiles(
-        type: FileType.any,
+        type: type,
+        allowedExtensions: extensions,
         withData: false,
       );
       final path = res?.files.first.path;
@@ -919,6 +968,8 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
                         key: ValueKey('msg-${msg.id}'),
                         message: msg,
                         isMine: isMine,
+                        meId: me?.id,
+                        onVote: (ids) => _votePoll(msg.id, ids),
                         showSender: showSender,
                         otherMemberIds: otherMemberIds,
                         isStarred: isStarred,
@@ -2279,6 +2330,8 @@ class _MessageBubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.isMine,
+    required this.meId,
+    required this.onVote,
     required this.showSender,
     required this.otherMemberIds,
     required this.isStarred,
@@ -2300,6 +2353,8 @@ class _MessageBubble extends StatelessWidget {
   });
   final ChatGroupMessage message;
   final bool isMine;
+  final String? meId;
+  final Future<void> Function(List<String> optionIds) onVote;
   final bool showSender;
   final List<String> otherMemberIds;
   final bool isStarred;
@@ -2432,6 +2487,13 @@ class _MessageBubble extends StatelessWidget {
                         color: tokens.textMuted,
                         fontStyle: FontStyle.italic,
                         fontSize: 12),
+                  )
+                else if (message.poll != null)
+                  ChatPollView(
+                    poll: message.poll!,
+                    meId: meId,
+                    onVote: onVote,
+                    enabled: !inSelectionMode,
                   )
                 else if (message.body != null && message.body!.isNotEmpty)
                   _BodyText(
@@ -2725,6 +2787,7 @@ class _MessageBubble extends StatelessWidget {
                 ),
               if (isMine &&
                   message.mediaUrl == null &&
+                  message.poll == null &&
                   message.body != null &&
                   _withinEditWindow)
                 ListTile(
