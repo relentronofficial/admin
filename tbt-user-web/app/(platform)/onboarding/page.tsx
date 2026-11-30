@@ -29,7 +29,7 @@ import { usePsychometricQuestions, useMyPsychometricResult, useSubmitPsychometri
 import { Brain } from "lucide-react";
 import type { OnboardingContentStep } from "@/lib/api/services/onboarding.service";
 import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
-import { countryOptions } from "@/components/auth/PhoneInput";
+import { useCountryOptions } from "@/components/auth/PhoneInput";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -615,7 +615,7 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
   // Location dropdowns
   const country = (profile.country as string) || "IN";
   const { states, cities, stateIsText, cityIsText } = useLocationOptions(country, (profile.state as string) ?? "");
-  const countries = useMemo(countryOptions, []);
+  const countries = useCountryOptions();
   // Exemptions (see lib/onboarding/profileValidation.ts). Each is stored as its own
   // "has…" answer (hasWebsite, hasGst, hasLastName…). A profile saved before hasGst
   // existed, with no GST number, means the member had ticked "No GST" — the start
