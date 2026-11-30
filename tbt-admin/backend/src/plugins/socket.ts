@@ -3,8 +3,8 @@ import fp from 'fastify-plugin';
 import { Server } from 'socket.io';
 import { verifyToken } from '@clerk/backend';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { Redis as IORedis } from 'ioredis';
 import { env } from '../config/env.js';
+import { createSocketRedis, socketRedisKey } from '../lib/socketRedis.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -55,37 +55,13 @@ async function socketPlugin(fastify: FastifyInstance, _opts: FastifyPluginOption
   const isTcpScheme = tcpRedisUrl?.startsWith('redis://') || tcpRedisUrl?.startsWith('rediss://');
   if (tcpRedisUrl && isTcpScheme) {
     try {
-      const useTls = tcpRedisUrl.startsWith('rediss://');
-      const pubClient = new IORedis(tcpRedisUrl, {
-        maxRetriesPerRequest: 1,
-        enableReadyCheck: false,
-        lazyConnect: true,
-        connectTimeout: 4000,
-        // Give up after 3 retries (~12 s total) rather than retrying forever —
-        // on Cloud Run an ETIMEDOUT means the firewall is blocking the port;
-        // infinite retries just fill the logs.
-        retryStrategy: (times: number) => (times < 3 ? 1500 : null),
-        ...(useTls ? { tls: {} } : {}),
+      const redis = createSocketRedis(tcpRedisUrl, {
+        info: (msg) => fastify.log.info(msg),
+        warn: (obj, msg) => fastify.log.warn(obj, msg),
       });
-      const subClient = pubClient.duplicate();
-      // Swallow late errors so a transient Upstash blip doesn't crash
-      // the process — the adapter itself will recover on reconnect.
-      pubClient.on('error', (err: Error) => fastify.log.warn({ err }, 'socket.io pub redis error'));
-      subClient.on('error', (err: Error) => fastify.log.warn({ err }, 'socket.io sub redis error'));
-
-      // Lazy-connect so startup doesn't block waiting for a TCP handshake.
-      // If the connect fails the adapter degrades to in-memory silently.
-      await Promise.all([
-        pubClient.connect().catch((err: Error) => fastify.log.warn({ err }, '⚠️ Socket.IO pub redis connect failed')),
-        subClient.connect().catch((err: Error) => fastify.log.warn({ err }, '⚠️ Socket.IO sub redis connect failed')),
-      ]);
-
-      io.adapter(createAdapter(pubClient, subClient));
-      fastify.log.info('✅ Socket.IO Redis adapter attached (cross-instance broadcast)');
-
-      fastify.addHook('onClose', async () => {
-        await Promise.allSettled([pubClient.quit(), subClient.quit()]);
-      });
+      io.adapter(createAdapter(redis.pubClient, redis.subClient, { key: socketRedisKey() }));
+      redis.connect();
+      fastify.addHook('onClose', async () => redis.close());
     } catch (err) {
       fastify.log.warn({ err }, '⚠️ Socket.IO Redis adapter failed to attach — falling back to in-memory (events will not cross instances)');
     }
