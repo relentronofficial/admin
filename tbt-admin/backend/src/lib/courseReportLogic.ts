@@ -81,6 +81,21 @@ export function buildCourseReportMessage(params: {
   ].join('\n');
 }
 
+/** "Weekly Course Report" for a member with one or more unfinished courses. */
+export function buildCombinedCourseReportMessage(params: {
+  userName: string;
+  courses: { courseName: string; stats: CourseReportStats; nextLesson: string | null; remarks?: string | null }[];
+}): string {
+  const lines = ['Weekly Course Report', '', `User: ${params.userName}`];
+  for (const c of params.courses) {
+    lines.push('', `Course: ${c.courseName}`,
+      `Progress: ${c.stats.progressPercentage}% (${c.stats.completedLessons} of ${c.stats.totalLessons} lessons)`);
+    if (c.nextLesson) lines.push(`Next: ${c.nextLesson}`);
+    if (c.remarks?.trim()) lines.push(`Admin Remarks: ${c.remarks.trim()}`);
+  }
+  return lines.join('\n');
+}
+
 /** "Weekly User Feedback" message sent member → admin. */
 export function buildFeedbackMessage(params: {
   userName: string;

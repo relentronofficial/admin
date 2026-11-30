@@ -37,6 +37,38 @@ export const LIFELINE_ORDERS_DDL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_lifeline_rzp_orders_unpaid ON lifeline_razorpay_orders(created_at) WHERE status = 'created'`,
 ];
 
+// Scheduled jobs (jobs/scheduledJobRunner.ts): on/off per job (no row = off), one
+// row per run, and one row per message a job must send only once. Also run by
+// scheduledJobRunner.pg.test.ts.
+export const SCHEDULED_JOBS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS scheduled_job_settings (
+    job_key    VARCHAR(60) PRIMARY KEY,
+    enabled    BOOLEAN NOT NULL DEFAULT FALSE,
+    enabled_at TIMESTAMPTZ,
+    updated_by UUID REFERENCES admins(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS scheduled_job_runs (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_key      VARCHAR(60) NOT NULL,
+    slot_key     VARCHAR(40) NOT NULL,
+    status       VARCHAR(20) NOT NULL DEFAULT 'running',
+    started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at  TIMESTAMPTZ,
+    summary      JSONB,
+    error        TEXT,
+    UNIQUE (job_key, slot_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_scheduled_job_runs_recent ON scheduled_job_runs (job_key, started_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS scheduled_message_sends (
+    job_key    VARCHAR(60) NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    sent_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (job_key, dedupe_key)
+  )`,
+];
+
 // Group-chat polls (lib/chatPollLogic.ts). The poll itself is on its message;
 // one row per option a member chose. Also run by chatPolls.pg.test.ts.
 export const CHAT_POLL_DDL: readonly string[] = [
@@ -3102,6 +3134,9 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
         summary    TEXT
       )
     `).catch(() => {});
+    for (const sql of SCHEDULED_JOBS_DDL) {
+      await prisma.$executeRawUnsafe(sql).catch((err: unknown) => fastify.log.warn({ err }, '[scheduled-jobs] DDL failed'));
+    }
     // Weekly report reminders sent (lib/weeklyReportReminders.ts): one row per member per IST
     // week, claimed before sending so a member is never reminded twice within 20 hours.
     await prisma.$executeRawUnsafe(`

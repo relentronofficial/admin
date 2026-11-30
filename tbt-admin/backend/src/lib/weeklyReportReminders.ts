@@ -1,11 +1,9 @@
 // Saturday 18:00 IST reminder: every active member who has a course enrollment and hasn't
 // submitted this week's Weekly Report gets an in-app notification + push (notifyMembers)
-// and a WhatsApp message. Run by the BullMQ scheduler in jobs/courseReports.ts, with
-// POST /api/cron/weekly-report-reminder as the HTTP fallback.
+// and a WhatsApp message. Scheduled by jobs/scheduledJobs.ts.
 import type { FastifyInstance } from 'fastify';
 import { notifyMembers } from './notifications.js';
 import { sendWhatsappMessage } from './whatsapp.js';
-import { cacheNxSet } from './cache.js';
 import { istWeekStart } from './weeklyReportGate.js';
 
 const ACTION_URL = '/learning?weeklyReport=1';
@@ -13,10 +11,12 @@ const TITLE = 'Weekly report due';
 const BODY = 'Please submit your weekly report. Course videos stay locked from Saturday 6:00 PM until it is submitted.';
 
 export interface WeeklyReminderResult {
-  skipped?: 'already_sent';
   members: number;
   whatsappSent: number;
   whatsappFailed: number;
+  skippedRecent: number;
+  noPhone: number;
+  stoppedEarly?: boolean;
 }
 
 export interface DueMember {
@@ -69,7 +69,11 @@ const RESEND_AFTER_HOURS = 20;
  * Remind every member still due this week: in-app + push + WhatsApp. Each member is claimed in
  * weekly_report_reminder_sends first, so nobody gets two reminders within RESEND_AFTER_HOURS.
  */
-export async function sendWeeklyReportReminders(fastify: FastifyInstance, now: Date = new Date()): Promise<WeeklyReminderResult & { skippedRecent: number; noPhone: number }> {
+export async function sendWeeklyReportReminders(
+  fastify: FastifyInstance,
+  now: Date = new Date(),
+  shouldStop: () => Promise<boolean> = async () => false,
+): Promise<WeeklyReminderResult> {
   const weekStart = istWeekStart(now);
   const due = await listMembersDueWeeklyReport(fastify, weekStart);
   if (due.length === 0) return { members: 0, whatsappSent: 0, whatsappFailed: 0, skippedRecent: 0, noPhone: 0 };
@@ -102,19 +106,11 @@ export async function sendWeeklyReportReminders(fastify: FastifyInstance, now: D
   let whatsappFailed = 0;
   let noPhone = 0;
   for (const m of members) {
+    if (await shouldStop()) return { members: members.length, whatsappSent, whatsappFailed, skippedRecent, noPhone, stoppedEarly: true };
     if (!m.phone) { noPhone++; continue; }
     const ok = await sendWhatsappMessage(m.phone, weeklyReminderWhatsappText(m.firstName)).catch(() => false);
     if (ok) whatsappSent++; else whatsappFailed++;
   }
   fastify.log.info(`[weekly-report-reminder] members=${members.length} whatsappSent=${whatsappSent} whatsappFailed=${whatsappFailed} skippedRecent=${skippedRecent}`);
   return { members: members.length, whatsappSent, whatsappFailed, skippedRecent, noPhone };
-}
-
-/** Saturday automatic run (scheduler / cron fallback): once per week across instances. */
-export async function runWeeklyReportReminders(fastify: FastifyInstance, now: Date = new Date()): Promise<WeeklyReminderResult> {
-  const weekStart = istWeekStart(now);
-  const fresh = await cacheNxSet((fastify as any).redis ?? null, `weekly-report-reminder:${weekStart.toISOString()}`, 24 * 3600);
-  if (!fresh) return { skipped: 'already_sent', members: 0, whatsappSent: 0, whatsappFailed: 0 };
-  const r = await sendWeeklyReportReminders(fastify, now);
-  return { members: r.members, whatsappSent: r.whatsappSent, whatsappFailed: r.whatsappFailed };
 }

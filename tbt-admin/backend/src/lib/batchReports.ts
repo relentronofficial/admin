@@ -4,6 +4,7 @@
 // this file wires that logic to Prisma and the existing WhatsApp sender.
 
 import { sendWhatsappMessage, sendWhatsappTemplateMessage } from './whatsapp.js';
+import { claimSend } from './scheduledSends.js';
 import { sendPushToMember } from './pushNotifications.js';
 import { env } from '../config/env.js';
 import {
@@ -111,7 +112,7 @@ export async function deliverMemberReport(
   prisma: any,
   memberId: string,
   reportType: 'weekly' | 'monthly',
-  opts: { now?: Date; force?: boolean } = {},
+  opts: { now?: Date; force?: boolean; claim?: (periodKey: string) => Promise<boolean> } = {},
 ): Promise<DeliverResult> {
   const now = opts.now ?? new Date();
   const report = await generateMemberReport(prisma, memberId, reportType, now);
@@ -132,6 +133,10 @@ export async function deliverMemberReport(
   }
 
   if (!report.member.phone) return { status: 'skipped', reason: 'No phone number on file' };
+
+  if (opts.claim && !(await opts.claim(report.period.periodKey))) {
+    return { status: 'skipped', reason: 'Already sent for this period' };
+  }
 
   const tmplName = reportType === 'weekly'
     ? (env.WABA_WEEKLY_REPORT_TEMPLATE_NAME || '')
@@ -186,22 +191,28 @@ export interface RunReportsResult {
   failed: number;
   skipped: number;
   total: number;
+  stoppedEarly?: boolean;
 }
 
 async function runReportsForAllEligible(
   prisma: any,
   reportType: 'weekly' | 'monthly',
   now: Date,
+  shouldStop: () => Promise<boolean>,
 ): Promise<RunReportsResult> {
   const members = await prisma.member.findMany({
-    where: { status: 'active', batchId: { not: null } },
+    where: { status: 'active', deletedAt: null, batchId: { not: null } },
     select: { id: true },
   });
 
   let sent = 0, failed = 0, skipped = 0;
   for (const m of members) {
+    if (await shouldStop()) return { sent, failed, skipped, total: members.length, stoppedEarly: true };
     // One member's failure must never abort the batch for everyone else.
-    const result = await deliverMemberReport(prisma, m.id, reportType, { now }).catch(
+    const result = await deliverMemberReport(prisma, m.id, reportType, {
+      now,
+      claim: (periodKey) => claimSend(prisma, `batch_${reportType}_report`, `${m.id}:${periodKey}`),
+    }).catch(
       (err): DeliverResult => ({ status: 'failed', reason: err instanceof Error ? err.message : String(err) }),
     );
     if (result.status === 'sent') sent++;
@@ -211,13 +222,21 @@ async function runReportsForAllEligible(
   return { sent, failed, skipped, total: members.length };
 }
 
-export async function runWeeklyReports(prisma: any, now: Date = new Date()): Promise<RunReportsResult & { ranToday: boolean }> {
-  const result = await runReportsForAllEligible(prisma, 'weekly', now);
+export async function runWeeklyReports(
+  prisma: any,
+  now: Date,
+  shouldStop: () => Promise<boolean>,
+): Promise<RunReportsResult & { ranToday: boolean }> {
+  const result = await runReportsForAllEligible(prisma, 'weekly', now, shouldStop);
   return { ...result, ranToday: true };
 }
 
-export async function runMonthlyReports(prisma: any, now: Date = new Date()): Promise<RunReportsResult & { ranToday: boolean }> {
+export async function runMonthlyReports(
+  prisma: any,
+  now: Date,
+  shouldStop: () => Promise<boolean>,
+): Promise<RunReportsResult & { ranToday: boolean }> {
   if (!isLastDayOfMonth(now)) return { sent: 0, failed: 0, skipped: 0, total: 0, ranToday: false };
-  const result = await runReportsForAllEligible(prisma, 'monthly', now);
+  const result = await runReportsForAllEligible(prisma, 'monthly', now, shouldStop);
   return { ...result, ranToday: true };
 }

@@ -7,10 +7,13 @@
 // and "never lose the report on WhatsApp failure" guarantees.
 
 import { storedWeek } from './weeklyReportForm.js';
+import { claimSend } from './scheduledSends.js';
+import { istWeekStart } from './weeklyReportGate.js';
 import { sendWhatsappMessage } from './whatsapp.js';
 import { createAdminNotification } from './adminNotifications.js';
 import { env } from '../config/env.js';
 import {
+  buildCombinedCourseReportMessage,
   buildCourseReportMessage,
   buildEpisodeFeedbackMessage,
   buildFeedbackMessage,
@@ -103,10 +106,42 @@ export interface DeliverCourseReportResult {
   reportId?: string;
 }
 
+/** Stores this week's report for one member+course. */
+async function saveCourseReport(
+  prisma: any,
+  memberId: string,
+  courseId: string,
+  report: GeneratedCourseReport,
+  newRemarks?: string | null,
+): Promise<{ row: { id: string }; alreadySent: boolean; remarks: string | null }> {
+  const key = { memberId_courseId_weekNumber: { memberId, courseId, weekNumber: report.weekNumber! } };
+  const existing = await prisma.courseWeeklyReport.findUnique({
+    where: key,
+    select: { whatsappStatus: true, remarks: true },
+  });
+
+  // Admin-provided remarks win; otherwise preserve whatever was already
+  // saved on the row (lets admin set remarks ahead of the cron run).
+  const remarks = newRemarks !== undefined ? newRemarks : existing?.remarks ?? null;
+  const data = {
+    progressPercentage: report.stats!.progressPercentage,
+    completedLessons: report.stats!.completedLessons,
+    totalLessons: report.stats!.totalLessons,
+    completedTitles: report.completedTitles,
+    pendingTitles: report.pendingTitles,
+    remarks,
+  };
+  const row = await prisma.courseWeeklyReport.upsert({
+    where: key,
+    create: { memberId, courseId, weekNumber: report.weekNumber!, ...data },
+    update: data,
+  });
+  return { row, alreadySent: existing?.whatsappStatus === 'sent', remarks };
+}
+
 /** Generates, upserts, sends and logs a weekly report for one member+course.
- * This is the single delivery path used by both the scheduled weekly cron
- * and the admin manual "create/send" trigger, so both stay consistent —
- * mirrors deliverMemberReport in batchReports.ts. */
+ * Used by the admin manual "create/send" trigger; the weekly job sends one
+ * combined message instead (deliverCombinedCourseReport). */
 export async function deliverMemberCourseReport(
   prisma: any,
   memberId: string,
@@ -119,39 +154,9 @@ export async function deliverMemberCourseReport(
     return { status: 'skipped', reason: report.reason };
   }
 
-  const existing = await prisma.courseWeeklyReport.findUnique({
-    where: { memberId_courseId_weekNumber: { memberId, courseId, weekNumber: report.weekNumber } },
-    select: { id: true, whatsappStatus: true, remarks: true },
-  });
+  const { row, alreadySent, remarks } = await saveCourseReport(prisma, memberId, courseId, report, opts.remarks);
 
-  // Admin-provided remarks win; otherwise preserve whatever was already
-  // saved on the row (lets admin set remarks ahead of the cron run).
-  const remarks = opts.remarks !== undefined ? opts.remarks : existing?.remarks ?? null;
-
-  const row = await prisma.courseWeeklyReport.upsert({
-    where: { memberId_courseId_weekNumber: { memberId, courseId, weekNumber: report.weekNumber } },
-    create: {
-      memberId,
-      courseId,
-      weekNumber: report.weekNumber,
-      progressPercentage: report.stats.progressPercentage,
-      completedLessons: report.stats.completedLessons,
-      totalLessons: report.stats.totalLessons,
-      completedTitles: report.completedTitles,
-      pendingTitles: report.pendingTitles,
-      remarks,
-    },
-    update: {
-      progressPercentage: report.stats.progressPercentage,
-      completedLessons: report.stats.completedLessons,
-      totalLessons: report.stats.totalLessons,
-      completedTitles: report.completedTitles,
-      pendingTitles: report.pendingTitles,
-      remarks,
-    },
-  });
-
-  if (existing?.whatsappStatus === 'sent' && !opts.force) {
+  if (alreadySent && !opts.force) {
     return { status: 'skipped', reason: 'Already sent for this week', reportId: row.id };
   }
 
@@ -214,28 +219,85 @@ export interface RunCourseReportsResult {
   failed: number;
   skipped: number;
   total: number;
+  stoppedEarly?: boolean;
 }
 
-/** Weekly cron entry point: delivers a report for every active, incomplete
- * course enrollment. One member's failure never aborts the run for anyone
- * else. Enrollments with completedAt already set are excluded by the query
- * itself — that's what stops the weekly cycle at course completion. */
-export async function runWeeklyCourseReports(prisma: any, now: Date = new Date()): Promise<RunCourseReportsResult> {
+/** One WhatsApp message covering all of a member's unfinished courses. The
+ * member is claimed per IST week before sending, so it goes out once. */
+export async function deliverCombinedCourseReport(
+  prisma: any,
+  memberId: string,
+  courseIds: string[],
+  now: Date,
+): Promise<DeliverCourseReportResult> {
+  const due: { rowId: string; phone: string; firstName: string; courseName: string; stats: CourseReportStats; nextLesson: string | null; remarks: string | null }[] = [];
+  for (const courseId of courseIds) {
+    const report = await generateMemberCourseReport(prisma, memberId, courseId, now);
+    if (!report.eligible || !report.member?.phone || !report.course || !report.weekNumber || !report.stats?.totalLessons) continue;
+    const { row, alreadySent, remarks } = await saveCourseReport(prisma, memberId, courseId, report);
+    if (alreadySent) continue;
+    due.push({
+      rowId: row.id,
+      phone: report.member.phone,
+      firstName: report.member.firstName,
+      courseName: report.course.title,
+      stats: report.stats,
+      nextLesson: report.pendingTitles?.[0] ?? null,
+      remarks,
+    });
+  }
+  const first = due[0];
+  if (!first) return { status: 'skipped', reason: 'Nothing to report' };
+
+  const week = istWeekStart(now).toISOString().slice(0, 10);
+  if (!(await claimSend(prisma, 'course_weekly_report', `${memberId}:${week}`))) {
+    return { status: 'skipped', reason: 'Already sent for this week' };
+  }
+
+  const ok = await sendWhatsappMessage(
+    first.phone,
+    buildCombinedCourseReportMessage({ userName: first.firstName, courses: due }),
+  ).catch(() => false);
+  await prisma.courseWeeklyReport.updateMany({
+    where: { id: { in: due.map((d) => d.rowId) } },
+    data: {
+      status: ok ? 'sent' : 'failed',
+      whatsappStatus: ok ? 'sent' : 'failed',
+      whatsappSentAt: ok ? new Date() : undefined,
+      whatsappFailureReason: ok ? null : 'WABA send returned false',
+    },
+  }).catch(() => { /* logging must never fault the delivery loop */ });
+  return ok ? { status: 'sent' } : { status: 'failed', reason: 'WABA send returned false' };
+}
+
+/** Weekly job: one message per active member with unfinished courses. One
+ * member's failure never aborts the run for anyone else. Enrollments with
+ * completedAt already set are excluded by the query itself — that's what stops
+ * the weekly cycle at course completion. */
+export async function runWeeklyCourseReports(
+  prisma: any,
+  now: Date,
+  shouldStop: () => Promise<boolean>,
+): Promise<RunCourseReportsResult> {
   const enrollments: { memberId: string; courseId: string }[] = await prisma.courseEnrollment.findMany({
-    where: { completedAt: null, member: { status: 'active' } },
+    where: { completedAt: null, member: { status: 'active', deletedAt: null } },
     select: { memberId: true, courseId: true },
+    orderBy: { enrolledAt: 'asc' },
   });
+  const coursesOf = new Map<string, string[]>();
+  for (const e of enrollments) coursesOf.set(e.memberId, [...(coursesOf.get(e.memberId) ?? []), e.courseId]);
 
   let sent = 0, failed = 0, skipped = 0;
-  for (const e of enrollments) {
-    const result = await deliverMemberCourseReport(prisma, e.memberId, e.courseId, { now }).catch(
+  for (const [memberId, courseIds] of coursesOf) {
+    if (await shouldStop()) return { sent, failed, skipped, total: coursesOf.size, stoppedEarly: true };
+    const result = await deliverCombinedCourseReport(prisma, memberId, courseIds, now).catch(
       (err): DeliverCourseReportResult => ({ status: 'failed', reason: err instanceof Error ? err.message : String(err) }),
     );
     if (result.status === 'sent') sent++;
     else if (result.status === 'failed') failed++;
     else skipped++;
   }
-  return { sent, failed, skipped, total: enrollments.length };
+  return { sent, failed, skipped, total: coursesOf.size };
 }
 
 // ── Member → admin feedback ─────────────────────────────────────────────
