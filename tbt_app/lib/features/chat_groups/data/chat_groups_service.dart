@@ -88,6 +88,48 @@ class ChatGroupsService {
     }
   }
 
+  Future<void> sendPoll(
+    String id, {
+    required String question,
+    required List<String> options,
+    required bool allowMultiple,
+    String? replyToId,
+  }) async {
+    try {
+      await _dio.post<dynamic>(
+        '/api/chat-groups/$id/messages',
+        data: {
+          'poll': {
+            'question': question,
+            'options': options,
+            'allowMultiple': allowMultiple,
+          },
+          if (replyToId != null) 'replyToId': replyToId,
+        },
+      );
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
+  /// Replaces the member's answer (empty withdraws it); returns the result.
+  Future<ChatGroupPoll> votePoll(
+    String id,
+    String messageId,
+    List<String> optionIds,
+  ) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/chat-groups/$id/messages/$messageId/vote',
+        data: {'optionIds': optionIds},
+      );
+      final data = res.data?['data'] as Map<String, dynamic>;
+      return ChatGroupPoll.fromJson(data['poll'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
   Future<ChatGroupMessage> editMessage(String id, String messageId, String body) async {
     try {
       final res = await _dio.put<Map<String, dynamic>>(
@@ -435,6 +477,8 @@ class ChatGroupsService {
           'mp3': 'audio/mpeg',
           'm4a': 'audio/mp4',
           'wav': 'audio/wav',
+          'aac': 'audio/aac',
+          'ogg': 'audio/ogg',
           'pdf': 'application/pdf',
           'doc': 'application/msword',
           'docx':
@@ -442,6 +486,9 @@ class ChatGroupsService {
           'xls': 'application/vnd.ms-excel',
           'xlsx':
               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'ppt': 'application/vnd.ms-powerpoint',
+          'pptx':
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           'txt': 'text/plain',
         }[ext] ??
         'application/octet-stream';

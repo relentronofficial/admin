@@ -22,7 +22,6 @@ import {
   MapPin,
   MessageSquare,
   MoreVertical,
-  Paperclip,
   Plus,
   Reply,
   Search,
@@ -64,8 +63,12 @@ import {
   useTogglePinChatGroupMessage,
   useStarredMessages,
   useMarkGroupReadOnView,
+  applyPollUpdate,
   chatGroupKeys,
 } from '@/lib/hooks/useChatGroups';
+import { AttachMenu } from '@/components/features/chat/AttachMenu';
+import { PollBubble } from '@/components/features/chat/PollBubble';
+import { PollComposer } from '@/components/features/chat/PollComposer';
 import { ForwardPickerSheet } from '@/components/features/chat/ForwardPickerSheet';
 import { GroupMessageInfoSheet } from '@/components/features/chat/GroupMessageInfoSheet';
 import { senderColor } from '@/components/features/chat/senderColor';
@@ -78,6 +81,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { timeAgo } from '@/lib/utils/format';
 import { cn } from '@/lib/utils/cn';
 import toast from 'react-hot-toast';
+import type { ChatGroupPollUpdate } from '@/lib/api/services/chatGroups.service';
 import type { Socket } from 'socket.io-client';
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
@@ -218,6 +222,7 @@ export default function MessagesPage() {
   const [groupEditing, setGroupEditing]   = useState<{ messageId: string; body: string } | null>(null);
   const [groupForwardMsg, setGroupForwardMsg] = useState<any | null>(null);
   const [groupInfoMsgId, setGroupInfoMsgId]   = useState<string | null>(null);
+  const [groupPollOpen, setGroupPollOpen] = useState(false);
   const [pendingMedia, setPendingMedia] = useState<{
     file: File;
     previewUrl: string;
@@ -232,7 +237,6 @@ export default function MessagesPage() {
   const socketRef        = useRef<Socket | null>(null);
   const textareaRef      = useRef<HTMLTextAreaElement>(null);
   const groupTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef     = useRef<HTMLInputElement>(null);
   // Guards so a notification deep-link (?conversation=&message=) is consumed
   // exactly once — otherwise re-selecting the same conversation manually
   // later would keep re-jumping to the old message.
@@ -444,6 +448,8 @@ export default function MessagesPage() {
       queryClient.invalidateQueries({ queryKey: chatGroupKeys.messages(activeGroupId) });
     };
 
+    const handlePoll = (update: ChatGroupPollUpdate) => applyPollUpdate(queryClient, update);
+
     const handleGroupRead = () => {
       queryClient.invalidateQueries({ queryKey: ['chat-group-msg-info', activeGroupId] });
     };
@@ -457,6 +463,7 @@ export default function MessagesPage() {
       // Reactions, edits, deletes and pins from other members refresh the
       // thread live too (the full group page does the same).
       for (const ev of GROUP_REFRESH_EVENTS) s.on(ev, handleChange);
+      s.on('group:poll', handlePoll);
     });
 
     return () => {
@@ -464,6 +471,7 @@ export default function MessagesPage() {
       if (sock) {
         sock.emit('leave:chat_group', { groupId: activeGroupId });
         for (const ev of GROUP_REFRESH_EVENTS) sock.off(ev, handleChange);
+        sock.off('group:poll', handlePoll);
         sock.off('group:message:new', handleNew);
         sock.off('group:read', handleGroupRead);
       }
@@ -550,6 +558,9 @@ export default function MessagesPage() {
     setGroupEditing(null);
     setGroupForwardMsg(null);
     setGroupInfoMsgId(null);
+    setGroupPollOpen(false);
+    if (pendingMedia?.previewUrl) URL.revokeObjectURL(pendingMedia.previewUrl);
+    setPendingMedia(null);
     if (groupTextareaRef.current) groupTextareaRef.current.style.height = 'auto';
   }
 
@@ -568,7 +579,9 @@ export default function MessagesPage() {
 
   function handleGroupSend() {
     const body = groupInput.trim();
-    if (!body || !activeGroupId || sendGroupMessage.isPending || editGroupMessage.isPending) return;
+    const media = !groupEditing && pendingMedia?.uploadedUrl ? pendingMedia : null;
+    if (!body && !media) return;
+    if (!activeGroupId || pendingMedia?.uploading || sendGroupMessage.isPending || editGroupMessage.isPending) return;
     const groupId = activeGroupId;
     if (groupEditing) {
       const { messageId } = groupEditing;
@@ -587,9 +600,17 @@ export default function MessagesPage() {
     const replyToId = groupReplyTo?.id as string | undefined;
     setGroupInput('');
     setGroupReplyTo(null);
+    if (media) {
+      URL.revokeObjectURL(media.previewUrl);
+      setPendingMedia(null);
+    }
     if (groupTextareaRef.current) groupTextareaRef.current.style.height = 'auto';
     sendGroupMessage.mutate(
-      { body, ...(replyToId ? { replyToId } : {}) },
+      {
+        body: body || undefined,
+        ...(media ? { mediaUrl: media.uploadedUrl!, mediaType: media.mediaType } : {}),
+        ...(replyToId ? { replyToId } : {}),
+      },
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: chatGroupKeys.messages(activeGroupId) });
@@ -600,10 +621,7 @@ export default function MessagesPage() {
     );
   }
 
-  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  async function onPickFile(file: File) {
     if (file.size > 20 * 1024 * 1024) {
       toast.error('File too large (max 20 MB)');
       return;
@@ -633,6 +651,52 @@ export default function MessagesPage() {
       };
     });
   }
+
+  // Attachment picked but not sent yet — shown above the open composer.
+  const pendingMediaChip = pendingMedia && (
+    <div
+      className="mx-4 mt-3 px-3 py-2 rounded-lg flex items-center gap-3"
+      style={{
+        background: 'var(--color-bg-primary)',
+        border: '1px solid var(--color-border-subtle)',
+      }}
+    >
+      <div
+        className="w-12 h-12 rounded overflow-hidden flex-shrink-0 flex items-center justify-center"
+        style={{ background: 'var(--color-surface-overlay)' }}
+      >
+        {pendingMedia.mediaType === 'image' ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={pendingMedia.previewUrl} alt="" className="w-full h-full object-cover" />
+        ) : pendingMedia.mediaType === 'video' ? (
+          <video src={pendingMedia.previewUrl} className="w-full h-full object-cover" muted />
+        ) : (
+          <FileText size={18} className="text-muted-foreground" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-xs font-semibold text-foreground truncate">
+          {pendingMedia.file.name}
+        </div>
+        <div className="text-[10px] text-muted-foreground">
+          {pendingMedia.uploading ? 'Uploading…' : pendingMedia.uploadedUrl ? 'Ready to send' : 'Upload failed'}
+        </div>
+      </div>
+      {pendingMedia.uploading ? (
+        <Loader2 size={14} className="animate-spin text-muted-foreground" />
+      ) : (
+        <button
+          onClick={() => {
+            if (pendingMedia.previewUrl) URL.revokeObjectURL(pendingMedia.previewUrl);
+            setPendingMedia(null);
+          }}
+          className="text-muted-foreground hover:text-foreground flex-shrink-0"
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
 
   const handleSend = async () => {
     if (!activeId) return;
@@ -983,6 +1047,16 @@ export default function MessagesPage() {
                 }}
               />
             )}
+            {groupPollOpen && (
+              <PollComposer
+                onClose={() => setGroupPollOpen(false)}
+                onSend={async (poll) => {
+                  await sendGroupMessage.mutateAsync({ poll, replyToId: groupReplyTo?.id });
+                  setGroupReplyTo(null);
+                  queryClient.invalidateQueries({ queryKey: chatGroupKeys.messages(activeGroupId!) });
+                }}
+              />
+            )}
             {groupInfoMsgId && (
               <GroupMessageInfoSheet
                 groupId={activeGroupId!}
@@ -1026,10 +1100,16 @@ export default function MessagesPage() {
                   </button>
                 </div>
               )}
+              {pendingMediaChip && <div className="-mx-4 -mt-3 mb-2">{pendingMediaChip}</div>}
               <div
                 className="flex items-end gap-2 rounded-xl px-3 py-2"
                 style={{ background: 'var(--color-bg-primary)', border: '1px solid color-mix(in srgb, var(--color-accent) 20%, transparent)' }}
               >
+                <AttachMenu
+                  disabled={sendGroupMessage.isPending || !!pendingMedia || !!groupEditing}
+                  onFile={(file) => void onPickFile(file)}
+                  onPoll={() => setGroupPollOpen(true)}
+                />
                 <textarea
                   ref={groupTextareaRef}
                   value={groupInput}
@@ -1046,7 +1126,12 @@ export default function MessagesPage() {
                 />
                 <button
                   onClick={handleGroupSend}
-                  disabled={!groupInput.trim() || sendGroupMessage.isPending || editGroupMessage.isPending}
+                  disabled={
+                    (!groupInput.trim() && !pendingMedia?.uploadedUrl) ||
+                    pendingMedia?.uploading ||
+                    sendGroupMessage.isPending ||
+                    editGroupMessage.isPending
+                  }
                   className="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center disabled:opacity-40"
                   style={{ background: 'var(--color-accent)' }}
                 >
@@ -1204,68 +1289,13 @@ export default function MessagesPage() {
                 </div>
               )}
 
-              {pendingMedia && (
-                <div
-                  className="mx-4 mt-3 px-3 py-2 rounded-lg flex items-center gap-3"
-                  style={{
-                    background: 'var(--color-bg-primary)',
-                    border: '1px solid var(--color-border-subtle)',
-                  }}
-                >
-                  <div
-                    className="w-12 h-12 rounded overflow-hidden flex-shrink-0 flex items-center justify-center"
-                    style={{ background: 'var(--color-surface-overlay)' }}
-                  >
-                    {pendingMedia.mediaType === 'image' ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={pendingMedia.previewUrl} alt="" className="w-full h-full object-cover" />
-                    ) : pendingMedia.mediaType === 'video' ? (
-                      <video src={pendingMedia.previewUrl} className="w-full h-full object-cover" muted />
-                    ) : (
-                      <FileText size={18} className="text-muted-foreground" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-foreground truncate">
-                      {pendingMedia.file.name}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {pendingMedia.uploading ? 'Uploading…' : pendingMedia.uploadedUrl ? 'Ready to send' : 'Upload failed'}
-                    </div>
-                  </div>
-                  {pendingMedia.uploading ? (
-                    <Loader2 size={14} className="animate-spin text-muted-foreground" />
-                  ) : (
-                    <button
-                      onClick={() => {
-                        if (pendingMedia.previewUrl) URL.revokeObjectURL(pendingMedia.previewUrl);
-                        setPendingMedia(null);
-                      }}
-                      className="text-muted-foreground hover:text-foreground flex-shrink-0"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              )}
+              {pendingMediaChip}
 
               <div className="px-4 py-3 flex items-end gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  accept="image/*,video/*,audio/*,application/pdf"
-                  onChange={onPickFile}
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
+                <AttachMenu
                   disabled={sendMessage.isPending || !!pendingMedia}
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)] disabled:opacity-40 flex-shrink-0"
-                  aria-label="Attach file"
-                  title="Attach file"
-                >
-                  <Paperclip size={15} />
-                </button>
+                  onFile={(file) => void onPickFile(file)}
+                />
                 <textarea
                   ref={textareaRef}
                   value={input}
@@ -2315,7 +2345,7 @@ function InlineGroupBubble({
   const pinMsg = useTogglePinChatGroupMessage(groupId);
   const qc = useQueryClient();
   const isPinned = !!message.isPinned;
-  const canEdit = isMe && !!message.body && !message.mediaUrl;
+  const canEdit = isMe && !!message.body && !message.mediaUrl && !message.poll;
 
   function react(emoji: string) {
     setReactPickerOpen(false);
@@ -2431,10 +2461,20 @@ function InlineGroupBubble({
                 </div>
               </div>
             )}
+            {!deleted && message.mediaUrl && message.mediaType && (
+              <DmMediaBlock
+                url={message.mediaUrl}
+                type={message.mediaType}
+                onImageClick={() => window.open(message.mediaUrl, '_blank', 'noopener')}
+              />
+            )}
+            {!deleted && message.poll && (
+              <PollBubble poll={message.poll} groupId={groupId} messageId={message.id} meId={meId} />
+            )}
             {deleted ? (
               <p className="text-sm italic text-muted-foreground px-3.5 py-2">This message was deleted</p>
             ) : (
-              message.body && (
+              message.body && !message.poll && (
                 <p className="text-sm text-foreground leading-relaxed px-3.5 py-2 whitespace-pre-wrap break-words">
                   <LinkifiedText text={message.body} />
                 </p>

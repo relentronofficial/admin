@@ -33,6 +33,17 @@ export interface AdminChatGroupDetail extends AdminChatGroup {
   members: AdminChatGroupMember[];
 }
 
+export interface ChatGroupPoll {
+  question: string;
+  allowMultiple: boolean;
+  totalVoters: number;
+  options: Array<{
+    id: string;
+    text: string;
+    voters: Array<{ memberId: string; name: string; profilePhotoUrl: string | null }>;
+  }>;
+}
+
 export interface AdminChatGroupMessage {
   id: string;
   groupId: string;
@@ -54,6 +65,7 @@ export interface AdminChatGroupMessage {
   sentByMe?: boolean;
   reactions?: Array<{ emoji: string; memberId: string; memberName: string | null }>;
   readByCount?: number;
+  poll?: ChatGroupPoll | null;
 }
 
 interface CreateGroupBody {
@@ -234,18 +246,21 @@ export function useAdminSendGroupMessage() {
       mediaUrl,
       mediaType,
       replyToId,
+      poll,
     }: {
       groupId: string;
       body?: string;
       mediaUrl?: string;
       mediaType?: "image" | "video" | "audio" | "document";
       replyToId?: string;
+      poll?: { question: string; options: string[]; allowMultiple: boolean };
     }) => {
       const res = await apiClient.post(`/api/chat-groups/admin/${groupId}/messages`, {
         body,
         mediaUrl,
         mediaType,
         replyToId,
+        poll,
       });
       return (res as unknown as { data: AdminChatGroupMessage }).data;
     },

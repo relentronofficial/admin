@@ -184,6 +184,19 @@ class ChatGroupMessagesNotifier
       } catch (_) {}
     }
 
+    void onPoll(dynamic raw) {
+      try {
+        final map = (raw as Map<dynamic, dynamic>).cast<String, dynamic>();
+        if (map['groupId'] != groupId) return;
+        applyPoll(
+          map['messageId'] as String,
+          ChatGroupPoll.fromJson(
+              (map['poll'] as Map<dynamic, dynamic>).cast<String, dynamic>()),
+        );
+      } catch (_) {}
+    }
+
+    socket.on('group:poll', onPoll);
     socket.on('group:message:new', onNew);
     socket.on('group:message:edited', onEdited);
     socket.on('group:message:deleted', onDeleted);
@@ -191,6 +204,7 @@ class ChatGroupMessagesNotifier
     socket.on('group:read', onRead);
     socket.on('group:pinned', onPinned);
     ref.onDispose(() {
+      socket.off('group:poll', onPoll);
       socket.off('group:message:new', onNew);
       socket.off('group:message:edited', onEdited);
       socket.off('group:message:deleted', onDeleted);
@@ -233,6 +247,17 @@ class ChatGroupMessagesNotifier
     } catch (_) {
       state = AsyncData(cur.copyWith(loadingMore: false));
     }
+  }
+
+  /// Shows a poll's new result.
+  void applyPoll(String messageId, ChatGroupPoll poll) {
+    final cur = state.valueOrNull;
+    if (cur == null) return;
+    state = AsyncData(cur.copyWith(
+      messages: cur.messages
+          .map((m) => m.id == messageId ? m.copyWith(poll: poll) : m)
+          .toList(),
+    ));
   }
 
   void addOptimistic(ChatGroupMessage msg) {

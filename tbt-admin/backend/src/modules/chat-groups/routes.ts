@@ -25,6 +25,7 @@ import {
   memberEditMessageHandler,
   memberDeleteMessageHandler,
   memberToggleReactionHandler,
+  memberVotePollHandler,
   memberMarkReadHandler,
   memberSearchMessagesHandler,
   memberLeaveGroupHandler,
@@ -105,6 +106,7 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
     userScope.put('/:id/messages/:messageId', memberEditMessageHandler);
     userScope.delete('/:id/messages/:messageId', memberDeleteMessageHandler);
     userScope.post('/:id/messages/:messageId/react', memberToggleReactionHandler);
+    userScope.post('/:id/messages/:messageId/vote', memberVotePollHandler);
     userScope.post('/:id/messages/:messageId/forward', memberForwardMessageHandler);
     userScope.post('/:id/messages/:messageId/star', memberStarMessageHandler);
     userScope.delete('/:id/messages/:messageId/star', memberUnstarMessageHandler);

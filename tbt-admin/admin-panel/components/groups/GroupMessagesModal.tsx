@@ -1,7 +1,7 @@
 "use client";
 
 // Admin — group chat viewer for one group: read the latest messages, post
-// as an admin (text and/or an attachment, optionally as a reply), and act on
+// as an admin (text, an attachment or a poll, optionally as a reply), and act on
 // a message from its hover menu (reply, copy, forward, pin, info, edit own
 // message, raise a ticket, delete for everyone). Admin posts reach members exactly like a
 // member's message (live socket event, unread count, push notification)
@@ -45,6 +45,7 @@ import {
   type AdminChatGroupMessage,
 } from "@/lib/hooks/useChatGroups";
 import { useUploadImage } from "@/lib/hooks/useAdmin";
+import { AttachMenu, CreatePollDialog, PollResults } from "@/components/groups/ChatAttachments";
 import { FormattedText } from "@/components/chat/FormattedText";
 import { handleFormatShortcut, stripFormatting } from "@/lib/utils/chatFormatting";
 
@@ -79,6 +80,7 @@ function canEdit(m: AdminChatGroupMessage): boolean {
     !!m.sentByMe &&
     !!m.body &&
     !m.mediaUrl &&
+    !m.poll &&
     !m.deletedForEveryone &&
     Date.now() - new Date(m.createdAt).getTime() < EDIT_WINDOW_MS
   );
@@ -107,7 +109,7 @@ export function GroupMessagesModal({ group, onClose }: Props) {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [replyTo, setReplyTo] = useState<AdminChatGroupMessage | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [creatingPoll, setCreatingPoll] = useState(false);
   const textInput = useRef<HTMLTextAreaElement>(null);
   const listEnd = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.length ? messages[messages.length - 1].id : null;
@@ -244,6 +246,10 @@ export function GroupMessagesModal({ group, onClose }: Props) {
                         <a href={m.mediaUrl} target="_blank" rel="noreferrer" className="block mt-2">
                           <img src={m.mediaUrl} alt="" className="max-h-48 max-w-full rounded-md border border-[#2a2a2a] object-contain" />
                         </a>
+                      ) : m.mediaType === "video" ? (
+                        <video src={m.mediaUrl} controls preload="metadata" className="mt-2 max-h-64 max-w-full rounded-md border border-[#2a2a2a]" />
+                      ) : m.mediaType === "audio" ? (
+                        <audio src={m.mediaUrl} controls preload="metadata" className="mt-2 max-w-full" />
                       ) : (
                         <a
                           href={m.mediaUrl}
@@ -255,7 +261,8 @@ export function GroupMessagesModal({ group, onClose }: Props) {
                         </a>
                       )
                     )}
-                    {(m.body || m.deletedForEveryone || !m.mediaUrl) && (
+                    {m.poll && <PollResults poll={m.poll} />}
+                    {!m.poll && (m.body || m.deletedForEveryone || !m.mediaUrl) && (
                       <p
                         className={`text-sm mt-1 whitespace-pre-wrap break-words ${
                           m.deletedForEveryone ? "italic text-[#606060]" : "text-[#a0a0a0]"
@@ -334,28 +341,7 @@ export function GroupMessagesModal({ group, onClose }: Props) {
             </div>
           )}
           <div className="flex items-end gap-2">
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                if (f && f.size > 100 * 1024 * 1024) toast.error("Files must be 100 MB or smaller.");
-                else setFile(f);
-                e.target.value = "";
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInput.current?.click()}
-              disabled={busy || !!editing}
-              className="h-11 w-11 flex-shrink-0 flex items-center justify-center rounded-lg border border-[#2a2a2a] text-[#a0a0a0] hover:text-white hover:bg-[#2a2a2a] disabled:opacity-50"
-              aria-label="Attach a file"
-              title="Attach a file"
-            >
-              <Paperclip size={16} />
-            </button>
+            <AttachMenu disabled={busy || !!editing} onFile={setFile} onPoll={() => setCreatingPoll(true)} />
             <textarea
               ref={textInput}
               value={text}
@@ -372,11 +358,11 @@ export function GroupMessagesModal({ group, onClose }: Props) {
                   void send();
                 }
               }}
-              rows={1}
+              rows={3}
               maxLength={5000}
               placeholder={editing ? "Edit your message…" : `Message ${group.name} as admin…`}
               title="Ctrl+B bold · Ctrl+I italic · Ctrl+U underline · Ctrl+Shift+X strikethrough"
-              className="flex-1 min-w-0 max-h-32 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-sm text-white outline-none focus:border-[#dc2626] resize-none"
+              className="flex-1 min-w-0 min-h-[88px] max-h-48 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-sm text-white outline-none focus:border-[#dc2626] resize-none"
             />
             <button
               onClick={() => void send()}
@@ -395,6 +381,14 @@ export function GroupMessagesModal({ group, onClose }: Props) {
         </div>
       </div>
 
+      {creatingPoll && (
+        <CreatePollDialog
+          group={group}
+          replyToId={replyTo?.id}
+          onClose={() => setCreatingPoll(false)}
+          onSent={() => setReplyTo(null)}
+        />
+      )}
       {ticketFor && (
         <RaiseTicketDialog
           group={group}
