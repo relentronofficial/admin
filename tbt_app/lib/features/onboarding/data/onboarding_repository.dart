@@ -32,6 +32,18 @@ class OnboardingRepository {
     }
   }
 
+  /// Country choices as (ISO code, name).
+  Future<List<(String, String)>> getCountries() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(kLocationCountries);
+      return ((res.data?['data'] as List?) ?? [])
+          .map((c) => ((c as Map)['isoCode'] as String, c['name'] as String))
+          .toList();
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
   Future<Map<String, dynamic>> saveProgress(Map<String, dynamic> profile) async {
     try {
       final res = await _dio.patch<Map<String, dynamic>>(kOnboarding, data: profile);
