@@ -28,7 +28,8 @@ import { MentorshipModuleOptions } from "@/components/features/mentorship/Mentor
 import { usePsychometricQuestions, useMyPsychometricResult, useSubmitPsychometric } from "@/lib/hooks/useUser";
 import { Brain } from "lucide-react";
 import type { OnboardingContentStep } from "@/lib/api/services/onboarding.service";
-import apiClient from "@/lib/api/client";
+import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
+import { countryOptions } from "@/components/auth/PhoneInput";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -93,6 +94,19 @@ const OVERLAY   = "var(--color-surface-overlay, rgba(255,255,255,0.05))";
 const BORDER    = "var(--color-border-subtle, rgba(255,255,255,0.08))";
 
 // ─── Micro-components ────────────────────────────────────────────────────────
+
+/** Stored "don't have it" answers — not listed on the review step. */
+const ANSWER_FLAGS = ["hasLastName", "hasBusiness", "hasGst", "hasInstagram", "hasFacebook"];
+
+/** Tick for a required field the member doesn't have. */
+function ExemptBox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium cursor-pointer" style={{ color: "var(--color-text-subtle)" }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ accentColor: "var(--color-accent)" }} />
+      {label}
+    </label>
+  );
+}
 
 function FieldError({ error }: { error?: string }) {
   if (!error) return null;
@@ -599,34 +613,20 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
   }, []);
 
   // Location dropdowns
-  const [states, setStates] = useState<{ name: string; isoCode: string }[]>([]);
-  const [cities, setCities] = useState<string[]>([]);
-  const [selectedStateCode, setSelectedStateCode] = useState<string>("");
-  // Exemptions (see lib/onboarding/profileValidation.ts). "No website" is stored as
-  // hasWebsite=false. "No GST" has no column: a saved profile (brand name filled)
-  // with no GST number means the member chose it before.
-  const [noGst, setNoGst] = useState(() => !!(initialProfile.businessName && !initialProfile.gstNumber));
+  const country = (profile.country as string) || "IN";
+  const { states, cities, stateIsText, cityIsText } = useLocationOptions(country, (profile.state as string) ?? "");
+  const countries = useMemo(countryOptions, []);
+  // Exemptions (see lib/onboarding/profileValidation.ts). Each is stored as its own
+  // "has…" answer (hasWebsite, hasGst, hasLastName…). A profile saved before hasGst
+  // existed, with no GST number, means the member had ticked "No GST" — the start
+  // date shows this step was saved (sign-up alone fills the brand name, not that).
+  const [noGst, setNoGst] = useState(() =>
+    initialProfile.hasGst === false || (initialProfile.hasGst == null && !!initialProfile.businessStartedFrom && !initialProfile.gstNumber));
+  const [noLastName, setNoLastName] = useState(() => initialProfile.hasLastName === false && !initialProfile.lastName);
+  const [noBusiness, setNoBusiness] = useState(() => initialProfile.hasBusiness === false && !initialProfile.businessName);
+  const [noInstagram, setNoInstagram] = useState(() => initialProfile.hasInstagram === false);
+  const [noFacebook, setNoFacebook] = useState(() => initialProfile.hasFacebook === false);
   const [noWebsite, setNoWebsite] = useState(() => initialProfile.hasWebsite === false);
-
-  useEffect(() => {
-    apiClient.get("/api/location/states?countryCode=IN").then((res) => {
-      setStates((res as any).data ?? []);
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!states.length || !profile.state) return;
-    const match = states.find((s) => s.name === profile.state);
-    if (match && match.isoCode !== selectedStateCode) setSelectedStateCode(match.isoCode);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [states]);
-
-  useEffect(() => {
-    if (!selectedStateCode) { setCities([]); return; }
-    apiClient.get(`/api/location/cities?countryCode=IN&stateCode=${selectedStateCode}`).then((res) => {
-      setCities((res as any).data ?? []);
-    }).catch(() => {});
-  }, [selectedStateCode]);
 
   const setField = (key: string, value: unknown) => {
     setProfileState((p) => ({ ...p, [key]: value }));
@@ -639,8 +639,18 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
     colorScheme: isDark ? "dark" : "light",
   });
 
+  const exemptions = { noGst, noWebsite, noLastName, noBusiness, noInstagram, noFacebook };
+  const clearErrors = (...keys: string[]) =>
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.includes(k))));
+  /** A "don't have it" tick: clears the fields it replaces and their errors. */
+  const exempt = (set: (v: boolean) => void, checked: boolean, keys: string[]) => {
+    set(checked);
+    if (checked) setProfileState((p) => ({ ...p, ...Object.fromEntries(keys.map((k) => [k, ""])) }));
+    clearErrors(...keys);
+  };
+
   const validateProfileStep = (): boolean => {
-    const errs = profileStepErrors(profile, { noGst, noWebsite });
+    const errs = profileStepErrors(profile, exemptions);
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -651,7 +661,7 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
   };
 
   // Submit is blocked until every required field (both steps) is filled.
-  const missingFields = Object.keys({ ...profileStepErrors(profile, { noGst, noWebsite }), ...skillsStepErrors(profile) });
+  const missingFields = Object.keys({ ...profileStepErrors(profile, exemptions), ...skillsStepErrors(profile) });
   const unwatchedVideoSteps = (contentSteps ?? []).filter((c) => c.videoUrl && !watchedSteps.has(c.stepKey));
   const readyToSubmit = missingFields.length === 0 && initialDocuments.length > 0 && unwatchedVideoSteps.length === 0 && !mentorshipMissing;
   const currentIndex = stepOrder.indexOf(step);
@@ -693,7 +703,16 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
           .filter(([, v]) => v !== null && v !== undefined && v !== "")
       );
       if (step === "profile") {
-        if (noGst) body.gstNumber = "";
+        // Every "don't have it" answer is saved, and what it replaces is cleared.
+        Object.assign(body, {
+          country, hasLastName: !noLastName, hasBusiness: !noBusiness, hasGst: !noGst && !noBusiness,
+          hasInstagram: !noInstagram, hasFacebook: !noFacebook,
+        });
+        if (noLastName) body.lastName = "";
+        if (noBusiness) Object.assign(body, { businessName: "", businessStartedFrom: "", teamSize: "", businessAddress: "", annualTurnover: "" });
+        if (noInstagram) Object.assign(body, { instagramLink: "", instagramStats: "" });
+        if (noFacebook) body.facebookStats = "";
+        if (noGst || noBusiness) body.gstNumber = "";
         else if (body.gstNumber) body.gstNumber = normalizeGst(body.gstNumber);
         if (noWebsite) Object.assign(body, { websiteUrl: "", domainHostingDetails: "", hasWebsite: false });
       }
@@ -1021,8 +1040,9 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                   <FieldError error={errors.firstName} />
                 </div>
                 <div data-field-error={errors.lastName ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Last Name *</label>
-                  <input value={profile.lastName ?? ""} onChange={(e) => setField("lastName", e.target.value)} className={INPUT_CLS} style={inputStyle("lastName")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Last Name{noLastName ? "" : " *"}</label>
+                  <input value={profile.lastName ?? ""} onChange={(e) => setField("lastName", e.target.value)} disabled={noLastName} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("lastName")} />
+                  <ExemptBox label="No last name" checked={noLastName} onChange={(v) => exempt(setNoLastName, v, ["lastName"])} />
                   <FieldError error={errors.lastName} />
                 </div>
               </div>
@@ -1056,41 +1076,63 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
               {/* ── Location ── */}
               <SectionHeader icon={MapPin} title="Location" />
 
+              <div>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Country *</label>
+                <select
+                  aria-label="Country"
+                  value={country}
+                  onChange={(e) => {
+                    setProfileState((p) => ({ ...p, country: e.target.value, state: "", city: "", pincode: "" }));
+                    clearErrors("state", "city", "pincode");
+                  }}
+                  className={INPUT_CLS} style={inputStyle("country")}
+                >
+                  {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div data-field-error={errors.state ? true : undefined}>
                   <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>State *</label>
-                  <select
-                    value={states.find((s) => s.name === profile.state)?.isoCode ?? ""}
-                    onChange={(e) => {
-                      const s = states.find((st) => st.isoCode === e.target.value);
-                      if (!s) return;
-                      setField("state", s.name);
-                      setSelectedStateCode(s.isoCode);
-                      setField("city", "");
-                    }}
-                    className={INPUT_CLS} style={inputStyle("state")}
-                  >
-                    <option value="">Select state…</option>
-                    {states.map((s) => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
-                  </select>
+                  {stateIsText ? (
+                    <input aria-label="State" value={profile.state ?? ""} onChange={(e) => setField("state", e.target.value)} className={INPUT_CLS} style={inputStyle("state")} />
+                  ) : (
+                    <select
+                      aria-label="State"
+                      value={profile.state ?? ""}
+                      onChange={(e) => { setField("state", e.target.value); setField("city", ""); }}
+                      className={INPUT_CLS} style={inputStyle("state")}
+                    >
+                      <option value="">Select state…</option>
+                      {/* A saved value that isn't in the list (typed in the app) stays visible. */}
+                      {profile.state && !states.some((s) => s.name === profile.state) && <option value={profile.state}>{profile.state}</option>}
+                      {states.map((s) => <option key={s.isoCode} value={s.name}>{s.name}</option>)}
+                    </select>
+                  )}
                   <FieldError error={errors.state} />
                 </div>
                 <div data-field-error={errors.city ? true : undefined}>
                   <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>City *</label>
-                  <select
-                    value={profile.city ?? ""}
-                    onChange={(e) => setField("city", e.target.value)}
-                    className={INPUT_CLS} style={inputStyle("city")}
-                    disabled={!selectedStateCode}
-                  >
-                    <option value="">{selectedStateCode ? "Select city…" : "Select state first"}</option>
-                    {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  {cityIsText || (profile.state && !states.some((s) => s.name === profile.state)) ? (
+                    <input aria-label="City" value={profile.city ?? ""} onChange={(e) => setField("city", e.target.value)} className={INPUT_CLS} style={inputStyle("city")} />
+                  ) : (
+                    <select
+                      aria-label="City"
+                      value={profile.city ?? ""}
+                      onChange={(e) => setField("city", e.target.value)}
+                      className={INPUT_CLS} style={inputStyle("city")}
+                      disabled={!profile.state}
+                    >
+                      <option value="">{profile.state ? "Select city…" : "Select state first"}</option>
+                      {profile.city && !cities.includes(profile.city) && <option value={profile.city}>{profile.city}</option>}
+                      {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  )}
                   <FieldError error={errors.city} />
                 </div>
                 <div data-field-error={errors.pincode ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Pincode *</label>
-                  <input value={profile.pincode ?? ""} onChange={(e) => setField("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" placeholder="600001" className={INPUT_CLS} style={inputStyle("pincode")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>{country === "IN" ? "Pincode" : "Postal Code"} *</label>
+                  <input value={profile.pincode ?? ""} onChange={(e) => setField("pincode", country === "IN" ? e.target.value.replace(/\D/g, "").slice(0, 6) : e.target.value.slice(0, 12))} inputMode={country === "IN" ? "numeric" : "text"} placeholder={country === "IN" ? "600001" : ""} className={INPUT_CLS} style={inputStyle("pincode")} />
                   <FieldError error={errors.pincode} />
                 </div>
               </div>
@@ -1100,8 +1142,9 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
 
               <div className="grid grid-cols-2 gap-3">
                 <div data-field-error={errors.businessName ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Brand Name *</label>
-                  <input value={profile.businessName ?? ""} onChange={(e) => setField("businessName", e.target.value)} className={INPUT_CLS} style={inputStyle("businessName")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Brand Name{noBusiness ? "" : " *"}</label>
+                  <input value={profile.businessName ?? ""} onChange={(e) => setField("businessName", e.target.value)} disabled={noBusiness} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("businessName")} />
+                  <ExemptBox label="No business yet" checked={noBusiness} onChange={(v) => exempt(setNoBusiness, v, ["businessName", "businessStartedFrom", "teamSize", "businessAddress", "annualTurnover", "gstNumber"])} />
                   <FieldError error={errors.businessName} />
                 </div>
               </div>
@@ -1118,13 +1161,14 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                   <FieldError error={errors.productServiceType} />
                 </div>
                 <div data-field-error={errors.businessStartedFrom ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Business Started From *</label>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Business Started From{noBusiness ? "" : " *"}</label>
                   {/* Stored as text: a picked date is saved as YYYY-MM-DD. Older free-text values
                       (e.g. "2019") are kept as they are until a date is picked. */}
                   <input
                     type="date"
                     value={/^\d{4}-\d{2}-\d{2}/.test(profile.businessStartedFrom ?? "") ? String(profile.businessStartedFrom).slice(0, 10) : ""}
                     onChange={(e) => setField("businessStartedFrom", e.target.value)}
+                    disabled={noBusiness}
                     className={INPUT_CLS} style={inputStyle("businessStartedFrom")}
                   />
                   {profile.businessStartedFrom && !/^\d{4}-\d{2}-\d{2}/.test(profile.businessStartedFrom) && (
@@ -1137,8 +1181,8 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
 
               <div className="grid grid-cols-2 gap-3">
                 <div data-field-error={errors.teamSize ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Team Size *</label>
-                  <input value={profile.teamSize ?? ""} onChange={(e) => setField("teamSize", e.target.value)} placeholder="e.g. 5" className={INPUT_CLS} style={inputStyle("teamSize")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Team Size{noBusiness ? "" : " *"}</label>
+                  <input value={profile.teamSize ?? ""} onChange={(e) => setField("teamSize", e.target.value)} placeholder="e.g. 5" disabled={noBusiness} className={INPUT_CLS} style={inputStyle("teamSize")} />
                   <FieldError error={errors.teamSize} />
                 </div>
                 <div data-field-error={errors.websiteUrl ? true : undefined}>
@@ -1162,10 +1206,11 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
               </div>
 
               <div data-field-error={errors.businessAddress ? true : undefined}>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Business Address *</label>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Business Address{noBusiness ? "" : " *"}</label>
                 <textarea
                   value={profile.businessAddress ?? ""}
                   onChange={(e) => setField("businessAddress", e.target.value)}
+                  disabled={noBusiness}
                   rows={2}
                   className="w-full px-4 py-3 rounded-xl text-sm text-foreground outline-none resize-none transition-colors"
                   style={inputStyle("businessAddress")}
@@ -1178,8 +1223,8 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
 
               <div className="grid grid-cols-2 gap-3">
                 <div data-field-error={errors.annualTurnover ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Revenue Until Now *</label>
-                  <select value={profile.annualTurnover ?? ""} onChange={(e) => setField("annualTurnover", e.target.value || null)} className={INPUT_CLS} style={inputStyle("annualTurnover")}>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Revenue Until Now{noBusiness ? "" : " *"}</label>
+                  <select value={profile.annualTurnover ?? ""} onChange={(e) => setField("annualTurnover", e.target.value || null)} disabled={noBusiness} className={INPUT_CLS} style={inputStyle("annualTurnover")}>
                     <option value="" disabled>Select…</option>
                     {ANNUAL_TURNOVER_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                   </select>
@@ -1221,20 +1266,22 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
               <SectionHeader icon={Instagram} title="Social Media" />
 
               <div data-field-error={errors.instagramLink ? true : undefined}>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Instagram Link *</label>
-                <input value={profile.instagramLink ?? ""} onChange={(e) => setField("instagramLink", e.target.value)} placeholder="@username or profile URL" className={INPUT_CLS} style={inputStyle("instagramLink")} />
+                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Instagram Link{noInstagram ? "" : " *"}</label>
+                <input value={profile.instagramLink ?? ""} onChange={(e) => setField("instagramLink", e.target.value)} placeholder="@username or profile URL" disabled={noInstagram} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("instagramLink")} />
+                <ExemptBox label="No Instagram" checked={noInstagram} onChange={(v) => exempt(setNoInstagram, v, ["instagramLink", "instagramStats"])} />
                 <FieldError error={errors.instagramLink} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div data-field-error={errors.instagramStats ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Instagram Posts & Followers *</label>
-                  <input value={profile.instagramStats ?? ""} onChange={(e) => setField("instagramStats", e.target.value)} placeholder="e.g. 120 posts, 4.2K followers" className={INPUT_CLS} style={inputStyle("instagramStats")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Instagram Posts & Followers{noInstagram ? "" : " *"}</label>
+                  <input value={profile.instagramStats ?? ""} onChange={(e) => setField("instagramStats", e.target.value)} placeholder="e.g. 120 posts, 4.2K followers" disabled={noInstagram} className={INPUT_CLS} style={inputStyle("instagramStats")} />
                   <FieldError error={errors.instagramStats} />
                 </div>
                 <div data-field-error={errors.facebookStats ? true : undefined}>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Facebook Posts & Followers *</label>
-                  <input value={profile.facebookStats ?? ""} onChange={(e) => setField("facebookStats", e.target.value)} placeholder="e.g. 80 posts, 2K followers" className={INPUT_CLS} style={inputStyle("facebookStats")} />
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Facebook Posts & Followers{noFacebook ? "" : " *"}</label>
+                  <input value={profile.facebookStats ?? ""} onChange={(e) => setField("facebookStats", e.target.value)} placeholder="e.g. 80 posts, 2K followers" disabled={noFacebook} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("facebookStats")} />
+                  <ExemptBox label="No Facebook" checked={noFacebook} onChange={(v) => exempt(setNoFacebook, v, ["facebookStats"])} />
                   <FieldError error={errors.facebookStats} />
                 </div>
               </div>
@@ -1325,12 +1372,13 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
               <SectionHeader icon={Shield} title="Compliance & Challenges" />
 
               <div data-field-error={errors.gstNumber ? true : undefined}>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>GST Number{noGst ? "" : " *"}</label>
-                <input value={profile.gstNumber ?? ""} onChange={(e) => setField("gstNumber", e.target.value.toUpperCase())} maxLength={15} placeholder="22AAAAA0000A1Z5" disabled={noGst} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("gstNumber")} />
+                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>GST Number{noGst || noBusiness ? "" : " *"}</label>
+                <input value={profile.gstNumber ?? ""} onChange={(e) => setField("gstNumber", e.target.value.toUpperCase())} maxLength={15} placeholder="22AAAAA0000A1Z5" disabled={noGst || noBusiness} className={`${INPUT_CLS} disabled:opacity-50 disabled:cursor-not-allowed`} style={inputStyle("gstNumber")} />
                 <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium cursor-pointer" style={{ color: "var(--color-text-subtle)" }}>
                   <input
                     type="checkbox"
-                    checked={noGst}
+                    checked={noGst || noBusiness}
+                    disabled={noBusiness}
                     onChange={(e) => {
                       setNoGst(e.target.checked);
                       setErrors((prev) => { const n = { ...prev }; delete n.gstNumber; return n; });
@@ -1704,7 +1752,7 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                 style={{ border: `1px solid ${BORDER}` }}
               >
                 {Object.entries(profile)
-                  .filter(([k, v]) => v && k !== "profilePhotoUrl" && !k.startsWith("challenge") && k !== "marketingChannels")
+                  .filter(([k, v]) => v && !ANSWER_FLAGS.includes(k) && k !== "profilePhotoUrl" && !k.startsWith("challenge") && k !== "marketingChannels")
                   .map(([key, value], i, arr) => (
                     <div
                       key={key}

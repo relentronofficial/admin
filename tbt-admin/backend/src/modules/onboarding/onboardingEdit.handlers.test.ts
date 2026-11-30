@@ -69,6 +69,21 @@ describe('PATCH /api/onboarding — who can save their details', () => {
     });
   }
 
+  it('fields sent back as null (never filled in) do not fail the save and change nothing', async () => {
+    const r = await call(onboarding.updateOnboardingHandler, { city: 'Madurai', gstNumber: null, gender: null, hasGst: null, country: null });
+    expect(r.status).toBe(200);
+    expect(updates).toEqual([{ city: 'Madurai' }]);
+  });
+
+  it('the sign-up answers go to the side table, never to the members row', async () => {
+    const extras = await import('../../lib/memberProfileExtras.js');
+    const answers = { country: 'IN', hasLastName: false, hasBusiness: true, hasGst: false, hasInstagram: true, hasFacebook: false };
+    const r = await call(onboarding.updateOnboardingHandler, { city: 'Madurai', ...answers });
+    expect(r.status).toBe(200);
+    expect(updates).toEqual([{ city: 'Madurai' }]);
+    expect(extras.writeProfileExtras).toHaveBeenLastCalledWith(expect.anything(), ME, expect.objectContaining(answers));
+  });
+
   it('a member still cannot change admin-only fields (status, verificationStatus, plan)', async () => {
     member!.verificationStatus = 'verified';
     const r = await call(onboarding.updateOnboardingHandler, {

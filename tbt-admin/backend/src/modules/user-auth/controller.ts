@@ -6,10 +6,11 @@ import { sendOtp as sendOtpSms } from '../../lib/msg91.js';
 import { sendOtpEmail } from '../../lib/otpEmail.js';
 import { normalizePhone, phoneLookupVariants, phoneKey } from '../../lib/phoneNumber.js';
 import { checkRateLimit } from '../../lib/rateLimit.js';
-import { checkSignupPhotoUrl, decideRegistration, normalizeEmail, SIGNUP_PHOTO_FOLDER, signupPhotoBases, type ExistingAccount } from '../../lib/registrationLogic.js';
+import { checkSignupDetails, checkSignupPhotoUrl, decideRegistration, normalizeEmail, SIGNUP_PHOTO_FOLDER, signupPhotoBases, type ExistingAccount } from '../../lib/registrationLogic.js';
 import { detectProfilePhotoType, validateProfilePhotoUpload } from '../../lib/onboardingLogic.js';
 import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
 import { deletePendingRegistration, findPendingRegistration, savePendingRegistration } from '../../lib/pendingRegistrations.js';
+import { writeProfileExtras } from '../../lib/memberProfileExtras.js';
 
 async function sendOtpWithFallback(phone: string, otp: string): Promise<boolean> {
   const waOk = await sendOtpWhatsapp(phone, otp);
@@ -1059,6 +1060,11 @@ async function completePendingRegistration(
       }
       memberId = created.id;
     }
+    // The account exists at this point, so a failure here must not fail the OTP
+    // step: the onboarding wizard asks for these answers again when missing.
+    await writeProfileExtras(fastify.prisma, memberId, {
+      country: p.country, hasLastName: p.hasLastName, hasBusiness: p.hasBusiness,
+    }).catch((err: any) => fastify.log.warn({ err: err?.message, memberId }, 'Self-signup: saving profile extras failed'));
     await deletePendingRegistration(fastify.prisma, pending.phoneE164);
     // Admins are notified when the member SUBMITS the onboarding wizard
     // (onboarding/controller.ts submitOnboardingHandler), not here.
@@ -1080,20 +1086,25 @@ async function completePendingRegistration(
 // when that OTP is verified (verifyOtp → completePendingRegistration), so an
 // unverified attempt can never block a retry with "email already exists".
 export async function signup(fastify: FastifyInstance, request: any, reply: any) {
-  const { firstName, lastName, phone, email, password, businessName, city, state, productServiceType, profilePhotoUrl } =
-    request.body as {
-      firstName: string; lastName?: string; phone: string; email: string;
-      password: string; businessName?: string; city?: string; state?: string;
-      productServiceType?: string; profilePhotoUrl?: string;
-    };
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { phone, email, password, profilePhotoUrl } = body as {
+    phone: string; email: string; password: string; profilePhotoUrl?: string;
+  };
 
-  if (!firstName?.trim() || !phone || !email || !password) {
-    return reply.status(400).send({ success: false, data: null, error: 'firstName, phone, email and password are required' });
+  // Every field is required here too (not just in the form) — see checkSignupDetails.
+  for (const [field, label] of [['phone', 'Phone number'], ['email', 'Email'], ['password', 'Password']]) {
+    if (typeof body[field] !== 'string' || !(body[field] as string).trim()) {
+      return reply.status(400).send({ success: false, data: null, error: `${label} is required`, field });
+    }
+  }
+  const phoneCheck = normalizePhone(phone);
+  const checked = checkSignupDetails(body, phoneCheck.ok ? phoneCheck.country : null);
+  if (!checked.ok) {
+    return reply.status(400).send({ success: false, data: null, error: checked.error, field: checked.field });
   }
   if (password.length < 6) {
     return reply.status(400).send({ success: false, data: null, error: 'Password must be at least 6 characters' });
   }
-  const phoneCheck = normalizePhone(phone);
   if (!phoneCheck.ok) {
     return reply.status(400).send({ success: false, data: null, error: phoneCheck.message, field: 'phone' });
   }
@@ -1141,14 +1152,9 @@ export async function signup(fastify: FastifyInstance, request: any, reply: any)
     email: cleanEmail,
     claimMemberId: decision.claimMemberId,
     payload: {
-      firstName: firstName.trim(),
-      lastName: lastName?.trim() || null,
+      ...checked.details,
       email: cleanEmail,
       passwordHash: await bcrypt.hash(password, 12),
-      businessName: businessName || null,
-      city: city || null,
-      state: state || null,
-      productServiceType: productServiceType || null,
       profilePhotoUrl: photo.url,
     },
   });

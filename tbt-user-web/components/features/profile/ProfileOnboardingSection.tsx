@@ -26,6 +26,20 @@ const STATUS_META: Record<VStatus, { label: string; color: string }> = {
   rejected: { label: "Rejected", color: "var(--color-alert)" },
 };
 
+/** Field → the stored answer that says the member doesn't have it. */
+const NOT_APPLICABLE: Record<string, [flag: string, text: string]> = {
+  lastName: ["hasLastName", "No last name"],
+  businessName: ["hasBusiness", "No business yet"],
+  gstNumber: ["hasGst", "No GST"],
+  instagramLink: ["hasInstagram", "No Instagram"],
+  facebookStats: ["hasFacebook", "No Facebook"],
+  websiteUrl: ["hasWebsite", "No website"],
+};
+const notApplicable = (key: string, p: any): string | null => {
+  const na = NOT_APPLICABLE[key];
+  return na && !p?.[key] && p?.[na[0]] === false ? na[1] : null;
+};
+
 // Same fields, order and labels as Admin → Onboarding "Submitted Profile".
 const PROFILE_DISPLAY_FIELDS: { key: string; label: string }[] = [
   { key: "firstName", label: "First Name" },
@@ -34,6 +48,7 @@ const PROFILE_DISPLAY_FIELDS: { key: string; label: string }[] = [
   { key: "email", label: "Email" },
   { key: "city", label: "City" },
   { key: "state", label: "State" },
+  { key: "country", label: "Country" },
   { key: "businessName", label: "Business Name" },
   { key: "productServiceType", label: "Business Type" },
   { key: "businessStartedFrom", label: "Business Started From" },
@@ -285,7 +300,7 @@ export function ProfileOnboardingSection() {
                   {PROFILE_DISPLAY_FIELDS.map(({ key, label }) => (
                     <div key={key} className="min-w-0">
                       <dt className="text-[11px] text-muted-foreground">{label}</dt>
-                      <dd className="text-sm text-foreground break-words">{formatValue(data.profile?.[key])}</dd>
+                      <dd className="text-sm text-foreground break-words">{notApplicable(key, data.profile) ?? formatValue(data.profile?.[key])}</dd>
                     </div>
                   ))}
                 </dl>

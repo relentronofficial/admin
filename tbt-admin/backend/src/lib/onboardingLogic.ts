@@ -52,6 +52,35 @@ export function canApproveMember(params: {
  * ~25-field admin form (see SELF_ONBOARDING_SPECKIT.md §11 item 1). */
 export const REQUIRED_ONBOARDING_FIELDS = ['firstName', 'businessName', 'productServiceType', 'city', 'state'] as const;
 
+const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/** Fields still missing from the full wizard form. Same rules as the web form
+ * (tbt-user-web lib/onboarding/profileValidation.ts): everything is required
+ * unless the member said they don't have it. (Website details are left to the
+ * web form: its "No website" answer can be changed later, on the skills step.) */
+export function missingFullProfileFields(p: Record<string, unknown>): string[] {
+  const blank = (k: string) => isBlank(typeof p[k] === 'string' ? (p[k] as string).trim() : p[k]);
+  const list = (k: string) => (Array.isArray(p[k]) ? (p[k] as unknown[]) : []).filter((v) => !isBlank(v));
+  const channels = list('marketingChannels');
+  const business = p.hasBusiness !== false;
+  const required = [
+    'firstName', ...(p.hasLastName === false ? [] : ['lastName']), 'dob', 'gender', 'state', 'city', 'pincode',
+    'productServiceType', 'revenueGoalAfterTbt', 'goalAfter90Days', 'preferredSessionMode',
+    ...(business ? ['businessName', 'businessStartedFrom', 'teamSize', 'businessAddress', 'annualTurnover'] : []),
+    'hasWebsite', ...(p.hasWebsite === true ? ['weeklyWebsiteOrders'] : []),
+    ...(p.hasInstagram === false ? [] : ['instagramLink', 'instagramStats']),
+    ...(p.hasFacebook === false ? [] : ['facebookStats']),
+    ...(channels.some((c) => c !== 'None') ? ['marketingChannelName'] : []),
+    'hasMarketingTeam', ...(p.hasMarketingTeam === true ? ['marketingTeamDetails'] : []),
+    'hasVideoEditing', ...(p.hasVideoEditing === true ? ['videoEditingDetails'] : []),
+  ];
+  const missing = required.filter(blank);
+  if (channels.length === 0) missing.push('marketingChannels');
+  if (business && p.hasGst !== false && !GST_RE.test(String(p.gstNumber ?? '').replace(/\s+/g, '').toUpperCase())) missing.push('gstNumber');
+  if (list('currentChallenges').length < 3) missing.push('currentChallenges');
+  return missing;
+}
+
 export interface OnboardingReadyCheck {
   valid: boolean;
   /** Includes 'profilePhotoUrl' (first) when the photo is missing. */
@@ -119,10 +148,16 @@ export function checkOnboardingReadyToSubmit(
   requiredVideoStepKeys: string[] = [],
 ): OnboardingReadyCheck {
   const photo = hasProfilePhoto(profile.profilePhotoUrl);
-  const missingFields: string[] = [
-    ...(photo ? [] : ['profilePhotoUrl']),
-    ...REQUIRED_ONBOARDING_FIELDS.filter((field) => isBlank(profile[field])),
-  ];
+  const missingFields: string[] = photo ? [] : ['profilePhotoUrl'];
+  if (typeof profile.hasGst === 'boolean') {
+    // Answering the GST question means the form with every "I don't have one"
+    // choice was used, so the full list applies. App versions without those
+    // choices keep the minimal list — they could never satisfy the full one.
+    missingFields.push(...missingFullProfileFields(profile));
+  } else {
+    missingFields.push(...REQUIRED_ONBOARDING_FIELDS.filter((field) =>
+      isBlank(profile[field]) && !(field === 'businessName' && profile.hasBusiness === false)));
+  }
   const hasDocument = documentCount > 0;
   const watched = Array.isArray(profile.watchedVideoSteps) ? (profile.watchedVideoSteps as string[]) : [];
   const unwatchedVideoSteps = requiredVideoStepKeys.filter((k) => !watched.includes(k));

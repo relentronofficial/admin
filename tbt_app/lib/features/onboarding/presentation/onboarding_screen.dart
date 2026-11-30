@@ -402,6 +402,8 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
         (toSave.remove('challenge3') as String? ?? ''),
       ].where((c) => c.isNotEmpty).toList();
       toSave['currentChallenges'] = challenges;
+      // Fields never filled in come back from the server as null; don't send them.
+      toSave.removeWhere((_, v) => v == null);
       await ref.read(onboardingRepositoryProvider).saveProgress(toSave);
       _goTo(_page + 1);
     } catch (_) {
@@ -531,7 +533,11 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
   }
 
   List<String> get _missingFields =>
-      _requiredFields.where((f) => (_profile[f] ?? '').toString().isEmpty).toList();
+      _requiredFields
+          // A member who said at sign-up they have no business yet has no name to give.
+          .where((f) => !(f == 'businessName' && _profile['hasBusiness'] == false))
+          .where((f) => (_profile[f] ?? '').toString().isEmpty)
+          .toList();
 
   bool get _ready =>
       _missingFields.isEmpty && widget.state.documents.isNotEmpty;

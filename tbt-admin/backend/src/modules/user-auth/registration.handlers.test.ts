@@ -47,6 +47,9 @@ let members: Member[];
 let sessions: Array<{ memberId: string }>;
 let pending: Map<string, { phone_e164: string; email: string; payload: any; claim_member_id: string | null; expires_at: number }>;
 let seq = 0;
+/** member_profile_extras rows: member id → column → value. */
+let extras: Map<string, Record<string, unknown>> = new Map();
+const extrasDb = { fail: false };
 const warnings: Array<{ obj: any; msg?: string }> = [];
 
 const pick = (m: Member | undefined, select: any) => (m ? Object.fromEntries(Object.keys(select ?? m).map((k) => [k, (m as any)[k] ?? null])) : null);
@@ -98,6 +101,12 @@ function prisma() {
         return 1;
       }
       if (q.startsWith('DELETE FROM pending_registrations WHERE phone_e164 = $1')) { pending.delete(a[0]); return 1; }
+      const x = /^INSERT INTO member_profile_extras \(member_id, (.+), updated_at\)/.exec(q);
+      if (x) {
+        if (extrasDb.fail) throw new Error('extras down');
+        extras.set(a[0], { ...extras.get(a[0]), ...Object.fromEntries(x[1].split(', ').map((c, i) => [c, a[i + 1]])) });
+        return 1;
+      }
       throw new Error(`Unhandled SQL: ${q.slice(0, 80)}`);
     }),
     $queryRawUnsafe: vi.fn(async (sql: string, ...a: any[]) => {
@@ -135,9 +144,11 @@ async function call(handler: (f: any, req: any, reply: any) => any, body: any, h
   return res;
 }
 const lastOtpFor = (e164: string) => [...sent].reverse().find((s) => s.phone === e164)?.otp;
-const SIGNUP = { firstName: 'Priya', lastName: 'K', email: 'Priya@Example.com', password: 'secret123', businessName: 'Kolam Co' };
+const SIGNUP = { firstName: 'Priya', lastName: 'K', email: 'Priya@Example.com', password: 'secret123', businessName: 'Kolam Co',
+  productServiceType: 'Product-based', country: 'IN', state: 'Tamil Nadu', city: 'Chennai' };
 
 beforeEach(() => {
+  extras = new Map(); extrasDb.fail = false;
   members = []; sessions = []; pending = new Map(); sent.length = 0; seq = 0;
   warnings.length = 0; emails.length = 0; logged.length = 0;
   Object.assign(channel, { whatsapp: true, sms: false, email: true });
@@ -661,5 +672,68 @@ describe('profile photo at sign-up', () => {
   it('upload: at most 10 per IP per hour', async () => {
     for (let i = 0; i < 10; i++) expect((await call(auth.signupPhotoUpload, PNG, { 'content-type': 'image/png' })).status).toBe(201);
     expect((await call(auth.signupPhotoUpload, PNG, { 'content-type': 'image/png' })).status).toBe(429);
+  });
+});
+
+describe('every sign-up field is required', () => {
+  const PHONE = '+919812345678';
+  const verify = () => call(auth.verifyOtp, { phone: PHONE, otp: lastOtpFor(PHONE) });
+
+  it.each([
+    ['firstName', 'First name is required'], ['lastName', 'Last name is required'],
+    ['email', 'Email is required'], ['password', 'Password is required'],
+    ['businessName', 'Business name is required'], ['productServiceType', 'Business type is required'],
+    ['state', 'State is required'], ['city', 'City is required'],
+  ])('%s missing or blank → 400 naming the field, no OTP, nothing saved', async (field, error) => {
+    for (const value of [undefined, '', '   ', 42]) {
+      const r = await call(auth.signup, { ...SIGNUP, phone: PHONE, [field]: value });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ success: false, error, field });
+    }
+    expect(sent).toHaveLength(0);
+    expect(pending.size).toBe(0);
+  });
+
+  it('every answer reaches the database', async () => {
+    await call(auth.signup, { ...SIGNUP, phone: PHONE, country: 'sg', state: 'Central Singapore', city: 'Singapore' });
+    expect((await verify()).status).toBe(200);
+    expect(members[0]).toMatchObject({
+      firstName: 'Priya', lastName: 'K', email: 'priya@example.com', phone: PHONE, businessName: 'Kolam Co',
+      productServiceType: 'Product-based', state: 'Central Singapore', city: 'Singapore',
+    });
+    // Columns that don't exist on members must not be sent to it.
+    for (const k of ['country', 'hasLastName', 'hasBusiness']) expect(members[0]).not.toHaveProperty(k);
+    expect(extras.get(members[0].id)).toEqual({ country: 'SG', has_last_name: true, has_business: true });
+  });
+
+  it('no last name / no business yet: accepted, stored as such, and stray values are dropped', async () => {
+    const r = await call(auth.signup, { ...SIGNUP, phone: PHONE, noLastName: true, noBusiness: true });
+    expect(r.status).toBe(201);
+    await verify();
+    expect(members[0]).toMatchObject({ lastName: null, businessName: null });
+    expect(extras.get(members[0].id)).toEqual({ country: 'IN', has_last_name: false, has_business: false });
+  });
+
+  it('an app version without a country field takes the country of its phone; a malformed country is refused', async () => {
+    const { country: _c, ...older } = SIGNUP;
+    expect((await call(auth.signup, { ...older, phone: PHONE, country: 'India' })).body.field).toBe('country');
+    expect((await call(auth.signup, { ...older, phone: PHONE })).status).toBe(201);
+    await verify();
+    expect(extras.get(members[0].id)).toMatchObject({ country: 'IN' });
+  });
+
+  it('a failed extras write never fails the OTP step', async () => {
+    extrasDb.fail = true;
+    await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    expect((await verify()).status).toBe(200);
+    expect(members).toHaveLength(1);
+  });
+
+  it('a sign-up started before this change still completes', async () => {
+    await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    const p = pending.get(PHONE)!.payload;
+    for (const k of ['country', 'hasLastName', 'hasBusiness']) delete p[k];
+    expect((await verify()).status).toBe(200);
+    expect(extras.size).toBe(0);
   });
 });

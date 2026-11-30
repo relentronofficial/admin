@@ -17,6 +17,10 @@ export interface PendingRegistrationPayload {
   productServiceType: string | null;
   /** Uploaded at sign-up (optional for older app versions). */
   profilePhotoUrl?: string | null;
+  /** Absent on rows saved before these answers existed. */
+  country?: string;
+  hasLastName?: boolean;
+  hasBusiness?: boolean;
 }
 
 export interface PendingRegistration {

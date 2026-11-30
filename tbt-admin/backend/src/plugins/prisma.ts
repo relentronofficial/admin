@@ -3221,6 +3221,13 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       watched_video_steps JSONB,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
+    // Sign-up answers: country, and "has…" flags (false = the member said they don't have one).
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS country TEXT`);
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS has_last_name BOOLEAN`);
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS has_business BOOLEAN`);
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS has_gst BOOLEAN`);
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS has_instagram BOOLEAN`);
+    await safeAlter(`ALTER TABLE member_profile_extras ADD COLUMN IF NOT EXISTS has_facebook BOOLEAN`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS mentorship_modules JSONB`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS allowed_modules JSONB`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS watched_video_steps JSONB DEFAULT '[]'`);

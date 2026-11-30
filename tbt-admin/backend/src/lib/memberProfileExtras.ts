@@ -29,6 +29,15 @@ export const PROFILE_EXTRA_COLUMNS = {
   websiteUrl: { col: 'website_url', cast: 'text' },
   revenueGoalAfterTbt: { col: 'revenue_goal_after_tbt', cast: 'text' },
   watchedVideoSteps: { col: 'watched_video_steps', cast: 'jsonb' },
+  // Sign-up / onboarding answers. Each "has" flag is the member's own answer:
+  // false = "I don't have one" (the matching field is not required), true =
+  // they do, null = never asked.
+  country: { col: 'country', cast: 'text' },
+  hasLastName: { col: 'has_last_name', cast: 'boolean' },
+  hasBusiness: { col: 'has_business', cast: 'boolean' },
+  hasGst: { col: 'has_gst', cast: 'boolean' },
+  hasInstagram: { col: 'has_instagram', cast: 'boolean' },
+  hasFacebook: { col: 'has_facebook', cast: 'boolean' },
 } as const;
 
 export type ProfileExtraField = keyof typeof PROFILE_EXTRA_COLUMNS;
@@ -49,6 +58,13 @@ export interface ProfileExtrasInput {
   websiteUrl?: string | null;
   revenueGoalAfterTbt?: string | null;
   watchedVideoSteps?: unknown[] | null;
+  /** ISO 3166-1 alpha-2, e.g. "IN". */
+  country?: string | null;
+  hasLastName?: boolean | null;
+  hasBusiness?: boolean | null;
+  hasGst?: boolean | null;
+  hasInstagram?: boolean | null;
+  hasFacebook?: boolean | null;
   /** Stored on members.team_size (that column exists). */
   teamSize?: string | null;
 }

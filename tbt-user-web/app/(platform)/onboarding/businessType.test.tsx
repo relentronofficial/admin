@@ -161,17 +161,17 @@ describe("onboarding profile: every field required, with No GST / No website exe
   const gstInput = () => screen.getByPlaceholderText("22AAAAA0000A1Z5") as HTMLInputElement;
   const noGstBox = () => screen.getByRole("checkbox", { name: "No GST" }) as HTMLInputElement;
   const noWebsiteBox = () => screen.getByRole("checkbox", { name: "No website" }) as HTMLInputElement;
-  // A member who never saved the profile step (no brand name yet) starts with No GST unticked.
-  const NEW_MEMBER = { ...COMPLETE_PROFILE, businessName: "", gstNumber: "" };
-  const brandInput = () => screen.getByText("Brand Name *").parentElement!.querySelector("input")!;
+  // A member straight from sign-up: brand name filled there, profile step never saved.
+  const NEW_MEMBER = { ...COMPLETE_PROFILE, businessName: "Asha Foods", businessStartedFrom: null, gstNumber: "" };
+  const startedInput = () => screen.getByText("Business Started From *").parentElement!.querySelector("input")!;
   beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
 
   it("a blank form shows an error on every field and saves nothing", async () => {
     openProfileStep({ profilePhotoUrl: "https://cdn.example.com/asha.webp" });
     fireEvent.click(continueBtn());
     for (const msg of [
-      "First name is required", "Last name is required", "Date of birth is required", "Please select your gender",
-      "Pincode is required", "Brand name is required", "Business address is required", "Team size is required",
+      "First name is required", "Last name is required (or tick “No last name”)", "Date of birth is required", "Please select your gender",
+      "Pincode is required", "Brand name is required (or tick “No business yet”)", "Business address is required", "Team size is required",
       "Website URL is required (or tick “No website”)", "Select at least one channel (or “None”)",
       "GST number is required (or tick “No GST”)", "Please enter your primary business obstacle",
     ]) expect(await screen.findByText(msg)).toBeTruthy();
@@ -180,7 +180,7 @@ describe("onboarding profile: every field required, with No GST / No website exe
 
   it("GST is required by default; an invalid number is refused", async () => {
     openProfileStep(NEW_MEMBER);
-    fireEvent.change(brandInput(), { target: { value: "Asha Foods" } });
+    fireEvent.change(startedInput(), { target: { value: "2020-01-01" } });
     expect(noGstBox().checked).toBe(false);
     expect(screen.getByText("GST Number *")).toBeTruthy();
     fireEvent.click(continueBtn());
@@ -204,7 +204,7 @@ describe("onboarding profile: every field required, with No GST / No website exe
 
   it("unticking No GST makes it required again", async () => {
     openProfileStep(NEW_MEMBER);
-    fireEvent.change(brandInput(), { target: { value: "Asha Foods" } });
+    fireEvent.change(startedInput(), { target: { value: "2020-01-01" } });
     fireEvent.click(noGstBox());
     fireEvent.click(noGstBox());
     expect(gstInput().disabled).toBe(false);
@@ -215,7 +215,7 @@ describe("onboarding profile: every field required, with No GST / No website exe
 
   it("a valid GST is saved upper-cased", async () => {
     openProfileStep(NEW_MEMBER);
-    fireEvent.change(brandInput(), { target: { value: "Asha Foods" } });
+    fireEvent.change(startedInput(), { target: { value: "2020-01-01" } });
     fireEvent.change(gstInput(), { target: { value: "33abcde1234f1z5" } });
     fireEvent.click(continueBtn());
     await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
@@ -239,5 +239,52 @@ describe("onboarding profile: every field required, with No GST / No website exe
     expect(noWebsiteBox().checked).toBe(true);
     fireEvent.click(continueBtn());
     await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("onboarding profile: stored “don't have it” answers", () => {
+  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+  const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+  const saved = async () => {
+    await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
+    return state.save.mock.calls[0][0];
+  };
+
+  it("the answers are saved with the profile", async () => {
+    openProfileStep(COMPLETE_PROFILE);
+    fireEvent.click(continueBtn());
+    expect(await saved()).toMatchObject({ country: "IN", hasLastName: true, hasBusiness: true, hasGst: true, hasInstagram: true, hasFacebook: true });
+  });
+
+  it("ticked: the fields are cleared, saved empty, and not required", async () => {
+    openProfileStep(COMPLETE_PROFILE);
+    for (const n of ["No last name", "No business yet", "No Instagram", "No Facebook"]) fireEvent.click(box(n));
+    fireEvent.click(continueBtn());
+    expect(await saved()).toMatchObject({
+      hasLastName: false, hasBusiness: false, hasGst: false, hasInstagram: false, hasFacebook: false,
+      lastName: "", businessName: "", businessAddress: "", gstNumber: "", instagramLink: "", facebookStats: "",
+    });
+  });
+
+  it("sign-up answers are pre-ticked, so those members aren't asked again", async () => {
+    openProfileStep({ ...COMPLETE_PROFILE, lastName: null, hasLastName: false, businessName: null, hasBusiness: false });
+    expect(box("No last name").checked).toBe(true);
+    expect(box("No business yet").checked).toBe(true);
+    expect(box("No GST").checked).toBe(true);
+    expect(box("No GST").disabled).toBe(true);
+  });
+
+  it("a saved hasGst=true keeps GST required even when the number is missing", () => {
+    openProfileStep({ ...COMPLETE_PROFILE, hasGst: true, gstNumber: null });
+    expect(box("No GST").checked).toBe(false);
+  });
+
+  it("an overseas member keeps their saved state and city", async () => {
+    openProfileStep({ ...COMPLETE_PROFILE, country: "GB", state: "England", city: "London", pincode: "SW1A 1AA" });
+    expect(screen.getByText("Postal Code *")).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText("State") as HTMLInputElement).value).toBe("England"));
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("London");
+    fireEvent.click(continueBtn());
+    expect(await saved()).toMatchObject({ country: "GB", state: "England", city: "London", pincode: "SW1A 1AA" });
   });
 });

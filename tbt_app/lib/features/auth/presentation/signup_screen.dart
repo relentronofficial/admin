@@ -17,6 +17,11 @@ const _kPhotoRequired = 'Profile photo is required';
 const _kPhotoMaxBytes = 10 * 1024 * 1024;
 const _kPhotoTypes = {'image/jpeg', 'image/png', 'image/webp', 'image/gif'};
 
+final _kEmail = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
+
+String? _required(String? v, [String message = 'Required']) =>
+    (v == null || v.trim().isEmpty) ? message : null;
+
 const _kBusinessTypes = [
   'Product-based',
   'Service-based',
@@ -48,6 +53,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   String? _photoUrl;
   String? _photoError;
   bool _uploadingPhoto = false;
+  // Every field is required, except what the member says they don't have.
+  bool _noLastName = false;
+  bool _noBusiness = false;
 
   @override
   void dispose() {
@@ -115,13 +123,15 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
       await ref.read(authServiceProvider).signup({
         'firstName': _firstNameController.text.trim(),
-        'lastName': _lastNameController.text.trim(),
+        if (!_noLastName) 'lastName': _lastNameController.text.trim(),
+        'noLastName': _noLastName,
         'phone': phone,
-        if (email.isNotEmpty) 'email': email,
-        if (businessName.isNotEmpty) 'businessName': businessName,
-        if (city.isNotEmpty) 'city': city,
-        if (state.isNotEmpty) 'state': state,
-        if (_businessType != null) 'productServiceType': _businessType,
+        'email': email,
+        if (!_noBusiness) 'businessName': businessName,
+        'noBusiness': _noBusiness,
+        'city': city,
+        'state': state,
+        'productServiceType': _businessType,
         'password': _passwordController.text,
         'profilePhotoUrl': _photoUrl,
       });
@@ -229,15 +239,22 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                             controller: _lastNameController,
                             textCapitalization: TextCapitalization.words,
                             style: TextStyle(color: context.tokens.textPrimary),
+                            enabled: !_noLastName,
                             decoration: _inputDecoration('Last name'),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Required'
-                                : null,
+                            validator: (v) => _noLastName ? null : _required(v),
                           ),
                         ],
                       ),
                     ),
                   ],
+                ),
+                _NotApplicable(
+                  label: "I don't use a last name",
+                  value: _noLastName,
+                  onChanged: (v) => setState(() {
+                    _noLastName = v;
+                    if (v) _lastNameController.clear();
+                  }),
                 ),
                 const SizedBox(height: 20),
 
@@ -256,30 +273,46 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // ── Email (optional) ──────────────────────────────────────────
-                const _FieldLabel('EMAIL (OPTIONAL)'),
+                // ── Email ─────────────────────────────────────────────────────
+                const _FieldLabel('EMAIL'),
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   style: TextStyle(color: context.tokens.textPrimary),
                   decoration: _inputDecoration('Enter your email address'),
+                  validator: (v) {
+                    final e = (v ?? '').trim();
+                    if (e.isEmpty) return 'Email is required';
+                    return _kEmail.hasMatch(e) ? null : 'Please enter a valid email address';
+                  },
                 ),
                 const SizedBox(height: 20),
 
                 // ── Business name ─────────────────────────────────────────────
-                const _FieldLabel('BUSINESS NAME (OPTIONAL)'),
+                const _FieldLabel('BUSINESS NAME'),
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: _businessNameController,
                   textCapitalization: TextCapitalization.words,
                   style: TextStyle(color: context.tokens.textPrimary),
+                  enabled: !_noBusiness,
                   decoration: _inputDecoration('Your business name'),
+                  validator: (v) =>
+                      _noBusiness ? null : _required(v, 'Business name is required'),
+                ),
+                _NotApplicable(
+                  label: "I haven't started a business yet",
+                  value: _noBusiness,
+                  onChanged: (v) => setState(() {
+                    _noBusiness = v;
+                    if (v) _businessNameController.clear();
+                  }),
                 ),
                 const SizedBox(height: 20),
 
                 // ── Business type dropdown ─────────────────────────────────────
-                const _FieldLabel('BUSINESS TYPE (OPTIONAL)'),
+                const _FieldLabel('BUSINESS TYPE'),
                 const SizedBox(height: 8),
                 _BusinessTypeDropdown(
                   value: _businessType,
@@ -295,13 +328,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const _FieldLabel('CITY (OPTIONAL)'),
+                          const _FieldLabel('CITY'),
                           const SizedBox(height: 8),
                           TextFormField(
                             controller: _cityController,
                             textCapitalization: TextCapitalization.words,
                             style: TextStyle(color: context.tokens.textPrimary),
                             decoration: _inputDecoration('City'),
+                            validator: _required,
                           ),
                         ],
                       ),
@@ -311,13 +345,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const _FieldLabel('STATE (OPTIONAL)'),
+                          const _FieldLabel('STATE'),
                           const SizedBox(height: 8),
                           TextFormField(
                             controller: _stateController,
                             textCapitalization: TextCapitalization.words,
                             style: TextStyle(color: context.tokens.textPrimary),
                             decoration: _inputDecoration('State'),
+                            validator: _required,
                           ),
                         ],
                       ),
@@ -508,6 +543,7 @@ class _BusinessTypeDropdown extends StatelessWidget {
       value: value,
       onChanged: onChanged,
       decoration: inputDecoration,
+      validator: (v) => v == null ? 'Business type is required' : null,
       dropdownColor: context.tokens.bgInput,
       style: TextStyle(color: context.tokens.textPrimary, fontSize: 14),
       items: _kBusinessTypes
@@ -515,6 +551,31 @@ class _BusinessTypeDropdown extends StatelessWidget {
           .toList(),
     );
   }
+}
+
+/// The alternative for a required field not everyone can fill in.
+class _NotApplicable extends StatelessWidget {
+  const _NotApplicable({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+        value: value,
+        onChanged: (v) => onChanged(v ?? false),
+        title: Text(label,
+            style: TextStyle(color: context.tokens.textMuted, fontSize: 13)),
+        activeColor: Theme.of(context).colorScheme.primary,
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+      );
 }
 
 class _FieldLabel extends StatelessWidget {
