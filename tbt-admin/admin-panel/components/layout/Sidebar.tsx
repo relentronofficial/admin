@@ -210,6 +210,7 @@ const navGroups: NavGroup[] = [
   {
     label: "System",
     items: [
+      { name: "Scheduled Jobs", href: "/scheduled-jobs", icon: CalendarClock },
       { name: "Dev Control", href: "/devops", icon: Terminal },
     ],
   },

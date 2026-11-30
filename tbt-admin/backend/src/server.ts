@@ -71,17 +71,12 @@ import { gamificationRoutes } from './modules/gamification/routes.js';
 import { ritualsRoutes } from './modules/rituals/routes.js';
 import { batchReminderCronHandler } from './modules/user-batch/controller.js';
 import { fetchBunnyDuration, generateRecurringHandler } from './modules/workshops/controller.js';
-import { runCourseExpiryReminder, startCourseExpiryReminderJob } from './jobs/courseExpiryReminder.js';
-import { startBatchReportJobs } from './jobs/batchReports.js';
-import { startCourseReportJobs } from './jobs/courseReports.js';
-import { startDisappearingMessagesJob } from './jobs/disappearingMessages.js';
 import { startChatScheduledMessagesJob } from './jobs/chatScheduledMessages.js';
 import { startInsightsDigestJob } from './jobs/insightsDigest.js';
-import { startHelpdeskEscalationJob } from './jobs/helpdeskEscalation.js';
-import { startLifelineReconcileJob } from './jobs/lifelineReconcile.js';
-import { runMonthlyReports, runWeeklyReports } from './lib/batchReports.js';
-import { runWeeklyCourseReports } from './lib/courseReports.js';
-import { runWeeklyReportReminders } from './lib/weeklyReportReminders.js';
+import { runJobIfDue, startScheduledJobRunner } from './jobs/scheduledJobRunner.js';
+import { findScheduledJob } from './jobs/scheduledJobs.js';
+import { installStrayRedisRejectionGuard } from './lib/strayRedisRejections.js';
+import { scheduledJobRoutes } from './modules/scheduled-jobs/routes.js';
 import { registerLowBalanceHandler } from './lib/whatsapp.js';
 import { createAdminNotification } from './lib/adminNotifications.js';
 
@@ -240,75 +235,30 @@ async function bootstrap() {
     await fastify.register(psychometricPlatformAdminRoutes, { prefix: '/api/psychometric-platform' });
     await fastify.register(psychometricMemberRoutes, { prefix: '/api/user/psychometric-assessment' });
     await fastify.register(devopsRoutes, { prefix: '/api/devops' });
+    await fastify.register(scheduledJobRoutes, { prefix: '/api/scheduled-jobs' });
 
     // Cron endpoints (no auth — protected by CRON_SECRET header)
     fastify.post('/api/workshops/cron/generate-recurring', generateRecurringHandler);
     fastify.post('/api/user-batch/cron/batch-reminder', batchReminderCronHandler);
-    fastify.post('/api/cron/course-expiry-reminder', async (req, reply) => {
-      const secret = req.headers['x-cron-secret'];
-      if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
-        return reply.status(401).send({ error: 'Unauthorized' });
-      }
-      try {
-        await runCourseExpiryReminder(fastify.prisma);
-        return reply.send({ success: true });
-      } catch (err: any) {
-        fastify.log.error({ err }, '[cron] course-expiry-reminder failed');
-        return reply.status(500).send({ error: err.message });
-      }
-    });
-    fastify.post('/api/cron/weekly-report', async (req, reply) => {
-      const secret = req.headers['x-cron-secret'];
-      if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
-        return reply.status(401).send({ error: 'Unauthorized' });
-      }
-      try {
-        const result = await runWeeklyReports(fastify.prisma);
-        return reply.send({ success: true, data: result });
-      } catch (err: any) {
-        fastify.log.error({ err }, '[cron] weekly-report failed');
-        return reply.status(500).send({ error: err.message });
-      }
-    });
-    fastify.post('/api/cron/monthly-report', async (req, reply) => {
-      const secret = req.headers['x-cron-secret'];
-      if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
-        return reply.status(401).send({ error: 'Unauthorized' });
-      }
-      try {
-        const result = await runMonthlyReports(fastify.prisma);
-        return reply.send({ success: true, data: result });
-      } catch (err: any) {
-        fastify.log.error({ err }, '[cron] monthly-report failed');
-        return reply.status(500).send({ error: err.message });
-      }
-    });
-    fastify.post('/api/cron/weekly-course-report', async (req, reply) => {
-      const secret = req.headers['x-cron-secret'];
-      if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
-        return reply.status(401).send({ error: 'Unauthorized' });
-      }
-      try {
-        const result = await runWeeklyCourseReports(fastify.prisma);
-        return reply.send({ success: true, data: result });
-      } catch (err: any) {
-        fastify.log.error({ err }, '[cron] weekly-course-report failed');
-        return reply.status(500).send({ error: err.message });
-      }
-    });
-    // HTTP fallback for the Saturday 18:00 IST weekly-report reminder (normally run by BullMQ).
-    fastify.post('/api/cron/weekly-report-reminder', async (req, reply) => {
-      const secret = req.headers['x-cron-secret'];
-      if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
-        return reply.status(401).send({ error: 'Unauthorized' });
-      }
-      try {
-        return reply.send({ success: true, data: await runWeeklyReportReminders(fastify) });
-      } catch (err: any) {
-        fastify.log.error({ err }, '[cron] weekly-report-reminder failed');
-        return reply.status(500).send({ error: err.message });
-      }
-    });
+    // Extra triggers for the scheduled jobs. They follow the same on/off switch and
+    // schedule, and claim the same run, so calling one can never send twice.
+    for (const [path, key] of [
+      ['course-expiry-reminder', 'course_expiry_reminder'],
+      ['weekly-report', 'batch_weekly_report'],
+      ['monthly-report', 'batch_monthly_report'],
+      ['weekly-course-report', 'course_weekly_report'],
+      ['weekly-report-reminder', 'weekly_report_reminder'],
+    ] as const) {
+      const job = findScheduledJob(key)!;
+      fastify.post(`/api/cron/${path}`, async (req, reply) => {
+        const secret = req.headers['x-cron-secret'];
+        if (!env.CRON_SECRET || secret !== env.CRON_SECRET) {
+          return reply.status(401).send({ error: 'Unauthorized' });
+        }
+        const result = await runJobIfDue(fastify, job);
+        return reply.status(result.error ? 500 : 200).send({ success: !result.error, data: result });
+      });
+    }
 
     // Root + Health Check
     fastify.get('/', async () => ({ name: 'TBT Admin API', status: 'ok' }));
@@ -439,59 +389,15 @@ async function bootstrap() {
         fastify.log.warn({ err }, '[bunny-sync] Failed — will retry on next startup');
       }
 
-      // Start BullMQ course-expiry reminder (daily at 08:00 IST).
-      // Async: probes Upstash TCP first and short-circuits if
-      // unreachable. Fire-and-forget with a swallow — failures are
-      // already logged inside the job.
-      startCourseExpiryReminderJob(fastify.prisma, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }).catch(() => { /* logged internally */ });
+      installStrayRedisRejectionGuard({ warn: (msg) => fastify.log.warn(msg) });
 
-      // Start BullMQ weekly/monthly batch-report jobs (own queue, independent
-      // of the course-expiry job above). Same probe-then-schedule pattern.
-      startBatchReportJobs(fastify.prisma, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }).catch(() => { /* logged internally */ });
-
-      // Start BullMQ weekly course-report job (own queue, independent of the
-      // batch-reports job above — separate feature, separate data model).
-      startCourseReportJobs(fastify.prisma, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }, async () => JSON.stringify(await runWeeklyReportReminders(fastify))).catch(() => { /* logged internally */ });
-
-      startDisappearingMessagesJob(fastify.prisma, (fastify as any).io ?? null, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }).catch(() => { /* logged internally */ });
+      // Reminders, reports and sweeps — each is switched on in the admin panel.
+      startScheduledJobRunner(fastify);
 
       // Admin-scheduled group-chat messages (one-time / daily) — 30 s sweep,
       // no Redis needed; rows are claimed atomically so instances never double-post.
       startChatScheduledMessagesJob(fastify);
       startInsightsDigestJob(fastify);
-
-      // Support-ticket escalation sweep (every 2 minutes — see
-      // helpdeskEscalation.ts for why this deviates from the hourly norm).
-      startHelpdeskEscalationJob(fastify.prisma, (fastify as any).io ?? null, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }).catch(() => { /* logged internally */ });
-
-      // Extra Lifeline reconciliation (every 15 minutes — credits captured
-      // Razorpay payments that verify/webhook never credited; see
-      // lifelineReconcile.ts). Off with LIFELINE_RECONCILE_DISABLED=true.
-      startLifelineReconcileJob(fastify.prisma, {
-        info: (msg) => fastify.log.info(msg),
-        warn: (msg) => fastify.log.warn(msg),
-        error: (obj, msg) => fastify.log.error(obj, msg),
-      }).catch(() => { /* logged internally */ });
     });
 
     // Graceful Shutdown
