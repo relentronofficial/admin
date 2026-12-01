@@ -1,0 +1,129 @@
+// Sends each member of a batch last week's course report as a private chat message.
+import type { FastifyInstance } from 'fastify';
+import { buildChatReport, courseWeek, lastWeek, type ReportWeek } from './batchCourseReportLogic.js';
+import { notifyMembers } from './notifications.js';
+import { claimSend } from './scheduledSends.js';
+
+const JOB_KEY = 'batch_course_report_chat';
+const SUBJECT = 'Weekly Course Report';
+
+export interface BatchReportRow {
+  memberId: string;
+  name: string;
+  status: 'due' | 'sent' | 'skipped';
+  reason?: string;
+  message?: string;
+}
+
+const dedupeKey = (memberId: string, week: ReportWeek) => `${memberId}:${week.key}`;
+
+/** Every active member of the batch with the text they would get. Read-only. */
+export async function previewBatchCourseReports(
+  prisma: FastifyInstance['prisma'],
+  batchId: string,
+  now: Date,
+): Promise<{ week: ReportWeek; rows: BatchReportRow[] }> {
+  const week = lastWeek(now);
+  const members = await prisma.member.findMany({
+    where: { batchId, status: 'active', deletedAt: null },
+    select: { id: true, firstName: true, lastName: true },
+    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+  });
+  const ids = members.map((m) => m.id);
+  const [enrollments, progress, sent] = await Promise.all([
+    prisma.courseEnrollment.findMany({
+      where: {
+        memberId: { in: ids },
+        enrolledAt: { lt: week.end },
+        // A course finished before that week has nothing to report.
+        OR: [{ completedAt: null }, { completedAt: { gte: week.start } }],
+        course: { isActive: true },
+      },
+      select: {
+        memberId: true,
+        course: {
+          select: {
+            title: true,
+            courseEpisodes: { where: { isVisible: true }, orderBy: { order: 'asc' }, select: { id: true, title: true } },
+          },
+        },
+      },
+      orderBy: { enrolledAt: 'asc' },
+    }),
+    prisma.courseEpisodeProgress.findMany({
+      where: { memberId: { in: ids }, completed: true },
+      select: { memberId: true, episodeId: true, completedAt: true },
+    }),
+    prisma.$queryRawUnsafe<Array<{ dedupe_key: string }>>(
+      `SELECT dedupe_key FROM scheduled_message_sends WHERE job_key = $1 AND dedupe_key = ANY($2::text[])`,
+      JOB_KEY, ids.map((id) => dedupeKey(id, week)),
+    ),
+  ]);
+  const progressOf = new Map(progress.map((p) => [`${p.memberId}:${p.episodeId}`, p]));
+  const sentKeys = new Set(sent.map((s) => s.dedupe_key));
+
+  const rows = members.map((m): BatchReportRow => {
+    const row = { memberId: m.id, name: `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || 'Member' };
+    const courses = enrollments
+      .filter((e) => e.memberId === m.id && e.course.courseEpisodes.length > 0)
+      .map((e) => courseWeek(e.course.title, e.course.courseEpisodes.map((ep) => {
+        const p = progressOf.get(`${m.id}:${ep.id}`);
+        return { title: ep.title, completed: !!p, completedAt: p?.completedAt ?? null };
+      }), week));
+    if (courses.length === 0) return { ...row, status: 'skipped', reason: 'No course in progress that week' };
+    const message = buildChatReport(m.firstName?.trim() || 'there', courses, week);
+    return { ...row, message, status: sentKeys.has(dedupeKey(m.id, week)) ? 'sent' : 'due' };
+  });
+  return { week, rows };
+}
+
+/** Sends to the chosen members still due. Each member gets it once a week. */
+export async function sendBatchCourseReports(
+  fastify: FastifyInstance,
+  input: { batchId: string; memberIds: string[]; adminId: string; now: Date },
+): Promise<{ sent: number; skipped: number; failed: string[] }> {
+  const { week, rows } = await previewBatchCourseReports(fastify.prisma, input.batchId, input.now);
+  const chosen = new Set(input.memberIds);
+  const due = rows.filter((r) => r.status === 'due' && chosen.has(r.memberId));
+  let sent = 0;
+  const failed: string[] = [];
+
+  for (const { memberId, name, message } of due) {
+    try {
+      // The claim commits with the message, so a failure leaves the member due.
+      const out = await fastify.prisma.$transaction(async (tx) => {
+        if (!(await claimSend(tx, JOB_KEY, dedupeKey(memberId, week)))) return null;
+        const open = await tx.conversation.findFirst({
+          where: { memberId, subject: SUBJECT, status: 'open' },
+          orderBy: { lastMessageAt: 'desc' },
+          select: { id: true },
+        });
+        const convo = open
+          ? await tx.conversation.update({
+              where: { id: open.id },
+              data: { lastMessageAt: new Date(), memberUnreadCount: { increment: 1 }, memberHidden: false },
+            })
+          : await tx.conversation.create({ data: { memberId, subject: SUBJECT, memberUnreadCount: 1 } });
+        const msg = await tx.directMessage.create({
+          data: { conversationId: convo.id, memberId, senderId: input.adminId, senderType: 'admin', body: message },
+        });
+        return { id: msg.id, conversationId: convo.id };
+      });
+      if (!out) continue;
+      sent++;
+      fastify.io?.to(`user:${memberId}`).emit('message:new', { messageId: out.id });
+      await notifyMembers(fastify, {
+        memberIds: [memberId],
+        title: 'Your weekly course report',
+        body: `Your report for ${week.label} is in your messages.`,
+        type: 'message',
+        actionUrl: `/messages?conversation=${out.conversationId}&message=${out.id}`,
+        data: { conversationId: out.conversationId, messageId: out.id },
+      });
+    } catch (err) {
+      fastify.log.error({ err, memberId }, '[batch-course-report] send failed');
+      failed.push(name);
+    }
+  }
+  return { sent, skipped: input.memberIds.length - sent - failed.length, failed };
+}

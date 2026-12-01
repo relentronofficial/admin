@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { BatchReportPanel } from "@/components/course-reports/BatchReportPanel";
 import { WeeklyQuestionsTab } from "@/components/course-reports/WeeklyQuestionsTab";
 import {
   useListCourseWeeklyReports,
@@ -874,6 +875,7 @@ export default function CourseWeeklyReportsPage() {
         </div>
 
         {tab !== "questions" && <CreateSendPanel />}
+        {tab === "reports" && <BatchReportPanel />}
 
         <div className="flex flex-wrap items-center gap-1 bg-[#111] border border-[#1e1e1e] rounded-lg p-1 w-fit">
           {(["reports", "questions", "feedback", "video-feedback"] as const).map((t) => (

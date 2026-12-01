@@ -26,6 +26,7 @@ import {
   getWeeklyFormHandler,
   submitWeeklyAnswersHandler,
 } from './questions.controller.js';
+import { previewBatchReportsHandler, sendBatchReportsHandler } from './batchReports.controller.js';
 
 /**
  * Weekly Course Report + Feedback routes at `/api/course-reports`.
@@ -44,6 +45,9 @@ export async function courseReportRoutes(fastify: FastifyInstance) {
       adminScope.get('/reports/:id', adminGetReportHandler);
       adminScope.post('/reports/send', adminCreateOrSendReportHandler);
       adminScope.patch('/reports/:id/remarks', adminUpdateRemarksHandler);
+
+      adminScope.get('/batch/:batchId/last-week', previewBatchReportsHandler);
+      adminScope.post('/batch/:batchId/last-week/send', sendBatchReportsHandler);
 
       adminScope.get('/feedback', adminListFeedbackHandler);
       adminScope.get('/feedback/:id', adminGetFeedbackHandler);
