@@ -1,0 +1,74 @@
+// Last week's course report as a private chat message: pure rules and copy.
+// The DB side is in batchCourseReports.ts.
+import { computeCourseStats } from './courseReportLogic.js';
+import { IST_OFFSET_MS, istWeekStart } from './weeklyReportGate.js';
+
+const WEEK_MS = 7 * 86_400_000;
+const MAX_TITLES = 10;
+
+export interface ReportWeek {
+  /** "2026-11-23": the IST Monday, also the send-once key. */
+  key: string;
+  label: string;
+  start: Date;
+  /** Exclusive. */
+  end: Date;
+}
+
+/** The last finished Monday–Sunday week (IST). */
+export function lastWeek(now: Date): ReportWeek {
+  const end = istWeekStart(now);
+  const start = new Date(end.getTime() - WEEK_MS);
+  const ist = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS);
+  const show = (d: Date) => ist(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return {
+    key: ist(start).toISOString().slice(0, 10),
+    label: `${show(start)} to ${show(new Date(end.getTime() - 1))}`,
+    start,
+    end,
+  };
+}
+
+export interface LessonState {
+  title: string;
+  completed: boolean;
+  completedAt: Date | null;
+}
+
+export interface CourseWeek {
+  courseName: string;
+  totalLessons: number;
+  /** By the end of the week. */
+  completedLessons: number;
+  progressPercentage: number;
+  completedThatWeek: string[];
+}
+
+/** Progress as it stood at the end of the week. A completed lesson with no date counts as older. */
+export function courseWeek(courseName: string, lessons: LessonState[], week: ReportWeek): CourseWeek {
+  const done = lessons.filter((l) => l.completed && (!l.completedAt || l.completedAt < week.end));
+  const stats = computeCourseStats({ totalLessons: lessons.length, completedLessons: done.length });
+  return {
+    courseName,
+    totalLessons: stats.totalLessons,
+    completedLessons: stats.completedLessons,
+    progressPercentage: stats.progressPercentage,
+    completedThatWeek: done.filter((l) => l.completedAt && l.completedAt >= week.start).map((l) => l.title),
+  };
+}
+
+export function buildChatReport(firstName: string, courses: CourseWeek[], week: ReportWeek): string {
+  const lines = [`Hi ${firstName}, here is your course report for last week (${week.label}).`];
+  for (const c of courses) {
+    lines.push('', c.courseName, `Progress: ${c.progressPercentage}% (${c.completedLessons} of ${c.totalLessons} lessons)`);
+    const titles = c.completedThatWeek;
+    if (titles.length === 0) {
+      lines.push('No lessons completed last week.');
+      continue;
+    }
+    lines.push(`Completed last week: ${titles.length}`, ...titles.slice(0, MAX_TITLES).map((t) => `• ${t}`));
+    if (titles.length > MAX_TITLES) lines.push(`and ${titles.length - MAX_TITLES} more`);
+  }
+  lines.push('', 'TBT Team');
+  return lines.join('\n');
+}
