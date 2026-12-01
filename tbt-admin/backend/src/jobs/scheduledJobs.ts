@@ -4,6 +4,8 @@ import type { env as Env } from '../config/env.js';
 import type { JobSchedule } from '../lib/scheduledJobLogic.js';
 import { runMonthlyReports, runWeeklyReports } from '../lib/batchReports.js';
 import { runWeeklyCourseReports } from '../lib/courseReports.js';
+import { FIRST_AUTO_BATCH } from '../lib/batchCourseReportLogic.js';
+import { previewMondayCourseReports, runMondayCourseReports } from '../lib/batchCourseReports.js';
 import { listMembersDueWeeklyReport, sendWeeklyReportReminders } from '../lib/weeklyReportReminders.js';
 import { istWeekStart } from '../lib/weeklyReportGate.js';
 import { liveLifelineRazorpayReader } from '../lib/lifelineCredit.js';
@@ -57,6 +59,8 @@ async function previewBatchReport(fastify: FastifyInstance): Promise<JobPreview>
     ],
   };
 }
+
+const MONDAY_REPORT_KEY = 'monday_course_report';
 
 export const SCHEDULED_JOBS: ScheduledJob[] = [
   {
@@ -115,6 +119,16 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     preview: (fastify) => previewDisappearingSweep(fastify.prisma),
   },
   {
+    key: MONDAY_REPORT_KEY,
+    name: 'Monday course report (in-app)',
+    description: `Last week’s course report as a private in-app message with a notification, to active batches numbered ${FIRST_AUTO_BATCH} and above. Sent from the admin who switches it on.`,
+    scheduleText: 'Monday 9:00 AM',
+    schedule: { kind: 'daily', weekday: 1, hour: 9, minute: 0, catchUpMinutes: 180 },
+    messagesMembers: true,
+    run: ({ fastify, now, shouldStop }) => runMondayCourseReports(fastify, MONDAY_REPORT_KEY, now, shouldStop),
+    preview: previewMondayCourseReports,
+  },
+  {
     key: 'weekly_report_reminder',
     name: 'Saturday weekly report reminder',
     description: 'In-app, push and WhatsApp reminder to members who have not submitted this week’s report.',
@@ -166,7 +180,7 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   },
   {
     key: 'course_weekly_report',
-    name: 'Weekly course report',
+    name: 'Weekly course report (WhatsApp)',
     description: 'One WhatsApp message per member covering every course they have not finished.',
     scheduleText: 'Sunday 8:30 PM',
     schedule: { kind: 'daily', weekday: 0, hour: 20, minute: 30, catchUpMinutes: 180 },

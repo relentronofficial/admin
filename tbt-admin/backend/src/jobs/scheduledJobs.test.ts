@@ -43,7 +43,7 @@ describe('job list', () => {
   it('keeps every messaging job off staging and local', () => {
     const messaging = SCHEDULED_JOBS.filter((j) => j.messagesMembers);
     expect(messaging.map((j) => j.key)).toEqual([
-      'weekly_report_reminder', 'course_expiry_reminder', 'batch_weekly_report', 'batch_monthly_report', 'course_weekly_report',
+      'monday_course_report', 'weekly_report_reminder', 'course_expiry_reminder', 'batch_weekly_report', 'batch_monthly_report', 'course_weekly_report',
     ]);
     for (const j of messaging) {
       expect(blockedReason(j, 'tbt-backend')).toBeNull();

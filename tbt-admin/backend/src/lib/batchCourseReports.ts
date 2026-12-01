@@ -1,6 +1,6 @@
 // Sends each member of a batch last week's course report as a private chat message.
 import type { FastifyInstance } from 'fastify';
-import { buildChatReport, buildNotStartedReport, courseWeek, lastWeek, type ReportWeek } from './batchCourseReportLogic.js';
+import { buildChatReport, buildNotStartedReport, courseWeek, getsMondayReport, lastWeek, type ReportWeek } from './batchCourseReportLogic.js';
 import { notifyMembers } from './notifications.js';
 import { claimSend } from './scheduledSends.js';
 
@@ -85,18 +85,29 @@ export async function previewBatchCourseReports(
   return { week, rows };
 }
 
-/** Sends to the chosen members still due. Each member gets it once a week. */
+/** Sends to the chosen members (all when left out) still due. Each member gets it once a week. */
 export async function sendBatchCourseReports(
   fastify: FastifyInstance,
-  input: { batchId: string; memberIds: string[]; adminId: string; now: Date },
-): Promise<{ sent: number; skipped: number; failed: string[] }> {
+  input: {
+    batchId: string;
+    memberIds?: string[];
+    adminId: string;
+    now: Date;
+    shouldStop?: () => Promise<boolean>;
+  },
+): Promise<{ sent: number; skipped: number; failed: string[]; stoppedEarly?: true }> {
   const { week, rows } = await previewBatchCourseReports(fastify.prisma, input.batchId, input.now);
-  const chosen = new Set(input.memberIds);
+  const chosen = new Set(input.memberIds ?? rows.map((r) => r.memberId));
   const due = rows.filter((r) => r.status === 'due' && chosen.has(r.memberId));
   let sent = 0;
   const failed: string[] = [];
+  let stoppedEarly = false;
 
   for (const { memberId, name, message } of due) {
+    if (await input.shouldStop?.()) {
+      stoppedEarly = true;
+      break;
+    }
     try {
       // The claim commits with the message, so a failure leaves the member due.
       const out = await fastify.prisma.$transaction(async (tx) => {
@@ -133,5 +144,58 @@ export async function sendBatchCourseReports(
       failed.push(name);
     }
   }
-  return { sent, skipped: input.memberIds.length - sent - failed.length, failed };
+  return {
+    sent,
+    skipped: chosen.size - sent - failed.length,
+    failed,
+    ...(stoppedEarly && { stoppedEarly: true as const }),
+  };
+}
+
+/** Active batches the Monday job covers. A batch that began after the week is left out. */
+async function mondayBatches(prisma: FastifyInstance['prisma'], now: Date) {
+  const batches = await prisma.batch.findMany({
+    where: { isActive: true, startsAt: { lt: lastWeek(now).end } },
+    select: { id: true, name: true },
+    orderBy: { startsAt: 'asc' },
+  });
+  return batches.filter((b) => getsMondayReport(b.name));
+}
+
+export async function previewMondayCourseReports(fastify: FastifyInstance, now: Date) {
+  const notes: string[] = [];
+  let count = 0;
+  for (const batch of await mondayBatches(fastify.prisma, now)) {
+    const { rows } = await previewBatchCourseReports(fastify.prisma, batch.id, now);
+    const due = rows.filter((r) => r.status === 'due').length;
+    const sent = rows.filter((r) => r.status === 'sent').length;
+    count += due;
+    notes.push(`${batch.name}: ${due} to send, ${sent} already sent, ${rows.length - due - sent} skipped.`);
+  }
+  notes.push(`Week: ${lastWeek(now).label}. Monday's run covers the week that has just ended.`);
+  return { count, unit: 'members due a report', notes };
+}
+
+/** The messages come from the admin who switched the job on. */
+export async function runMondayCourseReports(
+  fastify: FastifyInstance,
+  jobKey: string,
+  now: Date,
+  shouldStop: () => Promise<boolean>,
+) {
+  const rows = await fastify.prisma.$queryRawUnsafe<Array<{ updated_by: string | null }>>(
+    `SELECT updated_by::text AS updated_by FROM scheduled_job_settings WHERE job_key = $1`, jobKey,
+  );
+  const adminId = rows[0]?.updated_by;
+  if (!adminId) throw new Error('No admin to send from. Switch the job off and on again.');
+
+  const total: { sent: number; skipped: number; failed: number; stoppedEarly?: true } = { sent: 0, skipped: 0, failed: 0 };
+  for (const batch of await mondayBatches(fastify.prisma, now)) {
+    const r = await sendBatchCourseReports(fastify, { batchId: batch.id, adminId, now, shouldStop });
+    total.sent += r.sent;
+    total.skipped += r.skipped;
+    total.failed += r.failed.length;
+    if (r.stoppedEarly) return { ...total, stoppedEarly: true as const };
+  }
+  return total;
 }

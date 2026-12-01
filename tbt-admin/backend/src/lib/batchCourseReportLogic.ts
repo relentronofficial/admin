@@ -29,6 +29,17 @@ export function lastWeek(now: Date): ReportWeek {
   };
 }
 
+/** The Monday report goes to this batch number and every later one. */
+export const FIRST_AUTO_BATCH = 55;
+
+/** "TBT Batch - 55" → 55. Batches carry their number only in the name. */
+export function batchNumber(name: string): number | null {
+  const m = /batch\D*(\d+)/i.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+export const getsMondayReport = (name: string) => (batchNumber(name) ?? 0) >= FIRST_AUTO_BATCH;
+
 export interface LessonState {
   title: string;
   completed: boolean;
