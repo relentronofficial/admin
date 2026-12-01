@@ -1,6 +1,6 @@
 // Sends each member of a batch last week's course report as a private chat message.
 import type { FastifyInstance } from 'fastify';
-import { buildChatReport, courseWeek, lastWeek, type ReportWeek } from './batchCourseReportLogic.js';
+import { buildChatReport, buildNotStartedReport, courseWeek, lastWeek, type ReportWeek } from './batchCourseReportLogic.js';
 import { notifyMembers } from './notifications.js';
 import { claimSend } from './scheduledSends.js';
 
@@ -26,7 +26,7 @@ export async function previewBatchCourseReports(
   const week = lastWeek(now);
   const members = await prisma.member.findMany({
     where: { batchId, status: 'active', deletedAt: null },
-    select: { id: true, firstName: true, lastName: true },
+    select: { id: true, firstName: true, lastName: true, createdAt: true },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
   });
   const ids = members.map((m) => m.id);
@@ -34,16 +34,15 @@ export async function previewBatchCourseReports(
     prisma.courseEnrollment.findMany({
       where: {
         memberId: { in: ids },
-        enrolledAt: { lt: week.end },
-        // A course finished before that week has nothing to report.
-        OR: [{ completedAt: null }, { completedAt: { gte: week.start } }],
-        course: { isActive: true },
       },
       select: {
         memberId: true,
+        enrolledAt: true,
+        completedAt: true,
         course: {
           select: {
             title: true,
+            isActive: true,
             courseEpisodes: { where: { isVisible: true }, orderBy: { order: 'asc' }, select: { id: true, title: true } },
           },
         },
@@ -60,19 +59,28 @@ export async function previewBatchCourseReports(
     ),
   ]);
   const progressOf = new Map(progress.map((p) => [`${p.memberId}:${p.episodeId}`, p]));
+  const started = new Set([...enrollments, ...progress].map((x) => x.memberId));
   const sentKeys = new Set(sent.map((s) => s.dedupe_key));
 
   const rows = members.map((m): BatchReportRow => {
     const row = { memberId: m.id, name: `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || 'Member' };
+    const firstName = m.firstName?.trim() || 'there';
+    const status = sentKeys.has(dedupeKey(m.id, week)) ? 'sent' : 'due';
+    if (!started.has(m.id)) {
+      if (m.createdAt >= week.end) return { ...row, status: 'skipped', reason: 'Joined after that week' };
+      return { ...row, status, reason: 'Not started', message: buildNotStartedReport(firstName, week) };
+    }
     const courses = enrollments
-      .filter((e) => e.memberId === m.id && e.course.courseEpisodes.length > 0)
+      .filter((e) => e.memberId === m.id && e.course.isActive && e.course.courseEpisodes.length > 0
+        && e.enrolledAt < week.end
+        // A course finished before that week has nothing to report.
+        && (!e.completedAt || e.completedAt >= week.start))
       .map((e) => courseWeek(e.course.title, e.course.courseEpisodes.map((ep) => {
         const p = progressOf.get(`${m.id}:${ep.id}`);
         return { title: ep.title, completed: !!p, completedAt: p?.completedAt ?? null };
       }), week));
     if (courses.length === 0) return { ...row, status: 'skipped', reason: 'No course in progress that week' };
-    const message = buildChatReport(m.firstName?.trim() || 'there', courses, week);
-    return { ...row, message, status: sentKeys.has(dedupeKey(m.id, week)) ? 'sent' : 'due' };
+    return { ...row, status, message: buildChatReport(firstName, courses, week) };
   });
   return { week, rows };
 }

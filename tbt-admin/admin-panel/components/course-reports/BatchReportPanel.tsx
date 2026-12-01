@@ -93,7 +93,7 @@ export function BatchReportPanel() {
                   <p className="text-[#f0f0f0]">
                     {r.name}
                     {r.status === "sent" && <span className="ml-2 text-green-400">Sent</span>}
-                    {r.status === "skipped" && <span className="ml-2 text-[#888]">{r.reason}</span>}
+                    {r.reason && <span className="ml-2 text-[#888]">{r.reason}</span>}
                   </p>
                   {r.message && <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-[#a0a0a0]">{r.message}</pre>}
                 </div>

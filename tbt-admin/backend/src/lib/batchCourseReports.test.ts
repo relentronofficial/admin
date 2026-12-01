@@ -7,19 +7,27 @@ vi.mock('./notifications.js', () => ({
 const { previewBatchCourseReports, sendBatchCourseReports } = await import('./batchCourseReports.js');
 
 const now = new Date('2026-12-01T06:00:00Z');
-const course = { title: 'Ecom', courseEpisodes: [{ id: 'e1', title: 'BMC' }, { id: 'e2', title: 'Ads' }] };
+const joined = new Date('2026-11-16T00:00:00Z');
+const course = { title: 'Ecom', isActive: true, courseEpisodes: [{ id: 'e1', title: 'BMC' }, { id: 'e2', title: 'Ads' }] };
 
 function make() {
   const s = { claims: new Set<string>(), convos: [] as any[], messages: [] as any[], failFor: '' };
   const db: any = {
     member: {
       findMany: async () => [
-        { id: 'a', firstName: 'Asha', lastName: 'K' },
-        { id: 'b', firstName: 'Bala', lastName: null },
-        { id: 'c', firstName: 'Chitra', lastName: null },
+        { id: 'a', firstName: 'Asha', lastName: 'K', createdAt: joined },
+        { id: 'b', firstName: 'Bala', lastName: null, createdAt: joined },
+        { id: 'c', firstName: 'Chitra', lastName: null, createdAt: joined },
       ],
     },
-    courseEnrollment: { findMany: async () => [{ memberId: 'a', course }, { memberId: 'b', course }] },
+    courseEnrollment: {
+      findMany: async () => [
+        { memberId: 'a', enrolledAt: joined, completedAt: null, course },
+        { memberId: 'b', enrolledAt: joined, completedAt: null, course },
+        // Opened a course only after that week.
+        { memberId: 'c', enrolledAt: new Date('2026-11-30T06:00:00Z'), completedAt: null, course },
+      ],
+    },
     courseEpisodeProgress: {
       findMany: async () => [{ memberId: 'a', episodeId: 'e1', completedAt: new Date('2026-11-25T00:00:00Z') }],
     },
@@ -72,6 +80,35 @@ describe('batch course reports', () => {
     expect(rows[0].message).toContain('• BMC');
     expect(rows[1].message).toContain('No lessons completed last week.');
     expect(s.claims.size + s.messages.length).toBe(0);
+  });
+
+  it('gives a member who has not started a course their own text', async () => {
+    const { s, db, send } = make();
+    db.courseEnrollment.findMany = async () => [];
+    db.courseEpisodeProgress.findMany = async () => [];
+    db.member.findMany = async () => [
+      { id: 'd', firstName: 'Devi', lastName: null, createdAt: joined },
+      { id: 'e', firstName: 'Ela', lastName: null, createdAt: new Date('2026-11-30T06:00:00Z') },
+    ];
+    const { rows } = await previewBatchCourseReports(db, 'x', now);
+    expect(rows.map((r) => [r.name, r.status, r.reason])).toEqual([
+      ['Devi', 'due', 'Not started'], ['Ela', 'skipped', 'Joined after that week'],
+    ]);
+    expect(rows[0].message).toContain('You have not started a course yet.');
+    expect(await send(['d', 'e'])).toEqual({ sent: 1, skipped: 1, failed: [] });
+    expect((await send(['d'])).sent).toBe(0);
+    expect(s.messages.map((m) => m.memberId)).toEqual(['d']);
+  });
+
+  it('leaves out courses that do not belong to that week', async () => {
+    const { db } = make();
+    db.courseEnrollment.findMany = async () => [
+      { memberId: 'a', enrolledAt: joined, completedAt: new Date('2026-11-20T00:00:00Z'), course },
+      { memberId: 'b', enrolledAt: joined, completedAt: null, course: { ...course, isActive: false } },
+      { memberId: 'c', enrolledAt: joined, completedAt: new Date('2026-11-25T00:00:00Z'), course },
+    ];
+    const { rows } = await previewBatchCourseReports(db, 'x', now);
+    expect(rows.map((r) => r.status)).toEqual(['skipped', 'skipped', 'due']);
   });
 
   it('sends one private message each, once', async () => {
