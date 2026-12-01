@@ -57,8 +57,21 @@ export function courseWeek(courseName: string, lessons: LessonState[], week: Rep
   };
 }
 
+const greeting = (firstName: string, week: ReportWeek) =>
+  `Hi ${firstName}, here is your course report for last week (${week.label}).`;
+
+/** For a member who has not opened any course. */
+export function buildNotStartedReport(firstName: string, week: ReportWeek): string {
+  return [
+    greeting(firstName, week), '',
+    'You have not started a course yet. Open Courses in the app to begin your first lesson.',
+    'If you need help getting started, reply to this message.', '',
+    'TBT Team',
+  ].join('\n');
+}
+
 export function buildChatReport(firstName: string, courses: CourseWeek[], week: ReportWeek): string {
-  const lines = [`Hi ${firstName}, here is your course report for last week (${week.label}).`];
+  const lines = [greeting(firstName, week)];
   for (const c of courses) {
     lines.push('', c.courseName, `Progress: ${c.progressPercentage}% (${c.completedLessons} of ${c.totalLessons} lessons)`);
     const titles = c.completedThatWeek;
