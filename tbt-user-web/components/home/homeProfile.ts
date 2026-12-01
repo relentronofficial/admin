@@ -1,19 +1,9 @@
-// The /home preview's details and where they are kept. Nothing here reaches the
-// backend or the member session (tbt_access / tbt_refresh): the details live in
-// this browser tab only, until the real sign-in is connected.
+// Checks for the /home details form. The server checks them again.
+import type { HomeDetails } from "@/lib/api/services/home.service";
 
-export interface HomeProfile {
-  phone: string;
-  fullName: string;
-  businessName: string;
-  state: string;
-  city: string;
-}
-
-export type HomeDetails = Omit<HomeProfile, "phone">;
+export type { HomeDetails };
 export const EMPTY_DETAILS: HomeDetails = { fullName: "", businessName: "", state: "", city: "" };
 
-const KEY = "tbt_home_preview";
 const LIMIT = 100;
 
 const FIELDS = ["fullName", "businessName", "state", "city"] as const;
@@ -25,7 +15,7 @@ const MISSING: Record<keyof HomeDetails, string> = {
 };
 
 export function trimDetails(d: HomeDetails): HomeDetails {
-  const out = { ...d };
+  const out = { ...EMPTY_DETAILS };
   for (const f of FIELDS) out[f] = d[f].trim().replace(/\s+/g, " ");
   return out;
 }
@@ -39,31 +29,4 @@ export function detailErrors(d: HomeDetails): Partial<Record<keyof HomeDetails, 
   }
   if (!errors.fullName && !/\p{L}/u.test(clean.fullName)) errors.fullName = MISSING.fullName;
   return errors;
-}
-
-export function readHomeProfile(): HomeProfile | null {
-  try {
-    const p = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
-    if (!p || typeof p.phone !== "string" || !p.phone) return null;
-    if (FIELDS.some((f) => typeof p[f] !== "string")) return null;
-    return Object.keys(detailErrors(p)).length ? null : p;
-  } catch {
-    return null;
-  }
-}
-
-export function saveHomeProfile(p: HomeProfile): void {
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(p));
-  } catch {
-    /* storage unavailable: kept in memory only */
-  }
-}
-
-export function clearHomeProfile(): void {
-  try {
-    sessionStorage.removeItem(KEY);
-  } catch {
-    /* nothing was stored */
-  }
 }

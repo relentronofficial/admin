@@ -11,11 +11,13 @@ import {
   type PhoneValue,
 } from "@/components/auth/PhoneInput";
 import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
-import { detailErrors, trimDetails, type HomeDetails, type HomeProfile } from "./homeProfile";
+import { homeService, type HomePerson } from "@/lib/api/services/home.service";
+import { detailErrors, EMPTY_DETAILS, trimDetails, type HomeDetails } from "./homeProfile";
 import { MemberCard } from "./MemberCard";
 
 type Step = "phone" | "code" | "details";
 const OTHER_CITY = "__other__";
+const RESEND_SECONDS = 60;
 
 const FIELD =
   "w-full h-12 rounded-lg border bg-white/[0.06] px-4 text-[16px] text-white placeholder-white/50 outline-none focus:border-white/70 disabled:opacity-50";
@@ -49,19 +51,52 @@ function Field({ label, error, children }: { label: string; error?: string; chil
   );
 }
 
-export function HomeSignIn({ initial, onDone }: { initial: HomeDetails; onDone: (p: HomeProfile) => void }) {
-  const [step, setStep] = useState<Step>("phone");
+interface Props {
+  /** Signed in already, with some details still missing. */
+  known: HomePerson | null;
+  onPerson: (p: HomePerson) => void;
+  onSignOut: () => Promise<void>;
+}
+
+const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
+  const [beforeSignIn, setStep] = useState<"phone" | "code">("phone");
+  const step: Step = known ? "details" : beforeSignIn;
   const [phone, setPhone] = useState<PhoneValue>(DEFAULT_PHONE);
   const [code, setCode] = useState("");
-  const [details, setDetails] = useState<HomeDetails>(initial);
+  const [details, setDetails] = useState<HomeDetails>({ ...EMPTY_DETAILS, ...known?.details });
   const [typedCity, setTypedCity] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<{ phone: string; at: number } | null>(null);
+  const [now, setNow] = useState(0);
   const formRef = useRef<HTMLFormElement | null>(null);
   const { states, cities, stateIsText, cityIsText } = useLocationOptions("IN", details.state);
 
   useEffect(() => {
     formRef.current?.querySelector<HTMLElement>("input:not([disabled])")?.focus();
   }, [step]);
+
+  // Details we already had may hold a place our lists spell differently.
+  useEffect(() => {
+    if (!states.length || !details.state || states.some((s) => s.name === details.state)) return;
+    const match = states.find((s) => sameText(s.name, details.state));
+    setDetails((d) => (match ? { ...d, state: match.name } : { ...d, state: "", city: "" }));
+  }, [states, details.state]);
+  useEffect(() => {
+    if (typedCity || !cities.length || !details.city || cities.includes(details.city)) return;
+    const match = cities.find((c) => sameText(c, details.city));
+    if (match) setDetails((d) => ({ ...d, city: match }));
+    else setTypedCity(true);
+  }, [cities, details.city, typedCity]);
+
+  const wait = sent ? Math.max(0, Math.ceil((sent.at + RESEND_SECONDS * 1000 - now) / 1000)) : 0;
+  useEffect(() => {
+    if (step !== "code" || wait === 0) return;
+    const id = setTimeout(() => setNow(Date.now()), 1000);
+    return () => clearTimeout(id);
+  }, [step, wait, now]);
 
   const set = (patch: Partial<HomeDetails>) => {
     setDetails((d) => ({ ...d, ...patch }));
@@ -71,22 +106,59 @@ export function HomeSignIn({ initial, onDone }: { initial: HomeDetails; onDone: 
       return next;
     });
   };
-  const go = (s: Step) => {
+  const go = (s: "phone" | "code") => {
     setErrors({});
     setStep(s);
   };
 
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setErrors({});
+    try {
+      await action();
+    } catch (err) {
+      setErrors({ form: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendCode = (e164: string) =>
+    run(async () => {
+      await homeService.sendCode(e164);
+      const at = Date.now();
+      setSent({ phone: e164, at });
+      setNow(at);
+      setCode("");
+      setStep("code");
+    });
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    const e164 = phoneToE164(phone);
     if (step === "phone") {
       const message = phoneStatusMessage(phoneStatus(phone));
       if (message) return setErrors({ phone: message });
-      setCode("");
-      return go("code");
+      if (!e164) return setErrors({ phone: "Please enter a valid phone number." });
+      // The code just sent to this number is still good: no need for another.
+      if (sent?.phone === e164 && Date.now() < sent.at + RESEND_SECONDS * 1000) {
+        setNow(Date.now());
+        return go("code");
+      }
+      return void sendCode(e164);
     }
     if (step === "code") {
       if (!/^\d{6}$/.test(code)) return setErrors({ code: "Enter all 6 digits" });
-      return go("details");
+      if (!sent) return go("phone");
+      return void run(async () => {
+        const person = await homeService.verify(sent.phone, code);
+        setSent(null);
+        setStep("phone"); // where a sign-out from the details step lands
+        setTypedCity(false);
+        setDetails({ ...EMPTY_DETAILS, ...person.details });
+        onPerson(person);
+      });
     }
     const found = detailErrors(details);
     if (Object.keys(found).length) {
@@ -94,18 +166,18 @@ export function HomeSignIn({ initial, onDone }: { initial: HomeDetails; onDone: 
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
-    const e164 = phoneToE164(phone);
-    if (!e164) return go("phone");
-    onDone({ phone: e164, ...trimDetails(details) });
+    void run(async () => onPerson(await homeService.saveProfile(trimDetails(details))));
   };
 
   const heading = { phone: "Enter your mobile number", code: "Enter your code", details: "Tell us about you" }[step];
   const intro = {
-    phone: "One number signs you in or creates your account.",
-    code: `We would send a 6-digit code to ${formatPhoneInternational(phone)}. In this preview, any 6 digits work.`,
-    details: "Four details, and your tribe card is ready.",
+    phone: "We will send you a 6-digit code on WhatsApp or SMS.",
+    code: `We sent a 6-digit code to ${formatPhoneInternational(phone)}.`,
+    details: "Fill in these four, and your tribe card is ready.",
   }[step];
-  const label = { phone: "Get code", code: "Continue", details: "Enter TBT" }[step];
+  const label = busy
+    ? { phone: "Sending…", code: "Checking…", details: "Saving…" }[step]
+    : { phone: "Get code", code: "Continue", details: "Enter TBT" }[step];
 
   return (
     <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:py-14">
@@ -252,17 +324,34 @@ export function HomeSignIn({ initial, onDone }: { initial: HomeDetails; onDone: 
             </div>
           )}
 
+          {errors.form && (
+            <p role="alert" className="mt-5 text-[14px] text-red-300">
+              {errors.form}
+            </p>
+          )}
           <button
             type="submit"
-            className="mt-8 w-full min-h-12 rounded-lg px-5 text-[16px] font-bold text-white hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            disabled={busy}
+            className="mt-8 w-full min-h-12 rounded-lg px-5 text-[16px] font-bold text-white disabled:opacity-60 hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             style={{ background: "var(--color-accent, #c70000)" }}
           >
             {label}
           </button>
+          {step === "code" && (
+            <button
+              type="button"
+              disabled={busy || wait > 0}
+              onClick={() => sent && sendCode(sent.phone)}
+              className="mt-3 mr-6 min-h-11 text-[14px] text-white/75 underline underline-offset-4 hover:text-white disabled:no-underline disabled:hover:text-white/75"
+            >
+              {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+            </button>
+          )}
           {step !== "phone" && (
             <button
               type="button"
-              onClick={() => go("phone")}
+              disabled={busy}
+              onClick={() => (known ? void run(onSignOut) : go("phone"))}
               className="mt-3 min-h-11 text-[14px] text-white/75 underline underline-offset-4 hover:text-white"
             >
               Change mobile number

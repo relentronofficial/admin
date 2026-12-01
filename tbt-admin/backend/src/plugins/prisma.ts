@@ -3258,6 +3258,26 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS registered_office TEXT`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS target_network_description TEXT`);
     await safeAlter(`CREATE TABLE IF NOT EXISTS member_business_profiles (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, business_categories JSONB NOT NULL DEFAULT '[]', CONSTRAINT uq_mbp_member UNIQUE (member_id))`);
+    // /home sign-in (modules/home): people who signed in there and their sign-ins.
+    // Separate from members and member sessions on purpose.
+    await safeAlter(`CREATE TABLE IF NOT EXISTS home_signups (
+      phone_e164    VARCHAR(20) PRIMARY KEY,
+      full_name     TEXT NOT NULL,
+      business_name TEXT NOT NULL,
+      state         TEXT NOT NULL,
+      city          TEXT NOT NULL,
+      path          TEXT,
+      member_id     UUID,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    await safeAlter(`CREATE TABLE IF NOT EXISTS home_sessions (
+      token_hash TEXT PRIMARY KEY,
+      phone_e164 VARCHAR(20) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL
+    )`);
     // Skills / growth profile fields — members is at the 1600-column limit, so
     // the members ALTERs above never apply in production. lib/memberProfileExtras.ts.
     await safeAlter(`CREATE TABLE IF NOT EXISTS member_profile_extras (
