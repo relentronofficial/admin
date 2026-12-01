@@ -77,6 +77,7 @@ import { runJobIfDue, startScheduledJobRunner } from './jobs/scheduledJobRunner.
 import { findScheduledJob } from './jobs/scheduledJobs.js';
 import { installStrayRedisRejectionGuard } from './lib/strayRedisRejections.js';
 import { scheduledJobRoutes } from './modules/scheduled-jobs/routes.js';
+import { homeRoutes } from './modules/home/routes.js';
 import { registerLowBalanceHandler } from './lib/whatsapp.js';
 import { createAdminNotification } from './lib/adminNotifications.js';
 
@@ -236,6 +237,7 @@ async function bootstrap() {
     await fastify.register(psychometricMemberRoutes, { prefix: '/api/user/psychometric-assessment' });
     await fastify.register(devopsRoutes, { prefix: '/api/devops' });
     await fastify.register(scheduledJobRoutes, { prefix: '/api/scheduled-jobs' });
+    await fastify.register(homeRoutes, { prefix: '/api/home' });
 
     // Cron endpoints (no auth — protected by CRON_SECRET header)
     fastify.post('/api/workshops/cron/generate-recurring', generateRecurringHandler);

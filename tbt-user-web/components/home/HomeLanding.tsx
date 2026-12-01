@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowDown, Check } from "lucide-react";
-import type { HomeProfile } from "./homeProfile";
+import { homeService, type HomeProfile } from "@/lib/api/services/home.service";
 import { MemberCard } from "./MemberCard";
 
 const PATHS = [
@@ -35,9 +35,32 @@ const accent = { background: "var(--color-accent, #c70000)" };
 const H2 = "text-[30px] sm:text-[38px] leading-tight font-extrabold text-balance";
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
-export function HomeLanding({ profile, onSignOut }: { profile: HomeProfile; onSignOut: () => void }) {
-  const [path, setPath] = useState(PATHS[0].name);
-  const chosen = PATHS.find((p) => p.name === path) ?? PATHS[0];
+interface Props {
+  profile: HomeProfile;
+  isMember: boolean;
+  onSignOut: () => void;
+}
+
+export function HomeLanding({ profile, isMember, onSignOut }: Props) {
+  const [path, setPath] = useState(profile.path);
+  const [pathError, setPathError] = useState("");
+  const [savingPath, setSavingPath] = useState(false);
+  const chosen = PATHS.find((p) => p.name === path);
+  const choose = async (name: string) => {
+    if (savingPath || name === path) return;
+    const before = path;
+    setPath(name);
+    setPathError("");
+    setSavingPath(true);
+    try {
+      await homeService.savePath(name);
+    } catch (e) {
+      setPath(before);
+      setPathError(`Your choice was not saved. ${(e as Error).message}`);
+    } finally {
+      setSavingPath(false);
+    }
+  };
   const firstName = profile.fullName.split(" ")[0];
   const next = [
     { title: "You told us about your business", text: `${profile.businessName}, ${profile.city}` },
@@ -78,7 +101,7 @@ export function HomeLanding({ profile, onSignOut }: { profile: HomeProfile; onSi
             </a>
           </div>
           <div className="min-w-0 lg:justify-self-end w-full max-w-[420px]">
-            <MemberCard details={profile} path={path} />
+            <MemberCard details={profile} path={path ?? undefined} />
           </div>
         </section>
 
@@ -93,7 +116,7 @@ export function HomeLanding({ profile, onSignOut }: { profile: HomeProfile; onSi
                     key={p.name}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setPath(p.name)}
+                    onClick={() => choose(p.name)}
                     className={`text-left rounded-xl border p-5 flex items-start justify-between gap-4 ${FOCUS} ${on ? "border-transparent" : "border-white/20 hover:bg-white/[0.06]"}`}
                     style={on ? accent : undefined}
                   >
@@ -107,8 +130,13 @@ export function HomeLanding({ profile, onSignOut }: { profile: HomeProfile; onSi
               })}
             </div>
             <p aria-live="polite" className="mt-6 max-w-[58ch] text-[17px] leading-relaxed text-white/85">
-              {chosen.text}
+              {chosen?.text ?? "Choose the one closest to your business."}
             </p>
+            {pathError && (
+              <p role="alert" className="mt-3 text-[14px] text-red-300">
+                {pathError}
+              </p>
+            )}
           </div>
         </section>
 
@@ -137,32 +165,35 @@ export function HomeLanding({ profile, onSignOut }: { profile: HomeProfile; onSi
           </dl>
         </section>
 
-        <section className="border-t border-white/10 bg-white/[0.04]">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 py-16 lg:py-24">
-            <h2 className={H2}>What happens next</h2>
-            <ol className="mt-9 grid md:grid-cols-3 gap-8">
-              {next.map((n, i) => (
-                <li key={n.title} className="min-w-0">
-                  <span
-                    className={`h-10 w-10 rounded-full flex items-center justify-center font-bold ${i === 0 ? "" : "border border-white/35"}`}
-                    style={i === 0 ? accent : undefined}
-                  >
-                    {i === 0 ? (
-                      <>
-                        <Check size={20} aria-hidden />
-                        <span className="sr-only">Done</span>
-                      </>
-                    ) : (
-                      i + 1
-                    )}
-                  </span>
-                  <h3 className="mt-4 text-[19px] font-extrabold text-balance">{n.title}</h3>
-                  <p className="mt-2 text-[16px] leading-relaxed text-white/75 break-words">{n.text}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        {/* Existing members already have a batch. */}
+        {!isMember && (
+          <section className="border-t border-white/10 bg-white/[0.04]">
+            <div className="mx-auto max-w-6xl px-4 sm:px-6 py-16 lg:py-24">
+              <h2 className={H2}>What happens next</h2>
+              <ol className="mt-9 grid md:grid-cols-3 gap-8">
+                {next.map((n, i) => (
+                  <li key={n.title} className="min-w-0">
+                    <span
+                      className={`h-10 w-10 rounded-full flex items-center justify-center font-bold ${i === 0 ? "" : "border border-white/35"}`}
+                      style={i === 0 ? accent : undefined}
+                    >
+                      {i === 0 ? (
+                        <>
+                          <Check size={20} aria-hidden />
+                          <span className="sr-only">Done</span>
+                        </>
+                      ) : (
+                        i + 1
+                      )}
+                    </span>
+                    <h3 className="mt-4 text-[19px] font-extrabold text-balance">{n.title}</h3>
+                    <p className="mt-2 text-[16px] leading-relaxed text-white/75 break-words">{n.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        )}
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-6 py-10 text-[14px] text-white/65">

@@ -1,0 +1,199 @@
+import Fastify from 'fastify';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The real /api/home routes against an in-memory store and a fake Redis.
+// WhatsApp and SMS are stubbed: nothing is sent.
+
+vi.mock('../../config/env.js', () => ({ env: { NODE_ENV: 'production' } }));
+const sent = vi.hoisted(() => ({ list: [] as Array<{ phone: string; otp: string }>, whatsapp: true, sms: true }));
+vi.mock('../../lib/whatsapp.js', () => ({
+  sendOtpWhatsapp: async (phone: string, otp: string) => { if (sent.whatsapp) sent.list.push({ phone, otp }); return sent.whatsapp; },
+}));
+vi.mock('../../lib/msg91.js', () => ({
+  sendOtp: async (phone: string, otp: string) => { if (sent.sms) sent.list.push({ phone, otp }); return sent.sms; },
+}));
+
+const { homeRoutes } = await import('./routes.js');
+const { verifyAndConsumeOtp, storeOtp } = await import('../../lib/otp.js');
+
+const PHONE = '+919876543210';
+let members: any[];
+let signups: Map<string, any>;
+let sessions: Map<string, { phone: string; expired?: boolean }>;
+let kv: Map<string, string>;
+let memberWrites = 0;
+
+const redis = {
+  get: async (k: string) => kv.get(k) ?? null,
+  set: async (k: string, v: string, ...a: any[]) => { if (a.includes('NX') && kv.has(k)) return null; kv.set(k, v); return 'OK'; },
+  del: async (k: string) => { kv.delete(k); return 1; },
+  incr: async (k: string) => { const n = Number(kv.get(k) ?? 0) + 1; kv.set(k, String(n)); return n; },
+  expire: async () => 1,
+};
+
+async function sql(q: string, ...a: any[]): Promise<any> {
+  const s = q.trim();
+  if (s.startsWith('SELECT phone_e164 FROM home_sessions')) {
+    const x = sessions.get(a[0]);
+    return x && !x.expired ? [{ phone_e164: x.phone }] : [];
+  }
+  if (s.startsWith('DELETE FROM home_sessions WHERE expires_at')) return 0;
+  if (s.startsWith('DELETE FROM home_sessions WHERE token_hash')) return sessions.delete(a[0]) ? 1 : 0;
+  if (s.startsWith('INSERT INTO home_sessions')) { sessions.set(a[0], { phone: a[1] }); return 1; }
+  if (s.startsWith('UPDATE home_signups SET last_seen_at')) { const r = signups.get(a[0]); return r ? [r] : []; }
+  if (s.startsWith('UPDATE home_signups SET path')) { const r = signups.get(a[0]); if (!r) return 0; r.path = a[1]; return 1; }
+  if (s.startsWith('INSERT INTO home_signups')) {
+    if (signups.has(a[0]) && s.includes('DO NOTHING')) return 0;
+    const path = signups.get(a[0])?.path ?? null;
+    signups.set(a[0], { fullName: a[1], businessName: a[2], state: a[3], city: a[4], memberId: a[5], path });
+    return 1;
+  }
+  throw new Error(`unexpected SQL: ${s.slice(0, 60)}`);
+}
+
+function app() {
+  const f: any = Fastify({ trustProxy: true });
+  const write = async () => { memberWrites++; };
+  f.decorate('redis', redis);
+  f.decorate('authenticate', async (_r: any, reply: any) => reply.status(401).send({ success: false }));
+  f.decorate('prisma', {
+    $queryRawUnsafe: sql, $executeRawUnsafe: sql,
+    member: {
+      findFirst: async ({ where }: any) => members.find((m) => where.phone.in.includes(m.phone) && !m.deletedAt) ?? null,
+      create: write, update: write,
+    },
+  });
+  f.register(homeRoutes, { prefix: '/api/home' });
+  return f;
+}
+
+let f: any;
+beforeEach(() => {
+  members = []; signups = new Map(); sessions = new Map(); kv = new Map(); memberWrites = 0;
+  Object.assign(sent, { list: [], whatsapp: true, sms: true });
+  f = app();
+});
+
+const call = async (method: any, url: string, payload?: any, cookie?: string) => {
+  const r = await f.inject({ method, url: `/api/home${url}`, payload, headers: cookie ? { cookie } : {} });
+  return { status: r.statusCode, body: r.json(), setCookie: String(r.headers['set-cookie'] ?? '') };
+};
+async function signIn(phone = PHONE) {
+  await call('POST', '/code', { phone });
+  const r = await call('POST', '/verify', { phone, code: sent.list.at(-1)!.otp });
+  return { ...r, cookie: r.setCookie.split(';')[0] };
+}
+const DETAILS = { fullName: ' Priya   Kumar ', businessName: 'Priya Foods', state: 'Tamil Nadu', city: 'Madurai' };
+
+describe('/api/home codes', () => {
+  it('sends a code and never returns it', async () => {
+    const r = await call('POST', '/code', { phone: '9876543210' });
+    expect(r.status).toBe(200);
+    expect(sent.list).toHaveLength(1);
+    expect(JSON.stringify(r.body)).not.toContain(sent.list[0].otp);
+    expect((await call('POST', '/code', { phone: '12' })).status).toBe(400);
+    expect((await call('POST', '/code', {})).status).toBe(400);
+  });
+
+  it('falls back to SMS, and says so when nothing could be sent', async () => {
+    sent.whatsapp = false;
+    expect((await call('POST', '/code', { phone: PHONE })).status).toBe(200);
+    sent.sms = false;
+    expect((await call('POST', '/code', { phone: '+919876543211' })).status).toBe(503);
+  });
+
+  it('limits codes per number and per address', async () => {
+    await call('POST', '/code', { phone: PHONE });
+    expect((await call('POST', '/code', { phone: PHONE })).status).toBe(429);
+    for (let i = 0; i < 30; i++) await call('POST', '/code', { phone: `+9198765432${String(20 + i)}` });
+    expect((await call('POST', '/code', { phone: '+919876543299' })).status).toBe(429);
+  });
+
+  it('a /home code never signs in to a member account, and a login code never opens /home', async () => {
+    await call('POST', '/code', { phone: PHONE });
+    expect(await verifyAndConsumeOtp(redis as any, PHONE, sent.list[0].otp)).toBe('expired');
+    await storeOtp(redis as any, '+919876543222', '123456');
+    expect((await call('POST', '/verify', { phone: '+919876543222', code: '123456' })).status).toBe(400);
+  });
+
+  it('rejects wrong codes, stops after three, and a code works once', async () => {
+    await call('POST', '/code', { phone: PHONE });
+    const good = sent.list[0].otp;
+    const bad = good === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 3; i++) expect((await call('POST', '/verify', { phone: PHONE, code: bad })).status).toBe(400);
+    expect((await call('POST', '/verify', { phone: PHONE, code: good })).status).toBe(429);
+
+    const other = '+919876543211';
+    await call('POST', '/code', { phone: other });
+    const code = sent.list.at(-1)!.otp;
+    expect((await call('POST', '/verify', { phone: other, code })).status).toBe(200);
+    expect((await call('POST', '/verify', { phone: other, code })).status).toBe(400);
+  });
+});
+
+describe('/api/home sign-in', () => {
+  it('sets only its own cookie, limited to /api/home, and stores no plain token', async () => {
+    const r = await signIn();
+    expect(r.status).toBe(200);
+    expect(r.setCookie).toMatch(/^tbt_home=[0-9a-f]{64}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/home; Max-Age=2592000$/);
+    expect(r.setCookie).not.toMatch(/tbt_access|tbt_refresh/);
+    expect([...sessions.keys()]).not.toContain(r.cookie.split('=')[1]);
+  });
+
+  it('a new person gives four details, is let in, and is remembered', async () => {
+    const r = await signIn();
+    expect(r.body.data).toMatchObject({ isMember: false, profile: null });
+    expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(409);
+    expect((await call('PUT', '/profile', { ...DETAILS, city: '  ' }, r.cookie)).status).toBe(400);
+    expect((await call('PUT', '/profile', { ...DETAILS, fullName: '12345' }, r.cookie)).status).toBe(400);
+    const saved = await call('PUT', '/profile', DETAILS, r.cookie);
+    expect(saved.body.data.profile).toMatchObject({ fullName: 'Priya Kumar', city: 'Madurai' });
+    expect((await call('PUT', '/path', { path: 'Nope' }, r.cookie)).status).toBe(400);
+    expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(200);
+    const me = await call('GET', '/me', undefined, r.cookie);
+    expect(me.body.data.profile).toMatchObject({ businessName: 'Priya Foods', path: 'Service' });
+    expect(memberWrites).toBe(0);
+  });
+
+  it('recognises an existing member stored in the old phone format', async () => {
+    members = [{ id: 'm1', phone: '9876543210', status: 'active', firstName: 'Arun', lastName: null, businessName: 'Arun Tex', state: 'Tamil Nadu', city: 'Erode' }];
+    const r = await signIn();
+    expect(r.body.data).toMatchObject({ isMember: true, profile: { fullName: 'Arun', businessName: 'Arun Tex' } });
+    expect(signups.get(PHONE).memberId).toBe('m1');
+    expect(memberWrites).toBe(0);
+  });
+
+  it('asks a member only for what is missing', async () => {
+    members = [{ id: 'm1', phone: PHONE, status: 'pending', firstName: 'Arun', lastName: 'K', businessName: null, state: null, city: null }];
+    const r = await signIn();
+    expect(r.body.data.profile).toBeNull();
+    expect(r.body.data.details).toMatchObject({ fullName: 'Arun K', businessName: '' });
+    expect(signups.size).toBe(0);
+  });
+
+  it('refuses a blocked account, also after it was signed in', async () => {
+    const r = await signIn();
+    members = [{ id: 'm1', phone: PHONE, status: 'suspended', firstName: 'A' }];
+    expect((await call('GET', '/me', undefined, r.cookie)).body.data).toBeNull();
+    expect((await call('PUT', '/profile', DETAILS, r.cookie)).status).toBe(403);
+    kv.clear();
+    const again = await signIn();
+    expect(again.status).toBe(403);
+    expect(again.setCookie).toBe('');
+  });
+
+  it('needs a live sign-in to write, and signing out ends it', async () => {
+    expect((await call('PUT', '/profile', DETAILS)).status).toBe(401);
+    expect((await call('GET', '/me', undefined, 'tbt_home=made-up')).body.data).toBeNull();
+    expect((await call('GET', '/me', undefined, 'tbt_access=whatever')).body.data).toBeNull();
+    const r = await signIn();
+    const out = await call('POST', '/logout', {}, r.cookie);
+    expect(out.setCookie).toContain('Max-Age=0');
+    expect((await call('GET', '/me', undefined, r.cookie)).body.data).toBeNull();
+  });
+
+  it('keeps the list for admins only', async () => {
+    const r = await signIn();
+    expect((await call('GET', '/admin/signups', undefined, r.cookie)).status).toBe(401);
+  });
+});

@@ -81,6 +81,12 @@ export async function checkOtpRateLimit(
   }
 }
 
+// Codes are kept per purpose: a code sent for one scope never verifies in
+// another (a /home code must not sign in to a member account).
+export type OtpScope = 'login' | 'home';
+const otpKey = (phone: string, scope: OtpScope) =>
+  scope === 'login' ? `otp:${phoneKey(phone)}` : `otp:${scope}:${phoneKey(phone)}`;
+
 interface OtpRecord { otp: string; attempts: number; }
 
 /**
@@ -101,8 +107,8 @@ interface OtpRecord { otp: string; attempts: number; }
  * omitted: on the rare cold-start-into-new-instance case, the user
  * just taps "Resend" and gets a fresh OTP.
  */
-export async function storeOtp(redis: RedisLike | null, phone: string, otp: string): Promise<void> {
-  const key = `otp:${phoneKey(phone)}`;
+export async function storeOtp(redis: RedisLike | null, phone: string, otp: string, scope: OtpScope = 'login'): Promise<void> {
+  const key = otpKey(phone, scope);
   const value = JSON.stringify({ otp, attempts: 0 } satisfies OtpRecord);
   const expiresAt = Date.now() + OTP_TTL * 1000;
   // Always mirror to in-memory so a verify that hits Redis timeout
@@ -121,8 +127,9 @@ export async function verifyAndConsumeOtp(
   redis: RedisLike | null,
   phone: string,
   otp: string,
+  scope: OtpScope = 'login',
 ): Promise<'ok' | 'invalid' | 'expired' | 'max_attempts'> {
-  const key = `otp:${phoneKey(phone)}`;
+  const key = otpKey(phone, scope);
 
   let raw: string | null = null;
   if (redis) {

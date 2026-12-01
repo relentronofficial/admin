@@ -104,6 +104,7 @@ const navGroups: NavGroup[] = [
       { name: "Admins", href: "/admins", icon: UserCog },
       { name: "Members", href: "/members", icon: Users },
       { name: "Onboarding", href: "/onboarding", icon: UserCheck },
+      { name: "Home sign-ups", href: "/home-signups", icon: ClipboardList },
       { name: "Batches", href: "/batches", icon: GraduationCap },
       { name: "Weekly Graph", href: "/weekly-graph", icon: BarChart3 },
       { name: "Tasks", href: "/tasks", icon: CheckSquare },
