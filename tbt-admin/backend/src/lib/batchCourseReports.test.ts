@@ -4,7 +4,10 @@ const notified: string[] = [];
 vi.mock('./notifications.js', () => ({
   notifyMembers: async (_: unknown, input: { memberIds: string[] }) => { notified.push(...input.memberIds); },
 }));
-const { previewBatchCourseReports, sendBatchCourseReports } = await import('./batchCourseReports.js');
+const {
+  previewBatchCourseReports, previewMondayCourseReports, runMondayCourseReports, sendBatchCourseReports,
+} = await import('./batchCourseReports.js');
+const { batchNumber, getsMondayReport } = await import('./batchCourseReportLogic.js');
 
 const now = new Date('2026-12-01T06:00:00Z');
 const joined = new Date('2026-11-16T00:00:00Z');
@@ -67,10 +70,67 @@ function make() {
   };
   const fastify: any = { prisma: db, io: null, log: { error: () => {} } };
   const send = (memberIds: string[]) => sendBatchCourseReports(fastify, { batchId: 'x', memberIds, adminId: 'adm', now });
-  return { s, db, send };
+  return { s, db, send, fastify };
 }
 
 beforeEach(() => { notified.length = 0; });
+
+describe('Monday course report', () => {
+  const monday = new Date('2026-11-30T03:30:00Z'); // 9:00 AM IST
+  const never = async () => false;
+
+  function mondayMake(updatedBy: string | null = 'adm') {
+    const m = make();
+    const members: Record<string, any[]> = {
+      b55: [{ id: 'a', firstName: 'Asha', lastName: 'K', createdAt: joined }],
+      b56: [{ id: 'b', firstName: 'Bala', lastName: null, createdAt: joined }],
+      b54: [{ id: 'old', firstName: 'Old', lastName: null, createdAt: joined }],
+    };
+    m.db.member.findMany = async ({ where }: any) => members[where.batchId] ?? [];
+    m.db.batch = {
+      findMany: async () => [
+        { id: 'b54', name: 'TBT Batch 54' }, { id: 'b55', name: 'TBT Batch - 55' }, { id: 'b56', name: 'TBT Batch - 56' },
+      ],
+    };
+    const raw = m.db.$queryRawUnsafe;
+    m.db.$queryRawUnsafe = async (sql: string, ...v: any[]) =>
+      sql.includes('scheduled_job_settings') ? [{ updated_by: updatedBy }] : raw(sql, ...v);
+    return m;
+  }
+
+  it('covers batch 55 and above', () => {
+    expect(['TBT Batch - 55', 'TBT Batch - 56', 'Batch 100', 'TBT Batch 54', 'Batch - 53', 'Alumni 2026'].map(getsMondayReport))
+      .toEqual([true, true, true, false, false, false]);
+    expect(batchNumber('TBT Batch - 56 (2026)')).toBe(56);
+  });
+
+  it('sends the week that has just ended, once, from the admin who switched it on', async () => {
+    const { s, fastify, send } = mondayMake();
+    const preview = await previewMondayCourseReports(fastify, monday);
+    expect(preview.count).toBe(2);
+    expect(preview.notes[0]).toBe('TBT Batch - 55: 1 to send, 0 already sent, 0 skipped.');
+    expect(s.messages).toEqual([]);
+    expect(await runMondayCourseReports(fastify, 'k', monday, never)).toEqual({ sent: 2, skipped: 0, failed: 0 });
+    expect(s.messages.map((m) => [m.memberId, m.senderId])).toEqual([['a', 'adm'], ['b', 'adm']]);
+    expect(s.messages[0].body).toContain('(23 Nov to 29 Nov)');
+    expect(await runMondayCourseReports(fastify, 'k', monday, never)).toEqual({ sent: 0, skipped: 2, failed: 0 });
+    // Sending by hand later that week does not repeat it.
+    expect((await send(['a', 'b'])).sent).toBe(0);
+    expect(s.messages).toHaveLength(2);
+  });
+
+  it('stops when switched off', async () => {
+    const { s, fastify } = mondayMake();
+    expect(await runMondayCourseReports(fastify, 'k', monday, async () => true)).toMatchObject({ sent: 0, stoppedEarly: true });
+    expect(s.messages).toEqual([]);
+  });
+
+  it('sends nothing without an admin to send from', async () => {
+    const { s, fastify } = mondayMake(null);
+    await expect(runMondayCourseReports(fastify, 'k', monday, never)).rejects.toThrow('No admin');
+    expect(s.messages).toEqual([]);
+  });
+});
 
 describe('batch course reports', () => {
   it('previews without writing', async () => {
