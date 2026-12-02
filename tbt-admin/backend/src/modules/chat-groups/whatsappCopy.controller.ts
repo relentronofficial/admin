@@ -31,21 +31,23 @@ export async function adminGetWhatsappCopyHandler(req: FastifyRequest<{ Params: 
   if (!g[0]) return fail(reply, 404, 'NOT_FOUND', 'Group not found.');
 
   const templates = await prisma.$queryRawUnsafe<Array<{
-    id: string; body: string; status: string | null; reason: string | null; template_name: string | null;
+    id: string; body: string; status: string | null; reason: string | null; template_name: string | null; category: string | null;
   }>>(
-    `SELECT s.id, s.body, t.status, t.reason, t.template_name
+    `SELECT s.id, s.body, t.status, t.reason, t.template_name, t.category
      FROM chat_group_scheduled_messages s
      LEFT JOIN whatsapp_group_templates t ON t.schedule_id = s.id
      WHERE s.group_id = $1::uuid`,
     groupId,
   );
   // Counts for each message's latest WhatsApp run.
-  const runs = await prisma.$queryRawUnsafe<Array<{ schedule_id: string; run_date: string; status: string; n: number }>>(
-    `SELECT w.schedule_id, to_char(w.run_date, 'YYYY-MM-DD') AS run_date, w.status, COUNT(*)::int AS n
+  const runs = await prisma.$queryRawUnsafe<Array<{
+    schedule_id: string; run_date: string; status: string; delivery_status: string | null; n: number;
+  }>>(
+    `SELECT w.schedule_id, to_char(w.run_date, 'YYYY-MM-DD') AS run_date, w.status, w.delivery_status, COUNT(*)::int AS n
      FROM whatsapp_group_sends w
      WHERE w.group_id = $1::uuid
        AND w.run_date = (SELECT MAX(x.run_date) FROM whatsapp_group_sends x WHERE x.schedule_id = w.schedule_id)
-     GROUP BY w.schedule_id, w.run_date, w.status`,
+     GROUP BY w.schedule_id, w.run_date, w.status, w.delivery_status`,
     groupId,
   );
   const errors = await prisma.$queryRawUnsafe<Array<{ schedule_id: string; error: string }>>(
@@ -59,7 +61,16 @@ export async function adminGetWhatsappCopyHandler(req: FastifyRequest<{ Params: 
   const messages = templates.map((t) => {
     const mine = runs.filter((r) => r.schedule_id === t.id);
     const counts = { queued: 0, sending: 0, sent: 0, failed: 0, missed: 0 } as Record<string, number>;
-    for (const r of mine) counts[r.status] = (counts[r.status] ?? 0) + r.n;
+    // What WhatsApp did with the ones zacx accepted.
+    const delivery = { pending: 0, delivered: 0, read: 0, failed: 0 };
+    for (const r of mine) {
+      counts[r.status] = (counts[r.status] ?? 0) + r.n;
+      if (r.status !== 'sent') continue;
+      if (r.delivery_status === 'read') delivery.read += r.n;
+      else if (r.delivery_status === 'delivered') delivery.delivered += r.n;
+      else if (r.delivery_status === 'failed') delivery.failed += r.n;
+      else delivery.pending += r.n;
+    }
     const body = templateBodyFor(t.body);
     return {
       scheduleId: t.id,
@@ -67,6 +78,9 @@ export async function adminGetWhatsappCopyHandler(req: FastifyRequest<{ Params: 
       templateStatus: t.status ?? (body.ok ? 'NONE' : 'TOO_LONG'),
       templateReason: t.reason ?? (body.ok ? null : body.reason),
       templateName: t.template_name || null,
+      /** WhatsApp's category: UTILITY, or MARKETING when WhatsApp moved it (limited delivery). */
+      templateCategory: t.category ?? null,
+      delivery,
       lastRunDate: mine[0]?.run_date ?? null,
       counts,
       lastError: errorOf.get(t.id) ?? null,

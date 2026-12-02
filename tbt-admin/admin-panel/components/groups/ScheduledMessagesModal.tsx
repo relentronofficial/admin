@@ -395,6 +395,19 @@ function WhatsappLine({ m, onSendNow, sending }: { m: WhatsappCopyMessage; onSen
           </button>
         )}
       </div>
+      {c.sent > 0 && m.delivery && (
+        <p className="text-[#808080] mt-1">
+          On phones: {m.delivery.delivered + m.delivery.read} delivered ({m.delivery.read} read)
+          {m.delivery.failed > 0 && <span className="text-red-400">, {m.delivery.failed} not delivered</span>}
+          {m.delivery.pending > 0 && `, ${m.delivery.pending} not confirmed yet`}
+        </p>
+      )}
+      {m.templateCategory === "MARKETING" && (
+        <p className="text-amber-400 mt-1">
+          WhatsApp classed this template as marketing, so it may hold back delivery to members who get many
+          marketing messages, and each one costs more.
+        </p>
+      )}
       {(m.templateReason || m.lastError) && (
         <p className="text-amber-400 mt-1">{m.templateReason || m.lastError}</p>
       )}

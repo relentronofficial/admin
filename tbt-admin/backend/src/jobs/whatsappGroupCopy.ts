@@ -31,7 +31,12 @@ import {
   templateNameFor,
   type TemplateStatus,
 } from '../lib/whatsappGroupCopyLogic.js';
-import { createWhatsappTemplate, findWhatsappTemplate, sendWhatsappTemplateDetailed } from '../lib/whatsapp.js';
+import {
+  createWhatsappTemplate,
+  findWhatsappTemplate,
+  getWhatsappMessageStatus,
+  sendWhatsappTemplateDetailed,
+} from '../lib/whatsapp.js';
 
 interface Db {
   $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
@@ -42,14 +47,25 @@ export interface WhatsappApi {
   create: typeof createWhatsappTemplate;
   find: typeof findWhatsappTemplate;
   send: typeof sendWhatsappTemplateDetailed;
+  status: typeof getWhatsappMessageStatus;
 }
-const realApi: WhatsappApi = { create: createWhatsappTemplate, find: findWhatsappTemplate, send: sendWhatsappTemplateDetailed };
+const realApi: WhatsappApi = {
+  create: createWhatsappTemplate,
+  find: findWhatsappTemplate,
+  send: sendWhatsappTemplateDetailed,
+  status: getWhatsappMessageStatus,
+};
 
 const INTERVAL_MS = 30_000;
 const CHECK_EVERY_MS = 2 * 60_000;
 const RETRY_ERROR_MS = 5 * 60_000;
 const TEMPLATE_CALLS_PER_TICK = 10;
 const SENDS_PER_TICK = 40;
+/** Approved templates are re-read now and then: WhatsApp may pause one or change its category. */
+const RECHECK_APPROVED_MS = 30 * 60_000;
+const DELIVERY_CHECK_MS = 3 * 60_000;
+const DELIVERY_WATCH_DAYS = 3;
+const DELIVERY_CHECKS_PER_TICK = 60;
 
 /** Who gets a group's WhatsApp copies: the linked batch's members, else the group's members. */
 const RECIPIENTS_SQL = `
@@ -152,7 +168,8 @@ export async function syncTemplates(db: Db, now: Date, api: WhatsappApi = realAp
       else await saveTemplate(db, now, r.id, name, 'ERROR', `WhatsApp template could not be created: ${made.error}`.slice(0, 500));
       continue;
     }
-    if (r.status === 'PENDING' && age >= CHECK_EVERY_MS) {
+    const recheck = (r.status === 'APPROVED' || r.status === 'PAUSED') && age >= RECHECK_APPROVED_MS;
+    if ((r.status === 'PENDING' && age >= CHECK_EVERY_MS) || recheck) {
       calls++;
       const found = await api.find(name);
       if (!found.ok) {
@@ -160,6 +177,11 @@ export async function syncTemplates(db: Db, now: Date, api: WhatsappApi = realAp
       } else {
         const status = found.data ? asStatus(found.data.status) : 'PENDING';
         await saveTemplate(db, now, r.id, name, status, found.data?.reason ?? null);
+        if (found.data?.category) {
+          await db.$executeRawUnsafe(
+            `UPDATE whatsapp_group_templates SET category = $2 WHERE schedule_id = $1::uuid`, r.id, found.data.category,
+          );
+        }
       }
     }
   }
@@ -221,6 +243,35 @@ export async function sendQueued(db: Db, now: Date, api: WhatsappApi = realApi):
   return sent;
 }
 
+/**
+ * Reads what WhatsApp did with sent copies (zacx accepting a send does not
+ * mean it reached the phone). Watched for a few days, until read or failed.
+ */
+export async function checkDelivery(db: Db, now: Date, api: WhatsappApi = realApi): Promise<number> {
+  const rows = await db.$queryRawUnsafe<Array<{ id: string; message_id: string }>>(
+    `SELECT id, message_id FROM whatsapp_group_sends
+     WHERE status = 'sent' AND message_id IS NOT NULL
+       AND sent_at > $1::timestamptz - make_interval(days => ${DELIVERY_WATCH_DAYS})
+       AND (delivery_status IS NULL OR delivery_status IN ('queued', 'sent', 'delivered'))
+       AND (delivery_checked_at IS NULL OR delivery_checked_at < $1::timestamptz - make_interval(secs => ${DELIVERY_CHECK_MS / 1000}))
+     ORDER BY delivery_checked_at ASC NULLS FIRST
+     LIMIT ${DELIVERY_CHECKS_PER_TICK}`,
+    now,
+  );
+  let checked = 0;
+  for (const r of rows) {
+    const res = await api.status(r.message_id);
+    const status = res.ok && ['queued', 'sent', 'delivered', 'read', 'failed'].includes(res.data.status) ? res.data.status : null;
+    await db.$executeRawUnsafe(
+      `UPDATE whatsapp_group_sends SET delivery_status = COALESCE($2, delivery_status), delivery_checked_at = $3::timestamptz
+       WHERE id = $1::uuid`,
+      r.id, status, now,
+    );
+    if (status) checked++;
+  }
+  return checked;
+}
+
 export function startWhatsappGroupCopyJob(fastify: FastifyInstance): void {
   if (!env.WABA_ACCESS_TOKEN || !env.WABA_FROM_NUMBER) {
     fastify.log.info('[whatsapp-copy] WhatsApp is not configured; group copies are off');
@@ -234,6 +285,7 @@ export function startWhatsappGroupCopyJob(fastify: FastifyInstance): void {
       const now = new Date();
       await syncTemplates(fastify.prisma, now);
       const sent = await sendQueued(fastify.prisma, now);
+      await checkDelivery(fastify.prisma, now);
       if (sent > 0) fastify.log.info(`[whatsapp-copy] sent ${sent} WhatsApp message(s)`);
     } catch (err) {
       fastify.log.warn({ err }, '[whatsapp-copy] sweep failed');
