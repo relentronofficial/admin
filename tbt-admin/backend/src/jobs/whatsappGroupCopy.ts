@@ -47,7 +47,7 @@ const realApi: WhatsappApi = { create: createWhatsappTemplate, find: findWhatsap
 
 const INTERVAL_MS = 30_000;
 const CHECK_EVERY_MS = 2 * 60_000;
-const RETRY_ERROR_MS = 30 * 60_000;
+const RETRY_ERROR_MS = 5 * 60_000;
 const TEMPLATE_CALLS_PER_TICK = 10;
 const SENDS_PER_TICK = 40;
 
