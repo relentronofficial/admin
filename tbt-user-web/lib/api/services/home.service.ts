@@ -3,19 +3,40 @@
 
 export interface HomeDetails {
   fullName: string;
-  businessName: string;
-  state: string;
+  email: string;
   city: string;
+  currentLocation: string;
+}
+
+/** Answers to the survey questions; only the ones shown are sent. */
+export interface HomeSurvey {
+  stage: string;
+  describes?: string;
+  interest?: string;
+  idea?: string;
+  productType?: string;
+  productDetail?: string;
+  serviceType?: string;
+  serviceDetail?: string;
+  coachingType?: string;
+  coachingDetail?: string;
+  revenue?: string;
 }
 
 export interface HomeProfile extends HomeDetails {
+  survey: HomeSurvey;
   path: string | null;
+}
+
+export interface HomeAnswers extends HomeDetails {
+  survey: HomeSurvey;
+  utm: Record<string, string> | null;
 }
 
 export interface HomePerson {
   phone: string;
   isMember: boolean;
-  /** Null until all four details are known. */
+  /** Null until the questions are answered. */
   profile: HomeProfile | null;
   /** What we already know, to start the form with. */
   details: Partial<HomeDetails>;
@@ -44,7 +65,7 @@ export const homeService = {
   me: () => call<HomePerson | null>("GET", "/me"),
   sendCode: (phone: string) => call<{ phone: string }>("POST", "/code", { phone }),
   verify: (phone: string, code: string) => call<HomePerson>("POST", "/verify", { phone, code }),
-  saveProfile: (details: HomeDetails) => call<HomePerson>("PUT", "/profile", details),
+  saveProfile: (answers: HomeAnswers) => call<HomePerson>("PUT", "/profile", answers),
   savePath: (path: string) => call<{ path: string }>("PUT", "/path", { path }),
   logout: () => call<null>("POST", "/logout", {}),
 };

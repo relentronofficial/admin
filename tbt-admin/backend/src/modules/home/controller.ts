@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { sendOtp as sendOtpSms } from '../../lib/msg91.js';
 import { checkOtpRateLimit, generateOtp, storeOtp, verifyAndConsumeOtp } from '../../lib/otp.js';
 import { normalizePhone, phoneLookupVariants } from '../../lib/phoneNumber.js';
+import { aboutSchema, cleanSurvey, cleanUtm, type HomeAbout, type HomeSurvey } from '../../lib/homeSurvey.js';
 import { checkRateLimit } from '../../lib/rateLimit.js';
 import { sendOtpWhatsapp } from '../../lib/whatsapp.js';
 
@@ -17,14 +18,6 @@ const CHECKS_PER_PHONE = 10;
 const CHECKS_WINDOW_SEC = 300;
 const BLOCKED_STATUSES = ['inactive', 'suspended', 'paused'];
 
-const line = (max: number) =>
-  z.string().transform((s) => s.trim().replace(/\s+/g, ' ')).pipe(z.string().min(1).max(max));
-const profileSchema = z.object({
-  fullName: line(100).refine((s) => /\p{L}/u.test(s)),
-  businessName: line(100),
-  state: line(100),
-  city: line(100),
-});
 const pathSchema = z.object({ path: z.enum(['E-commerce', 'Service', 'CoachX']) });
 const listSchema = z.object({
   search: z.string().trim().max(100).optional().catch(undefined),
@@ -32,7 +25,7 @@ const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).catch(25),
 });
 
-type Profile = z.infer<typeof profileSchema>;
+type Profile = HomeAbout & { survey: HomeSurvey; path: string | null };
 
 const redisOf = (f: FastifyInstance): any => (f as any).redis ?? null;
 const ok = (reply: FastifyReply, data: unknown) =>
@@ -74,53 +67,51 @@ async function memberByPhone(prisma: any, phone: string) {
   });
 }
 
-async function saveSignup(prisma: any, phone: string, p: Profile, memberId: string | null, replace: boolean) {
-  const onConflict = replace
-    ? `UPDATE SET full_name = EXCLUDED.full_name, business_name = EXCLUDED.business_name, state = EXCLUDED.state,
-         city = EXCLUDED.city, member_id = EXCLUDED.member_id, updated_at = NOW(), last_seen_at = NOW()`
-    : 'NOTHING';
+async function saveSignup(
+  prisma: any, phone: string, about: HomeAbout, survey: HomeSurvey, utm: Record<string, string> | null, memberId: string | null,
+) {
   await prisma.$executeRawUnsafe(
-    `INSERT INTO home_signups (phone_e164, full_name, business_name, state, city, member_id)
-     VALUES ($1, $2, $3, $4, $5, $6::uuid)
-     ON CONFLICT (phone_e164) DO ${onConflict}`,
-    phone, p.fullName, p.businessName, p.state, p.city, memberId,
+    `INSERT INTO home_signups (phone_e164, full_name, email, city, current_location, survey, utm, member_id, survey_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::uuid, NOW())
+     ON CONFLICT (phone_e164) DO UPDATE SET full_name = EXCLUDED.full_name, email = EXCLUDED.email,
+       city = EXCLUDED.city, current_location = EXCLUDED.current_location, survey = EXCLUDED.survey,
+       utm = COALESCE(EXCLUDED.utm, home_signups.utm), member_id = EXCLUDED.member_id,
+       survey_at = NOW(), updated_at = NOW(), last_seen_at = NOW()`,
+    phone, about.fullName, about.email, about.city, about.currentLocation,
+    JSON.stringify(survey), utm ? JSON.stringify(utm) : null, memberId,
   );
 }
 
 type Person =
   | { blocked: string }
-  | { phone: string; isMember: boolean; profile: (Profile & { path: string | null }) | null; details: Partial<Profile> };
+  | { phone: string; isMember: boolean; profile: Profile | null; details: Partial<HomeAbout> };
 
 /**
- * Who this phone is to /home. `profile` is set once all four details are
- * known: saved here before, or already on the person's TBT account. Otherwise
- * `details` carries the ones we have, to start the form with.
+ * Who this phone is to /home. `profile` is set once the questions are answered.
+ * Until then `details` carries what we already know, to start the form with.
  */
 async function loadPerson(prisma: any, phone: string): Promise<Person> {
   const member = await memberByPhone(prisma, phone);
   if (member && BLOCKED_STATUSES.includes(member.status)) return { blocked: member.status };
 
-  const find = async () => (await prisma.$queryRawUnsafe(
+  const saved = (await prisma.$queryRawUnsafe(
     `UPDATE home_signups SET last_seen_at = NOW() WHERE phone_e164 = $1
-     RETURNING full_name AS "fullName", business_name AS "businessName", state, city, path`,
+     RETURNING full_name AS "fullName", email, city, current_location AS "currentLocation", survey, path,
+               survey_at IS NOT NULL AS answered`,
     phone,
   ))[0];
-  let saved = await find();
+  if (saved?.answered) {
+    const { answered: _answered, ...profile } = saved;
+    return { phone, isMember: !!member, profile, details: {} };
+  }
   const clean = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   const details = {
-    fullName: clean([member?.firstName, member?.lastName].filter(Boolean).join(' ')),
-    businessName: clean(member?.businessName),
-    state: clean(member?.state),
-    city: clean(member?.city),
+    fullName: clean(saved?.fullName) || clean([member?.firstName, member?.lastName].filter(Boolean).join(' ')),
+    email: clean(saved?.email),
+    city: clean(saved?.city) || clean(member?.city),
+    currentLocation: '',
   };
-  if (!saved) {
-    const known = profileSchema.safeParse(details);
-    if (known.success) {
-      await saveSignup(prisma, phone, known.data, member?.id ?? null, false);
-      saved = await find();
-    }
-  }
-  return { phone, isMember: !!member, profile: saved ?? null, details: saved ? {} : details };
+  return { phone, isMember: !!member, profile: null, details };
 }
 
 const blockedMessage = (status: string) => `Account is ${status}. Please contact admin.`;
@@ -216,9 +207,12 @@ async function requirePerson(req: FastifyRequest, reply: FastifyReply) {
 export async function saveProfileHandler(req: FastifyRequest, reply: FastifyReply) {
   const person = await requirePerson(req, reply);
   if (!person) return reply;
-  const parsed = profileSchema.safeParse(req.body);
-  if (!parsed.success) return fail(reply, 400, 'Please fill in your full name, business name, state and city.');
-  await saveSignup(req.server.prisma, person.phone, parsed.data, person.memberId, true);
+  const body = (req.body ?? {}) as any;
+  const about = aboutSchema.safeParse(body);
+  if (!about.success) return fail(reply, 400, 'Please fill in your name, email, city and current location.');
+  const survey = cleanSurvey(body.survey);
+  if (!survey) return fail(reply, 400, 'Please answer the questions marked as required.');
+  await saveSignup(req.server.prisma, person.phone, about.data, survey, cleanUtm(body.utm), person.memberId);
   return ok(reply, await loadPerson(req.server.prisma, person.phone));
 }
 
@@ -232,7 +226,7 @@ export async function savePathHandler(req: FastifyRequest, reply: FastifyReply) 
     `UPDATE home_signups SET path = $2, updated_at = NOW() WHERE phone_e164 = $1`,
     person.phone, parsed.data.path,
   );
-  if (!changed) return fail(reply, 409, 'Please fill in your details first.');
+  if (!changed) return fail(reply, 409, 'Please answer the questions first.');
   return ok(reply, { path: parsed.data.path });
 }
 
@@ -248,11 +242,13 @@ export async function logoutHandler(req: FastifyRequest, reply: FastifyReply) {
 export async function listSignupsHandler(req: FastifyRequest, reply: FastifyReply) {
   const { search, page, limit } = listSchema.parse(req.query ?? {});
   const like = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null;
-  const where = `($1::text IS NULL OR full_name ILIKE $1 OR business_name ILIKE $1 OR phone_e164 ILIKE $1 OR city ILIKE $1 OR state ILIKE $1)`;
+  const where = `($1::text IS NULL OR full_name ILIKE $1 OR business_name ILIKE $1 OR phone_e164 ILIKE $1 OR city ILIKE $1
+    OR state ILIKE $1 OR email ILIKE $1 OR current_location ILIKE $1)`;
   const db = req.server.prisma;
   const [rows, count] = await Promise.all([
     db.$queryRawUnsafe<any[]>(
       `SELECT phone_e164 AS phone, full_name AS "fullName", business_name AS "businessName", state, city, path,
+              email, current_location AS "currentLocation", survey, utm, survey_at AS "surveyAt",
               member_id::text AS "memberId", created_at AS "createdAt", last_seen_at AS "lastSeenAt"
          FROM home_signups WHERE ${where}
         ORDER BY created_at DESC, phone_e164 LIMIT $2::int OFFSET $3::int`,

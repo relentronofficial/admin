@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowDown, Check } from "lucide-react";
 import { homeService, type HomeProfile } from "@/lib/api/services/home.service";
 import { MemberCard } from "./MemberCard";
+import { aboutLine, PLANNING } from "./homeProfile";
 
 const PATHS = [
   {
@@ -63,7 +64,7 @@ export function HomeLanding({ profile, isMember, onSignOut }: Props) {
   };
   const firstName = profile.fullName.split(" ")[0];
   const next = [
-    { title: "You told us about your business", text: `${profile.businessName}, ${profile.city}` },
+    { title: "You told us about your business", text: `${aboutLine(profile.survey)}, ${profile.city}` },
     { title: "Our team places you in a batch", text: "We check your details and match you with a mentor." },
     { title: "Day 1 begins", text: "Your first task opens here on your home page." },
   ];
@@ -87,7 +88,7 @@ export function HomeLanding({ profile, isMember, onSignOut }: Props) {
           <div className="min-w-0">
             <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
             <h1 className="mt-3 text-[38px] sm:text-[52px] lg:text-[60px] leading-[1.05] font-black text-balance break-words">
-              {`Let’s grow ${profile.businessName}.`}
+              {profile.survey.stage === PLANNING ? "Let’s start your business." : "Let’s grow your business."}
             </h1>
             <p className="mt-6 max-w-[46ch] text-[17px] leading-relaxed text-white/75">
               Mentors, daily tasks and a tribe of Tamil business owners, all working on your next step.
@@ -101,7 +102,7 @@ export function HomeLanding({ profile, isMember, onSignOut }: Props) {
             </a>
           </div>
           <div className="min-w-0 lg:justify-self-end w-full max-w-[420px]">
-            <MemberCard details={profile} path={path ?? undefined} />
+            <MemberCard name={profile.fullName} line={aboutLine(profile.survey)} place={profile.city} path={path ?? undefined} />
           </div>
         </section>
 

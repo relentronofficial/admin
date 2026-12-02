@@ -1,10 +1,15 @@
 "use client";
 
-import type { HomeDetails } from "./homeProfile";
+interface Props {
+  name: string;
+  /** What they do, from their answers. */
+  line: string;
+  place: string;
+  path?: string;
+}
 
-/** The tribe card: fills in as the member types, then greets them on the page. */
-export function MemberCard({ details, path }: { details: HomeDetails; path?: string }) {
-  const place = [details.city, details.state].filter(Boolean).join(", ");
+/** The tribe card: fills in as the person answers, then greets them on the page. */
+export function MemberCard({ name, line, place, path }: Props) {
   return (
     <div
       className="relative w-full max-w-[420px] aspect-[1.6] rounded-2xl overflow-hidden border border-white/15 p-5 sm:p-6 flex flex-col justify-between text-white"
@@ -19,13 +24,11 @@ export function MemberCard({ details, path }: { details: HomeDetails; path?: str
         {path && <p className="text-[12px] font-bold rounded-full bg-black/40 px-3 py-1">{path}</p>}
       </div>
       <div className="relative min-w-0">
-        <p className={`text-[22px] sm:text-[26px] leading-tight font-extrabold truncate ${details.fullName ? "" : "text-white/60"}`}>
-          {details.fullName || "Your name"}
+        <p className={`text-[22px] sm:text-[26px] leading-tight font-extrabold truncate ${name.trim() ? "" : "text-white/60"}`}>
+          {name.trim() || "Your name"}
         </p>
-        <p className={`mt-1 text-[15px] truncate ${details.businessName ? "text-white/90" : "text-white/60"}`}>
-          {details.businessName || "Your business"}
-        </p>
-        <p className={`mt-3 text-[13px] truncate ${place ? "text-white/80" : "text-white/60"}`}>{place || "City, State"}</p>
+        <p className={`mt-1 text-[15px] truncate ${line ? "text-white/90" : "text-white/60"}`}>{line || "Your business"}</p>
+        <p className={`mt-3 text-[13px] truncate ${place.trim() ? "text-white/80" : "text-white/60"}`}>{place.trim() || "Your city"}</p>
       </div>
     </div>
   );

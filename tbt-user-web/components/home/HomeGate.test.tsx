@@ -17,20 +17,21 @@ import { HomeGate } from "./HomeGate";
 
 const PHONE = "+919876543210";
 const newPerson = { phone: PHONE, isMember: false, profile: null, details: {} };
-const profile = { fullName: "Priya Kumar", businessName: "Priya Foods", state: "Tamil Nadu", city: "Madurai", path: null };
+const survey = { stage: "I just started (0–6 months)", describes: "I sell a product" };
+const profile = { fullName: "Priya Kumar", email: "p@x.in", city: "Madurai", currentLocation: "Madurai", survey, path: null };
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
+  window.history.replaceState(null, "", "/home?utm_source=meta&utm_campaign=dec&other=x");
+  sessionStorage.clear();
   api.post.mockReset();
-  api.get.mockReset().mockImplementation(async (url: string) => ({
-    data: url.includes("/states") ? [{ name: "Tamil Nadu", isoCode: "TN" }] : ["Chennai", "Madurai"],
-  }));
+  api.get.mockReset();
   home.me.mockReset().mockResolvedValue(null);
   home.sendCode.mockReset().mockResolvedValue({ phone: PHONE });
   home.verify.mockReset().mockResolvedValue(newPerson);
   home.saveProfile
     .mockReset()
-    .mockImplementation(async (d: any) => ({ ...newPerson, profile: { ...d, path: null } }));
+    .mockImplementation(async ({ utm: _utm, ...d }: any) => ({ ...newPerson, profile: { ...d, path: null } }));
   home.savePath.mockReset().mockResolvedValue({});
   home.logout.mockReset().mockResolvedValue(null);
 });
@@ -50,7 +51,7 @@ async function toDetails() {
   await toCode();
   type("6-digit code", "123456");
   press("Continue");
-  await screen.findByText("Tell us about you");
+  await screen.findByText("Help Us To Understand You Better");
 }
 
 describe("/home sign-in", () => {
@@ -97,28 +98,67 @@ describe("/home sign-in", () => {
     expect(home.sendCode).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for all four details, saves them, opens the page and signs out", async () => {
+  it("asks page 1, then the page 2 questions for a product seller, saves them, opens the page and signs out", async () => {
     await toDetails();
-    press("Enter TBT");
-    for (const m of ["Enter your full name", "Enter your business name", "Choose your state", "Choose your city"]) {
-      expect(screen.getByText(m)).toBeTruthy();
-    }
-    type("Full name", "  Priya   Kumar ");
-    type("Business name", "Priya Foods");
-    await waitFor(() => screen.getByText("Tamil Nadu"));
-    type("State", "Tamil Nadu");
-    await waitFor(() => screen.getByText("Madurai"));
-    type("City", "Madurai");
+    press("Next");
+    expect(screen.getAllByText("This field is required")).toHaveLength(4);
+    expect(screen.getAllByText("Please choose one")).toHaveLength(2);
+    expect(home.saveProfile).not.toHaveBeenCalled();
+    type("Name *", "  Priya   Kumar ");
+    type("Email *", "Priya@X.in");
+    type("City *", "Madurai");
+    type("Current Location *", "Madurai");
+    type("What stage are you currently in? *", "I just started (0–6 months)");
+    type("What best describes you? *", "I sell a product");
+    press("Next");
+    await screen.findByText("A little more about you");
+    expect(screen.queryByLabelText("Please describe your product in detail")).toBeNull();
+    expect(screen.queryByLabelText(/What type of service/)).toBeNull();
+    type("What type of product do you sell?", "Others");
+    type("Please describe your product in detail", "Millet snacks");
+    type("What was your approximate revenue last month?", "Below ₹25,000");
     press("Enter TBT");
     await screen.findByText("Vanakkam, Priya");
     expect(home.saveProfile).toHaveBeenCalledWith({
-      fullName: "Priya Kumar", businessName: "Priya Foods", state: "Tamil Nadu", city: "Madurai",
+      fullName: "Priya Kumar", email: "priya@x.in", city: "Madurai", currentLocation: "Madurai",
+      survey: {
+        stage: "I just started (0–6 months)", describes: "I sell a product",
+        productType: "Others", productDetail: "Millet snacks", revenue: "Below ₹25,000",
+      },
+      utm: { utm_source: "meta", utm_campaign: "dec" },
     });
+    expect(screen.getByText("Let’s grow your business.")).toBeTruthy();
     expect(screen.getByText("What happens next")).toBeTruthy();
     press("Sign out");
     await screen.findByText("Enter your mobile number");
     expect(home.logout).toHaveBeenCalledTimes(1);
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("skips 'what best describes you' when planning, and asks what they want to start", async () => {
+    await toDetails();
+    type("Name *", "Anu");
+    type("Email *", "anu@x.in");
+    type("City *", "Salem");
+    type("Current Location *", "Salem");
+    type("What stage are you currently in? *", "I am planning to start");
+    expect(screen.queryByLabelText(/What best describes you/)).toBeNull();
+    press("Next");
+    await screen.findByText("A little more about you");
+    expect(screen.queryByLabelText(/revenue/)).toBeNull();
+    press("Enter TBT");
+    expect(screen.getByText("Please choose one")).toBeTruthy();
+    type("What are you interested in starting? *", "Freelancing");
+    press("Back");
+    expect((screen.getByLabelText("Name *") as HTMLInputElement).value).toBe("Anu");
+    press("Next");
+    await screen.findByText("A little more about you");
+    type("What specific idea or niche do you want to start?", "Logo design");
+    press("Enter TBT");
+    await screen.findByText("Let’s start your business.");
+    expect(home.saveProfile.mock.calls[0][0].survey).toEqual({
+      stage: "I am planning to start", interest: "Freelancing", idea: "Logo design",
+    });
   });
 
   it("opens straight away for someone already signed in, and keeps the chosen path", async () => {
@@ -142,15 +182,10 @@ describe("/home sign-in", () => {
   });
 
   it("starts the form with the details an existing member already gave", async () => {
-    home.verify.mockResolvedValue({
-      ...newPerson, isMember: true,
-      details: { fullName: "Arun", businessName: "", state: "tamil nadu", city: "Keeladi" },
-    });
+    home.verify.mockResolvedValue({ ...newPerson, isMember: true, details: { fullName: "Arun", city: "Erode", email: "" } });
     await toDetails();
-    expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe("Arun");
-    await waitFor(() => expect((screen.getByLabelText("State") as HTMLSelectElement).value).toBe("Tamil Nadu"));
-    // Not in the list, so it stays as typed text.
-    await waitFor(() => expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Keeladi"));
+    expect((screen.getByLabelText("Name *") as HTMLInputElement).value).toBe("Arun");
+    expect((screen.getByLabelText("City *") as HTMLInputElement).value).toBe("Erode");
     press("Change mobile number");
     await screen.findByText("Enter your mobile number");
     expect(home.logout).toHaveBeenCalled();
@@ -164,13 +199,28 @@ describe("/home sign-in", () => {
     await screen.findByText("Enter your mobile number");
   });
 
-  it("lets a member type a city that is not listed", async () => {
+  it("shows the matching type question for service and coaching", async () => {
     await toDetails();
-    await waitFor(() => screen.getByText("Tamil Nadu"));
-    type("State", "Tamil Nadu");
-    await waitFor(() => screen.getByText("My city is not listed"));
-    type("City", "__other__");
-    type("City", "Keeladi");
-    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Keeladi");
+    type("What stage are you currently in? *", "I've been running for 3+ years");
+    type("What best describes you? *", "I run coaching / training");
+    type("Name *", "Ravi");
+    type("Email *", "ravi@x.in");
+    type("City *", "Trichy");
+    type("Current Location *", "Trichy");
+    press("Next");
+    await screen.findByText("A little more about you");
+    type("What type of coaching or training do you offer?", "Other (Please specify Below)");
+    expect(screen.getByLabelText("Please describe your course or training program in detail")).toBeTruthy();
+    press("Back");
+    type("What best describes you? *", "I offer a service");
+    press("Next");
+    await screen.findByText("A little more about you");
+    expect(screen.queryByLabelText(/coaching or training/)).toBeNull();
+    expect(screen.getByLabelText("What type of service do you offer?")).toBeTruthy();
+    press("Enter TBT");
+    await screen.findByText("Vanakkam, Ravi");
+    expect(home.saveProfile.mock.calls[0][0].survey).toEqual({
+      stage: "I've been running for 3+ years", describes: "I offer a service",
+    });
   });
 });
