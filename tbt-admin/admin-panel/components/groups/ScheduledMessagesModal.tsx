@@ -37,9 +37,11 @@ import {
   useAdminSendWhatsappNow,
   useAdminSetWhatsappCopy,
   useAdminWhatsappCopy,
+  useAdminWhatsappSends,
   type AdminChatGroup,
   type WhatsappCopyInfo,
   type WhatsappCopyMessage,
+  type WhatsappSendResult,
   type ScheduleFrequency,
   type ScheduledGroupMessage,
 } from "@/lib/hooks/useChatGroups";
@@ -307,6 +309,7 @@ export function ScheduledMessagesModal({ group, onClose }: Props) {
                     )}
                     {wa?.enabled && waOf.get(s.id) && (
                       <WhatsappLine
+                        groupId={group.id}
                         m={waOf.get(s.id)!}
                         onSendNow={() => sendOnWhatsappNow(s)}
                         sending={sendWaNow.isPending && sendWaNow.variables === s.id}
@@ -367,7 +370,67 @@ const WA_STATUS: Record<string, { label: string; cls: string }> = {
   TOO_LONG: { label: "Too long for WhatsApp", cls: "text-red-400" },
 };
 
-function WhatsappLine({ m, onSendNow, sending }: { m: WhatsappCopyMessage; onSendNow: () => void; sending: boolean }) {
+const RESULT: Record<WhatsappSendResult, { label: string; cls: string }> = {
+  not_delivered: { label: "Not delivered", cls: "text-red-400" },
+  failed: { label: "Failed", cls: "text-red-400" },
+  missed: { label: "Missed", cls: "text-red-400" },
+  waiting: { label: "Waiting", cls: "text-amber-400" },
+  not_confirmed: { label: "Not confirmed yet", cls: "text-amber-400" },
+  delivered: { label: "Delivered", cls: "text-emerald-400" },
+  read: { label: "Read", cls: "text-emerald-400" },
+};
+const NOT_REACHED: WhatsappSendResult[] = ["not_delivered", "failed", "missed"];
+
+/** Members and what happened to their WhatsApp copy; the ones it did not reach first. */
+function WhatsappSendsList({ groupId, scheduleId }: { groupId: string; scheduleId: string }) {
+  const { data: rows = [], isLoading, isError } = useAdminWhatsappSends(groupId, scheduleId);
+  const [all, setAll] = useState(false);
+  if (isLoading) return <p className="text-[#606060] mt-2">Loading…</p>;
+  if (isError) return <p className="text-red-400 mt-2">Couldn&apos;t load the list.</p>;
+  const notReached = rows.filter((r) => NOT_REACHED.includes(r.result));
+  const shown = all ? rows : notReached;
+  return (
+    <div className="mt-2 border-t border-[#2a2a2a] pt-2">
+      <div className="flex items-center gap-2 mb-1.5">
+        <span className="text-[#a0a0a0]">
+          {all ? `All ${rows.length} members` : `Not reached: ${notReached.length} of ${rows.length}`}
+          {rows[0] && ` · ${fmtDate(rows[0].runDate)}`}
+        </span>
+        <button onClick={() => setAll((v) => !v)} className="ml-auto text-[#dc2626] hover:underline">
+          {all ? "Only not reached" : "Show everyone"}
+        </button>
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-emerald-400">Everyone got it, or is still being confirmed.</p>
+      ) : (
+        <ul className="divide-y divide-[#222]">
+          {shown.map((r) => (
+            <li key={r.memberId} className="py-1 flex items-start gap-2">
+              <span className="text-[#d0d0d0] min-w-0 truncate">{r.name || "(no name)"}</span>
+              <span className="text-[#808080] tabular-nums">{r.phone}</span>
+              <span className={`ml-auto flex-shrink-0 ${RESULT[r.result].cls}`} title={r.error ?? undefined}>
+                {RESULT[r.result].label}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function WhatsappLine({
+  groupId,
+  m,
+  onSendNow,
+  sending,
+}: {
+  groupId: string;
+  m: WhatsappCopyMessage;
+  onSendNow: () => void;
+  sending: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   const st = WA_STATUS[m.templateStatus] ?? WA_STATUS.NONE;
   const c = m.counts;
   const any = c.queued + c.sending + c.sent + c.failed + c.missed > 0;
@@ -402,6 +465,12 @@ function WhatsappLine({ m, onSendNow, sending }: { m: WhatsappCopyMessage; onSen
           {m.delivery.pending > 0 && `, ${m.delivery.pending} not confirmed yet`}
         </p>
       )}
+      {any && (
+        <button onClick={() => setOpen((v) => !v)} className="mt-1 text-[#dc2626] hover:underline">
+          {open ? "Hide members" : "See who"}
+        </button>
+      )}
+      {open && <WhatsappSendsList groupId={groupId} scheduleId={m.scheduleId} />}
       {m.templateCategory === "MARKETING" && (
         <p className="text-amber-400 mt-1">
           WhatsApp classed this template as marketing, so it may hold back delivery to members who get many

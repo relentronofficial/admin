@@ -73,7 +73,7 @@ describe.skipIf(!RAW_URL)('WhatsApp group copies on Postgres', () => {
     url.searchParams.set('schema', SCHEMA);
     db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
     await run(`CREATE TABLE chat_groups (id UUID PRIMARY KEY, is_deleted BOOLEAN NOT NULL DEFAULT false, schedule_batch_id UUID)`);
-    await run(`CREATE TABLE members (id UUID PRIMARY KEY, phone TEXT, first_name TEXT, batch_id UUID,
+    await run(`CREATE TABLE members (id UUID PRIMARY KEY, phone TEXT, first_name TEXT, last_name TEXT, batch_id UUID,
                  status TEXT NOT NULL DEFAULT 'active', deleted_at TIMESTAMPTZ)`);
     await run(`CREATE TABLE chat_group_members (group_id UUID, member_id UUID, left_at TIMESTAMPTZ)`);
     await run(`CREATE TABLE chat_group_scheduled_messages (id UUID PRIMARY KEY, group_id UUID, body TEXT,
@@ -146,6 +146,12 @@ describe.skipIf(!RAW_URL)('WhatsApp group copies on Postgres', () => {
       `SELECT delivery_status FROM whatsapp_group_sends WHERE phone = '911'`,
     );
     expect(d[0].delivery_status).toBe('failed');
+    // The admin list: the member it did not reach comes first.
+    const { adminListWhatsappSendsHandler } = await import('../modules/chat-groups/whatsappCopy.controller.js');
+    let body: any = null;
+    const reply = { send: (b: unknown) => { body = b; return reply; }, status: () => reply } as never;
+    await adminListWhatsappSendsHandler({ params: { id: G, scheduleId: S }, query: {}, server: { prisma: db } } as never, reply);
+    expect(body.data.map((r: any) => [r.name, r.result])).toEqual([['Priya', 'not_delivered'], [null, 'failed']]);
   });
 
   it('makes a new template when the wording changes', async () => {

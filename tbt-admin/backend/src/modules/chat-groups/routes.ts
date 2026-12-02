@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   adminGetWhatsappCopyHandler,
+  adminListWhatsappSendsHandler,
   adminSendWhatsappNowHandler,
   adminSetWhatsappCopyHandler,
 } from './whatsappCopy.controller.js';
@@ -105,6 +106,7 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
       adminScope.get('/:id/whatsapp', adminGetWhatsappCopyHandler);
       adminScope.put('/:id/whatsapp', adminSetWhatsappCopyHandler);
       adminScope.post('/:id/scheduled-messages/:scheduleId/whatsapp-now', adminSendWhatsappNowHandler);
+      adminScope.get('/:id/scheduled-messages/:scheduleId/whatsapp-sends', adminListWhatsappSendsHandler);
     },
     { prefix: '/admin' },
   );

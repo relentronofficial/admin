@@ -563,3 +563,31 @@ export function useAdminSendWhatsappNow(groupId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: whatsappKey(groupId) }),
   });
 }
+
+export type WhatsappSendResult =
+  | "read" | "delivered" | "not_confirmed" | "not_delivered" | "failed" | "missed" | "waiting";
+
+export interface WhatsappSendRow {
+  memberId: string;
+  name: string | null;
+  phone: string;
+  runDate: string;
+  result: WhatsappSendResult;
+  error: string | null;
+  sentAt: string | null;
+}
+
+/** Each member's WhatsApp result for a message's latest day (or `date`), worst first. */
+export function useAdminWhatsappSends(groupId: string, scheduleId: string | null) {
+  return useQuery({
+    queryKey: [...whatsappKey(groupId), "sends", scheduleId],
+    enabled: !!scheduleId,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const res = await apiClient.get(
+        `/api/chat-groups/admin/${groupId}/scheduled-messages/${scheduleId}/whatsapp-sends`,
+      );
+      return (res as unknown as { data: WhatsappSendRow[] }).data ?? [];
+    },
+  });
+}

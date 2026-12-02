@@ -137,3 +137,57 @@ export async function adminSendWhatsappNowHandler(
   const queued = await queueWhatsappCopies(prisma, scheduleId, groupId, istDateOf(new Date()));
   return ok(reply, { queued });
 }
+
+/**
+ * Who got a message's WhatsApp copy on a day (default: its latest day), worst
+ * first, so the admin can see which members it did not reach.
+ */
+export async function adminListWhatsappSendsHandler(
+  req: FastifyRequest<{ Params: Params & { scheduleId: string }; Querystring: { date?: string } }>,
+  reply: FastifyReply,
+) {
+  const { id: groupId, scheduleId } = req.params;
+  const date = req.query?.date;
+  if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return fail(reply, 400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD.');
+  }
+  const rows = await req.server.prisma.$queryRawUnsafe<Array<{
+    member_id: string; name: string | null; phone: string; status: string;
+    delivery_status: string | null; error: string | null; sent_at: Date | null; run_date: string;
+  }>>(
+    `SELECT w.member_id, NULLIF(TRIM(CONCAT_WS(' ', m.first_name, m.last_name)), '') AS name, w.phone, w.status,
+            w.delivery_status, w.error, w.sent_at, to_char(w.run_date, 'YYYY-MM-DD') AS run_date
+     FROM whatsapp_group_sends w
+     LEFT JOIN members m ON m.id = w.member_id
+     WHERE w.schedule_id = $1::uuid AND w.group_id = $2::uuid
+       AND w.run_date = COALESCE($3::date,
+         (SELECT MAX(x.run_date) FROM whatsapp_group_sends x WHERE x.schedule_id = $1::uuid))
+     ORDER BY CASE
+       WHEN w.status IN ('failed', 'missed') OR w.delivery_status = 'failed' THEN 0
+       WHEN w.status IN ('queued', 'sending') OR w.delivery_status IS NULL OR w.delivery_status IN ('queued', 'sent') THEN 1
+       WHEN w.delivery_status = 'delivered' THEN 2 ELSE 3 END,
+       name NULLS LAST`,
+    scheduleId,
+    groupId,
+    date ?? null,
+  );
+  return ok(reply, rows.map((r) => {
+    // One outcome per member, in plain terms.
+    const result =
+      r.status === 'failed' || r.status === 'missed' ? r.status
+      : r.status !== 'sent' ? 'waiting'
+      : r.delivery_status === 'read' ? 'read'
+      : r.delivery_status === 'delivered' ? 'delivered'
+      : r.delivery_status === 'failed' ? 'not_delivered'
+      : 'not_confirmed';
+    return {
+      memberId: r.member_id,
+      name: r.name,
+      phone: r.phone,
+      runDate: r.run_date,
+      result,
+      error: r.error,
+      sentAt: r.sent_at,
+    };
+  }));
+}
