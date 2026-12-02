@@ -1,0 +1,148 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import apiClient from "../api/apiClient";
+
+// ZRM (Zero Rupee Marketing) workshop shown on /home. Backend: /api/home/admin/zrm/*.
+
+export interface ZrmBonusVideo {
+  id: string;
+  title: string;
+  bunnyVideoId: string | null;
+  embedUrl: string;
+  thumbnailUrl: string | null;
+  sortOrder: number;
+}
+
+export interface ZrmDay {
+  id: string;
+  dayNumber: number;
+  title: string;
+  description: string | null;
+  /** IST date YYYY-MM-DD and times HH:MM. */
+  date: string;
+  startTime: string;
+  endTime: string;
+  startsAt: string;
+  endsAt: string;
+  zoomJoinUrl: string | null;
+  zoomRecordingUrl: string | null;
+  recordingBunnyId: string | null;
+  recordingEmbedUrl: string | null;
+  bonusVideos: ZrmBonusVideo[];
+}
+
+export interface ZrmRun {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  isLive: boolean;
+  createdAt: string;
+  /** People with an answer or attendance mark in this run. */
+  people: number;
+  days: ZrmDay[];
+}
+
+export interface ZrmDayInput {
+  title: string;
+  description: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  zoomJoinUrl: string;
+  zoomRecordingUrl: string;
+  recordingBunnyId: string | null;
+  recordingEmbedUrl: string | null;
+}
+
+export interface ZrmRunInput {
+  title: string;
+  subtitle: string;
+  days: ZrmDayInput[];
+}
+
+export interface ZrmAttendanceRow {
+  phone: string;
+  fullName: string;
+  city: string | null;
+  email: string | null;
+  signedUpAt: string;
+  days: Array<{ dayId: string; dayNumber: number; answer: "yes" | "no" | null; completed: boolean; verified: boolean }>;
+}
+
+export interface ZrmBonusInput {
+  title: string;
+  embedUrl: string;
+  bunnyVideoId?: string | null;
+  thumbnailUrl?: string | null;
+}
+
+const BASE = "/api/home/admin/zrm";
+const RUNS_KEY = ["zrm", "runs"];
+
+export const useZrmRuns = () =>
+  useQuery({
+    queryKey: RUNS_KEY,
+    queryFn: async () => ((await apiClient.get(`${BASE}/runs`)) as unknown as { data: ZrmRun[] }).data,
+  });
+
+function useRunsMutation<T>(fn: (v: T) => Promise<unknown>, alsoInvalidate: string[][] = []) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: RUNS_KEY });
+      for (const k of alsoInvalidate) void qc.invalidateQueries({ queryKey: k });
+    },
+  });
+}
+
+export const useSaveZrmRun = () =>
+  useRunsMutation(({ id, body }: { id?: string; body: ZrmRunInput }) =>
+    id ? apiClient.put(`${BASE}/runs/${id}`, body) : apiClient.post(`${BASE}/runs`, body),
+  );
+
+export const useDeleteZrmRun = () => useRunsMutation((id: string) => apiClient.delete(`${BASE}/runs/${id}`));
+
+export const useSetZrmRunLive = () =>
+  useRunsMutation(({ id, live }: { id: string; live: boolean }) => apiClient.post(`${BASE}/runs/${id}/live`, { live }));
+
+export const useAddZrmBonus = () =>
+  useRunsMutation(({ dayId, body }: { dayId: string; body: ZrmBonusInput }) =>
+    apiClient.post(`${BASE}/days/${dayId}/bonus-videos`, body),
+  );
+
+export const useUpdateZrmBonus = () =>
+  useRunsMutation(({ dayId, videoId, body }: { dayId: string; videoId: string; body: ZrmBonusInput }) =>
+    apiClient.put(`${BASE}/days/${dayId}/bonus-videos/${videoId}`, body),
+  );
+
+export const useDeleteZrmBonus = () =>
+  useRunsMutation(({ dayId, videoId }: { dayId: string; videoId: string }) =>
+    apiClient.delete(`${BASE}/days/${dayId}/bonus-videos/${videoId}`),
+  );
+
+export const useReorderZrmBonus = () =>
+  useRunsMutation(({ dayId, ids }: { dayId: string; ids: string[] }) =>
+    apiClient.put(`${BASE}/days/${dayId}/bonus-videos/reorder`, { ids }),
+  );
+
+export const useZrmAttendance = (
+  runId: string | null,
+  params: { search?: string; page: number; limit: number; only: "all" | "answered" },
+) =>
+  useQuery({
+    queryKey: ["zrm", "attendance", runId, params],
+    enabled: !!runId,
+    queryFn: async () =>
+      (await apiClient.get(`${BASE}/runs/${runId}/attendance`, { params })) as unknown as {
+        data: ZrmAttendanceRow[];
+        meta: { total: number };
+      },
+    placeholderData: keepPreviousData,
+  });
+
+export const useMarkZrmAttendance = () =>
+  useRunsMutation(
+    ({ dayId, phones, verified }: { dayId: string; phones: string[]; verified: boolean }) =>
+      apiClient.put(`${BASE}/days/${dayId}/attendance`, { phones, verified }),
+    [["zrm", "attendance"]],
+  );

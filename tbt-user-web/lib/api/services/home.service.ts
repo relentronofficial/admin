@@ -42,6 +42,37 @@ export interface HomePerson {
   details: Partial<HomeDetails>;
 }
 
+/** What a ZRM workshop day shows this person. Links are only sent when the day allows them. */
+export type ZrmDayState = "locked" | "upcoming" | "live" | "ask" | "done" | "recording_pending";
+
+export interface ZrmBonusVideo {
+  id: string;
+  title: string;
+  embedUrl: string;
+  thumbnailUrl: string | null;
+}
+
+export interface ZrmDay {
+  dayNumber: number;
+  title: string;
+  description: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  state: ZrmDayState;
+  answer: "yes" | "no" | null;
+  verified: boolean;
+  zoomJoinUrl: string | null;
+  recordingEmbedUrl: string | null;
+  zoomRecordingUrl: string | null;
+  bonusVideos: ZrmBonusVideo[];
+}
+
+export interface ZrmView {
+  run: { id: string; title: string; subtitle: string | null } | null;
+  serverNow: string;
+  days: ZrmDay[];
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -68,4 +99,7 @@ export const homeService = {
   saveProfile: (answers: HomeAnswers) => call<HomePerson>("PUT", "/profile", answers),
   savePath: (path: string) => call<{ path: string }>("PUT", "/path", { path }),
   logout: () => call<null>("POST", "/logout", {}),
+  zrm: () => call<ZrmView>("GET", "/zrm"),
+  answerZrm: (dayNumber: number, attended: boolean) =>
+    call<ZrmView>("POST", `/zrm/days/${dayNumber}/answer`, { attended }),
 };

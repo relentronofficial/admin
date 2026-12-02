@@ -69,6 +69,58 @@ export const SCHEDULED_JOBS_DDL: readonly string[] = [
   )`,
 ];
 
+// ZRM workshop on /home (modules/home/zrm.controller.ts, lib/zrmLogic.ts):
+// runs of 3 days, bonus videos, and each /home person's answers and attendance
+// (keyed by the /home sign-in phone). Also run by zrm.pg.test.ts.
+export const ZRM_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS zrm_runs (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title      TEXT NOT NULL,
+    subtitle   TEXT,
+    is_live    BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS uq_zrm_runs_live ON zrm_runs ((true)) WHERE is_live`,
+  `CREATE TABLE IF NOT EXISTS zrm_days (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id              UUID NOT NULL REFERENCES zrm_runs(id) ON DELETE CASCADE,
+    day_number          INT NOT NULL CHECK (day_number BETWEEN 1 AND 3),
+    title               TEXT NOT NULL,
+    description         TEXT,
+    starts_at           TIMESTAMPTZ NOT NULL,
+    ends_at             TIMESTAMPTZ NOT NULL,
+    zoom_join_url       TEXT,
+    zoom_recording_url  TEXT,
+    recording_bunny_id  TEXT,
+    recording_embed_url TEXT,
+    UNIQUE (run_id, day_number)
+  )`,
+  `CREATE TABLE IF NOT EXISTS zrm_bonus_videos (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    day_id         UUID NOT NULL REFERENCES zrm_days(id) ON DELETE CASCADE,
+    title          TEXT NOT NULL,
+    bunny_video_id TEXT,
+    embed_url      TEXT NOT NULL,
+    thumbnail_url  TEXT,
+    sort_order     INT NOT NULL DEFAULT 0,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_zrm_bonus_day ON zrm_bonus_videos(day_id, sort_order)`,
+  `CREATE TABLE IF NOT EXISTS zrm_progress (
+    phone_e164           VARCHAR(20) NOT NULL,
+    day_id               UUID NOT NULL REFERENCES zrm_days(id) ON DELETE CASCADE,
+    answer               VARCHAR(3) CHECK (answer IN ('yes', 'no')),
+    answered_at          TIMESTAMPTZ,
+    completed_at         TIMESTAMPTZ,
+    verified             BOOLEAN NOT NULL DEFAULT false,
+    verified_at          TIMESTAMPTZ,
+    verified_by_admin_id UUID,
+    PRIMARY KEY (phone_e164, day_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_zrm_progress_day ON zrm_progress(day_id)`,
+];
+
 // WhatsApp copies of a group's scheduled messages (jobs/whatsappGroupCopy.ts).
 // A group can also send each scheduled message to every member on WhatsApp, as
 // a template made from the message (one per wording), with the member's name as
@@ -3329,6 +3381,7 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       expires_at TIMESTAMPTZ NOT NULL
     )`);
+    for (const ddl of ZRM_DDL) await safeAlter(ddl);
     // Skills / growth profile fields — members is at the 1600-column limit, so
     // the members ALTERs above never apply in production. lib/memberProfileExtras.ts.
     await safeAlter(`CREATE TABLE IF NOT EXISTS member_profile_extras (

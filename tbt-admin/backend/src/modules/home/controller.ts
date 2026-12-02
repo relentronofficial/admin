@@ -189,7 +189,7 @@ export async function meHandler(req: FastifyRequest, reply: FastifyReply) {
 }
 
 /** The signed-in person for a write; replies itself and returns null otherwise. */
-async function requirePerson(req: FastifyRequest, reply: FastifyReply) {
+export async function requirePerson(req: FastifyRequest, reply: FastifyReply) {
   const phone = await signedInPhone(req);
   if (!phone) {
     fail(reply, 401, 'Please sign in again.');
