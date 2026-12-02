@@ -3272,6 +3272,15 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
+    // The survey questions after the code (lib/homeSurvey.ts). Business name and
+    // state were asked before the survey replaced them; old rows keep them.
+    await safeAlter(`ALTER TABLE home_signups ALTER COLUMN business_name DROP NOT NULL`);
+    await safeAlter(`ALTER TABLE home_signups ALTER COLUMN state DROP NOT NULL`);
+    await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS email TEXT`);
+    await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS current_location TEXT`);
+    await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS survey JSONB`);
+    await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS utm JSONB`);
+    await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS survey_at TIMESTAMPTZ`);
     await safeAlter(`CREATE TABLE IF NOT EXISTS home_sessions (
       token_hash TEXT PRIMARY KEY,
       phone_e164 VARCHAR(20) NOT NULL,

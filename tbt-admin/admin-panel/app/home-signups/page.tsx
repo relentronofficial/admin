@@ -7,7 +7,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
   Card, EmptyState, ErrorState, LoadingRow, Pager, WorkspaceHeader, ago,
 } from "@/components/my-workspace/WorkspaceUi";
-import { useHomeSignups } from "@/lib/hooks/useHomeSignups";
+import { useHomeSignups, type HomeSignup } from "@/lib/hooks/useHomeSignups";
 
 const LIMIT = 25;
 
@@ -15,6 +15,44 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
   });
+
+// Answer keys in the order the form asks them.
+const ANSWERS: Array<[string, string]> = [
+  ["stage", "Stage"],
+  ["describes", "Describes"],
+  ["interest", "Wants to start"],
+  ["idea", "Idea"],
+  ["productType", "Product"],
+  ["productDetail", "Product detail"],
+  ["serviceType", "Service"],
+  ["serviceDetail", "Service detail"],
+  ["coachingType", "Coaching"],
+  ["coachingDetail", "Course detail"],
+  ["revenue", "Revenue last month"],
+];
+
+function Answers({ r }: { r: HomeSignup }) {
+  if (!r.survey || !r.surveyAt) {
+    return <span className="text-[#a0a0a0]">{r.businessName ? `Not answered yet (business: ${r.businessName})` : "Not answered yet"}</span>;
+  }
+  const ad = r.utm ? Object.entries(r.utm).map(([k, v]) => `${k}=${v}`).join(", ") : "";
+  return (
+    <dl className="grid gap-1">
+      {ANSWERS.filter(([k]) => r.survey?.[k]).map(([k, label]) => (
+        <div key={k}>
+          <dt className="inline text-[#a0a0a0]">{`${label}: `}</dt>
+          <dd className="inline text-[#f0f0f0] break-words whitespace-pre-line">{r.survey![k]}</dd>
+        </div>
+      ))}
+      {ad && (
+        <div>
+          <dt className="inline text-[#a0a0a0]">Ad link: </dt>
+          <dd className="inline text-[#a0a0a0] break-all">{ad}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
 
 export default function HomeSignupsPage() {
   const [searchInput, setSearchInput] = useState("");
@@ -44,7 +82,7 @@ export default function HomeSignupsPage() {
           value={searchInput}
           maxLength={100}
           onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search name, business, phone, place"
+          placeholder="Search name, email, phone, place"
           aria-label="Search home sign-ups"
           className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-10 pl-9 pr-3 text-[13px] text-white outline-none focus:border-[#dc2626]"
         />
@@ -64,7 +102,7 @@ export default function HomeSignupsPage() {
                 <thead>
                   <tr className="text-left text-[11px] font-bold uppercase tracking-widest text-[#f0f0f0] font-rajdhani border-b border-[#2a2a2a]">
                     <th className="px-4 py-3">Name</th>
-                    <th className="px-4 py-3">Business</th>
+                    <th className="px-4 py-3">Answers</th>
                     <th className="px-4 py-3">Place</th>
                     <th className="px-4 py-3">Path</th>
                     <th className="px-4 py-3">Account</th>
@@ -78,9 +116,14 @@ export default function HomeSignupsPage() {
                       <td className="px-4 py-3 min-w-[170px]">
                         <span className="block text-[#f0f0f0] font-medium break-words">{r.fullName}</span>
                         <span className="block text-[11px] text-[#a0a0a0]">{r.phone}</span>
+                        {r.email && <span className="block text-[11px] text-[#a0a0a0] break-all">{r.email}</span>}
                       </td>
-                      <td className="px-4 py-3 min-w-[140px] text-[#f0f0f0] break-words">{r.businessName}</td>
-                      <td className="px-4 py-3 min-w-[140px] text-[#a0a0a0]">{`${r.city}, ${r.state}`}</td>
+                      <td className="px-4 py-3 min-w-[280px] max-w-[420px] align-top">
+                        <Answers r={r} />
+                      </td>
+                      <td className="px-4 py-3 min-w-[140px] text-[#a0a0a0]">
+                        {[r.city, r.currentLocation ?? r.state].filter(Boolean).join(" · ")}
+                      </td>
                       <td className="px-4 py-3 text-[#a0a0a0] whitespace-nowrap">{r.path ?? "Not chosen"}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {r.memberId ? (

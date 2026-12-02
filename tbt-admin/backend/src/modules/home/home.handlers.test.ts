@@ -40,12 +40,14 @@ async function sql(q: string, ...a: any[]): Promise<any> {
   if (s.startsWith('DELETE FROM home_sessions WHERE expires_at')) return 0;
   if (s.startsWith('DELETE FROM home_sessions WHERE token_hash')) return sessions.delete(a[0]) ? 1 : 0;
   if (s.startsWith('INSERT INTO home_sessions')) { sessions.set(a[0], { phone: a[1] }); return 1; }
-  if (s.startsWith('UPDATE home_signups SET last_seen_at')) { const r = signups.get(a[0]); return r ? [r] : []; }
+  if (s.startsWith('UPDATE home_signups SET last_seen_at')) { const r = signups.get(a[0]); return r ? [{ ...r }] : []; }
   if (s.startsWith('UPDATE home_signups SET path')) { const r = signups.get(a[0]); if (!r) return 0; r.path = a[1]; return 1; }
   if (s.startsWith('INSERT INTO home_signups')) {
-    if (signups.has(a[0]) && s.includes('DO NOTHING')) return 0;
-    const path = signups.get(a[0])?.path ?? null;
-    signups.set(a[0], { fullName: a[1], businessName: a[2], state: a[3], city: a[4], memberId: a[5], path });
+    const old = signups.get(a[0]);
+    signups.set(a[0], {
+      fullName: a[1], email: a[2], city: a[3], currentLocation: a[4], survey: JSON.parse(a[5]),
+      path: old?.path ?? null, answered: true, utm: a[6] ? JSON.parse(a[6]) : old?.utm ?? null, memberId: a[7],
+    });
     return 1;
   }
   throw new Error(`unexpected SQL: ${s.slice(0, 60)}`);
@@ -83,7 +85,8 @@ async function signIn(phone = PHONE) {
   const r = await call('POST', '/verify', { phone, code: sent.list.at(-1)!.otp });
   return { ...r, cookie: r.setCookie.split(';')[0] };
 }
-const DETAILS = { fullName: ' Priya   Kumar ', businessName: 'Priya Foods', state: 'Tamil Nadu', city: 'Madurai' };
+const SURVEY = { stage: 'I just started (0–6 months)', describes: 'I sell a product', productType: 'Others', productDetail: 'Millet snacks', revenue: 'Below ₹25,000' };
+const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', city: 'Madurai', currentLocation: 'Madurai', survey: SURVEY };
 
 describe('/api/home codes', () => {
   it('sends a code and never returns it', async () => {
@@ -140,35 +143,38 @@ describe('/api/home sign-in', () => {
     expect([...sessions.keys()]).not.toContain(r.cookie.split('=')[1]);
   });
 
-  it('a new person gives four details, is let in, and is remembered', async () => {
+  it('a new person answers the questions, is let in, and is remembered', async () => {
     const r = await signIn();
     expect(r.body.data).toMatchObject({ isMember: false, profile: null });
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(409);
     expect((await call('PUT', '/profile', { ...DETAILS, city: '  ' }, r.cookie)).status).toBe(400);
+    expect((await call('PUT', '/profile', { ...DETAILS, email: 'not-an-email' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/profile', { ...DETAILS, fullName: '12345' }, r.cookie)).status).toBe(400);
-    const saved = await call('PUT', '/profile', DETAILS, r.cookie);
-    expect(saved.body.data.profile).toMatchObject({ fullName: 'Priya Kumar', city: 'Madurai' });
+    expect((await call('PUT', '/profile', { ...DETAILS, survey: { stage: 'I just started (0–6 months)' } }, r.cookie)).status).toBe(400);
+    const saved = await call('PUT', '/profile', { ...DETAILS, utm: { utm_source: 'meta', evil: 'x' } }, r.cookie);
+    expect(saved.body.data.profile).toMatchObject({ fullName: 'Priya Kumar', email: 'priya@example.com', survey: SURVEY });
+    expect(signups.get(PHONE).utm).toEqual({ utm_source: 'meta' });
     expect((await call('PUT', '/path', { path: 'Nope' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(200);
     const me = await call('GET', '/me', undefined, r.cookie);
-    expect(me.body.data.profile).toMatchObject({ businessName: 'Priya Foods', path: 'Service' });
+    expect(me.body.data.profile).toMatchObject({ currentLocation: 'Madurai', path: 'Service' });
     expect(memberWrites).toBe(0);
   });
 
-  it('recognises an existing member stored in the old phone format', async () => {
-    members = [{ id: 'm1', phone: '9876543210', status: 'active', firstName: 'Arun', lastName: null, businessName: 'Arun Tex', state: 'Tamil Nadu', city: 'Erode' }];
+  it('starts an existing member with the name and city we have, and still asks the questions', async () => {
+    members = [{ id: 'm1', phone: '9876543210', status: 'active', firstName: 'Arun', lastName: 'K', businessName: 'Arun Tex', state: 'Tamil Nadu', city: 'Erode' }];
     const r = await signIn();
-    expect(r.body.data).toMatchObject({ isMember: true, profile: { fullName: 'Arun', businessName: 'Arun Tex' } });
+    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', city: 'Erode', email: '' } });
+    expect(signups.size).toBe(0);
+    await call('PUT', '/profile', DETAILS, r.cookie);
     expect(signups.get(PHONE).memberId).toBe('m1');
     expect(memberWrites).toBe(0);
   });
 
-  it('asks a member only for what is missing', async () => {
-    members = [{ id: 'm1', phone: PHONE, status: 'pending', firstName: 'Arun', lastName: 'K', businessName: null, state: null, city: null }];
+  it('asks again someone who signed up before the questions existed', async () => {
+    signups.set(PHONE, { fullName: 'Old Name', city: 'Salem', email: null, path: 'CoachX', answered: false });
     const r = await signIn();
-    expect(r.body.data.profile).toBeNull();
-    expect(r.body.data.details).toMatchObject({ fullName: 'Arun K', businessName: '' });
-    expect(signups.size).toBe(0);
+    expect(r.body.data).toMatchObject({ profile: null, details: { fullName: 'Old Name', city: 'Salem' } });
   });
 
   it('refuses a blocked account, also after it was signed in', async () => {

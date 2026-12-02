@@ -27,10 +27,16 @@ describe.skipIf(!RAW_URL)('/api/home on PostgreSQL', () => {
 
   beforeAll(async () => {
     const ddl = [...fs.readFileSync('src/plugins/prisma.ts', 'utf8')
-      .matchAll(/CREATE TABLE IF NOT EXISTS home_(?:signups|sessions)[\s\S]*?(?=`\))/g)].map((m) => m[0]);
-    expect(ddl).toHaveLength(2);
+      .matchAll(/(?:CREATE|ALTER) TABLE (?:IF NOT EXISTS )?home_(?:signups|sessions)[\s\S]*?(?=`\))/g)].map((m) => m[0]);
+    expect(ddl).toHaveLength(9);
+    // A table made before the questions existed, with a row in it.
+    await db.$executeRawUnsafe('DROP TABLE IF EXISTS home_signups, home_sessions');
+    await db.$executeRawUnsafe(ddl[0]);
+    await db.$executeRawUnsafe(`INSERT INTO home_signups (phone_e164, full_name, business_name, state, city)
+      VALUES ('+919876543299', 'Old', 'Old Biz', 'Kerala', 'Kochi')`);
     // Twice: startup runs it on every boot.
     for (const sql of [...ddl, ...ddl]) await db.$executeRawUnsafe(sql);
+    expect((await db.$queryRawUnsafe<any[]>(`SELECT survey_at FROM home_signups`))[0].survey_at).toBeNull();
     await db.$executeRawUnsafe('TRUNCATE home_signups, home_sessions');
     const { homeRoutes } = await import('./routes.js');
     f = Fastify();
@@ -56,20 +62,26 @@ describe.skipIf(!RAW_URL)('/api/home on PostgreSQL', () => {
     const days = await db.$queryRawUnsafe(`SELECT EXTRACT(DAY FROM expires_at - created_at)::int AS d FROM home_sessions`);
     expect(days).toEqual([{ d: 30 }]);
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(409);
-    const saved = await call('PUT', '/profile', { fullName: "Anu O'Neil 100%", businessName: 'A_B', state: 'Tamil Nadu', city: 'Erode' }, r.cookie);
-    expect(saved.body.data.profile).toMatchObject({ fullName: "Anu O'Neil 100%", path: null });
+    const survey = { stage: 'I am planning to start', interest: 'Freelancing', idea: "Anu's 100% idea" };
+    const about = { fullName: "Anu O'Neil 100%", email: 'anu@example.com', city: 'Erode', currentLocation: 'A_B' };
+    const saved = await call('PUT', '/profile', { ...about, survey, utm: { utm_source: 'meta' } }, r.cookie);
+    expect(saved.body.data.profile).toMatchObject({ fullName: "Anu O'Neil 100%", survey, path: null });
     expect((await call('PUT', '/path', { path: 'CoachX' }, r.cookie)).status).toBe(200);
-    await call('PUT', '/profile', { fullName: 'Anu', businessName: 'A_B 100%', state: 'Tamil Nadu', city: 'Erode' }, r.cookie);
+    await call('PUT', '/profile', { ...about, fullName: 'Anu', currentLocation: 'A_B 100%', survey }, r.cookie);
     expect((await call('GET', '/me', undefined, r.cookie)).body.data.profile).toEqual({
-      fullName: 'Anu', businessName: 'A_B 100%', state: 'Tamil Nadu', city: 'Erode', path: 'CoachX',
+      fullName: 'Anu', email: 'anu@example.com', city: 'Erode', currentLocation: 'A_B 100%', survey, path: 'CoachX',
     });
+    // A later save without UTM keeps the first one.
+    expect(await db.$queryRawUnsafe(`SELECT utm FROM home_signups`)).toEqual([{ utm: { utm_source: 'meta' } }]);
   });
 
-  it('saves an existing member once and links the account', async () => {
+  it('links an existing member once they answer', async () => {
     member = { id: MEMBER, status: 'active', firstName: 'Arun', lastName: 'K', businessName: 'Arun Tex', state: 'Kerala', city: 'Kochi' };
     const r = await signIn('+919876543211');
-    expect(r.body.data).toMatchObject({ isMember: true, profile: { fullName: 'Arun K', path: null } });
-    await Promise.all([1, 2, 3, 4].map(() => call('GET', '/me', undefined, r.cookie)));
+    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', city: 'Kochi' } });
+    const survey = { stage: 'I just started (0–6 months)', describes: 'I offer a service', serviceType: 'Other (Please specify Below)', serviceDetail: 'Tailoring' };
+    const saved = await call('PUT', '/profile', { fullName: 'Arun K', email: 'arun@example.com', city: 'Kochi', currentLocation: 'Kochi', survey }, r.cookie);
+    expect(saved.body.data.profile).toMatchObject({ survey });
     member = null;
   });
 
@@ -77,11 +89,13 @@ describe.skipIf(!RAW_URL)('/api/home on PostgreSQL', () => {
     const list = async (q: string) => (await call('GET', `/admin/signups${q}`)).body;
     const all = await list('');
     expect(all.meta.total).toBe(2);
-    expect(all.data[0]).toMatchObject({ phone: '+919876543211', memberId: MEMBER });
+    expect(all.data[0]).toMatchObject({ phone: '+919876543211', memberId: MEMBER, email: 'arun@example.com', utm: null });
+    expect(all.data[1]).toMatchObject({ utm: { utm_source: 'meta' }, survey: { interest: 'Freelancing' } });
     expect(all.data[1].memberId).toBeNull();
     expect((await list('?search=100%25')).meta.total).toBe(1);
     expect((await list('?search=u_T')).meta.total).toBe(0); // "_" is not a wildcard
     expect((await list('?search=kochi')).meta.total).toBe(1);
+    expect((await list('?search=ARUN@')).meta.total).toBe(1);
     const second = await list('?page=2&limit=1');
     expect(second.data).toHaveLength(1);
     expect(second.meta.total).toBe(2);
