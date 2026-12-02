@@ -100,6 +100,12 @@ describe.skipIf(!RAW_URL)('WhatsApp group copies on Postgres', () => {
 
   it('sends only to live batch members with a phone, once per day', async () => {
     expect(await countWhatsappRecipients(db, G)).toBe(2);
+    // A group member from another batch counts too, once; one who left does not.
+    await run(`INSERT INTO chat_group_members VALUES ('${G}', '${M(6)}', NULL), ('${G}', '${M(1)}', NULL)`);
+    expect(await countWhatsappRecipients(db, G)).toBe(3);
+    await run(`UPDATE chat_group_members SET left_at = NOW() WHERE member_id = '${M(6)}'`);
+    expect(await countWhatsappRecipients(db, G)).toBe(2);
+    await run(`DELETE FROM chat_group_members`);
     expect(await queueCopiesIfOn(db, S, G, TODAY)).toBe(0); // copies off
     await run(`UPDATE chat_groups SET whatsapp_copy = true`);
     expect(await queueCopiesIfOn(db, S, G, TODAY)).toBe(2);

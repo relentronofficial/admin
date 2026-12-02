@@ -67,7 +67,11 @@ const DELIVERY_CHECK_MS = 3 * 60_000;
 const DELIVERY_WATCH_DAYS = 3;
 const DELIVERY_CHECKS_PER_TICK = 60;
 
-/** Who gets a group's WhatsApp copies: the linked batch's members, else the group's members. */
+/**
+ * Who gets a group's WhatsApp copies: everyone in the group chat, plus the
+ * linked batch's members not added to the group yet. Each member once.
+ * (Group members from other batches count too: they get the group message.)
+ */
 const RECIPIENTS_SQL = `
   SELECT m.id, m.phone, m.first_name
   FROM chat_groups g
@@ -75,9 +79,9 @@ const RECIPIENTS_SQL = `
     AND m.status::text NOT IN ('inactive', 'suspended', 'paused')
     AND (
       (g.schedule_batch_id IS NOT NULL AND m.batch_id = g.schedule_batch_id)
-      OR (g.schedule_batch_id IS NULL AND EXISTS (
+      OR EXISTS (
         SELECT 1 FROM chat_group_members cm
-        WHERE cm.group_id = g.id AND cm.member_id = m.id AND cm.left_at IS NULL))
+        WHERE cm.group_id = g.id AND cm.member_id = m.id AND cm.left_at IS NULL)
     )
   WHERE g.id = $1::uuid AND g.is_deleted = false`;
 
