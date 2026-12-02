@@ -501,3 +501,61 @@ export function useAdminDeleteScheduledMessage(groupId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: scheduledKey(groupId) }),
   });
 }
+
+// ── WhatsApp copies of scheduled messages (backend: whatsappCopy.controller.ts) ──
+
+export type WhatsappTemplateStatus =
+  | "NONE" | "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED" | "ERROR" | "TOO_LONG";
+
+export interface WhatsappCopyMessage {
+  scheduleId: string;
+  templateStatus: WhatsappTemplateStatus;
+  templateReason: string | null;
+  templateName: string | null;
+  lastRunDate: string | null;
+  counts: { queued: number; sending: number; sent: number; failed: number; missed: number };
+  lastError: string | null;
+}
+
+export interface WhatsappCopyInfo {
+  enabled: boolean;
+  configured: boolean;
+  recipients: number;
+  messages: WhatsappCopyMessage[];
+}
+
+const whatsappKey = (groupId: string) => [...scheduledKey(groupId), "whatsapp"];
+
+export function useAdminWhatsappCopy(groupId: string) {
+  return useQuery({
+    queryKey: whatsappKey(groupId),
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const res = await apiClient.get(`/api/chat-groups/admin/${groupId}/whatsapp`);
+      return (res as unknown as { data: WhatsappCopyInfo }).data;
+    },
+  });
+}
+
+export function useAdminSetWhatsappCopy(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      await apiClient.put(`/api/chat-groups/admin/${groupId}/whatsapp`, { enabled });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: whatsappKey(groupId) }),
+  });
+}
+
+export function useAdminSendWhatsappNow(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string) => {
+      const res = await apiClient.post(
+        `/api/chat-groups/admin/${groupId}/scheduled-messages/${scheduleId}/whatsapp-now`,
+      );
+      return (res as unknown as { data: { queued: number } }).data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: whatsappKey(groupId) }),
+  });
+}

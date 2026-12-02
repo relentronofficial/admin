@@ -357,3 +357,78 @@ export async function sendWhatsappTemplateMessage(
     return false;
   }
 }
+
+// ── Templates made by TBT (WhatsApp copies of group scheduled messages) ──────
+// zacx: POST /templates creates one (it starts PENDING); GET /templates?search=
+// reads its review status (no webhook). Only APPROVED templates can be sent.
+
+type ZacxResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function zacx<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ZacxResult<T>> {
+  if (!env.WABA_ACCESS_TOKEN || !env.WABA_FROM_NUMBER) return { ok: false, error: 'WhatsApp is not configured.' };
+  try {
+    const res = await fetch(`${env.WABA_API_BASE_URL}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.WABA_ACCESS_TOKEN}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const raw = await res.text().catch(() => '');
+    let json: any = null;
+    try { json = JSON.parse(raw); } catch { /* reported below */ }
+    if (!res.ok || json?.status !== 'success') {
+      detectAndAlertLowBalance(res.status, raw);
+      const message = typeof json?.message === 'string' ? json.message : raw.slice(0, 300) || `HTTP ${res.status}`;
+      return { ok: false, error: message };
+    }
+    return { ok: true, data: json.data as T };
+  } catch (err: any) {
+    return { ok: false, error: `Network error: ${err?.message ?? err}` };
+  }
+}
+
+/** Submits a UTILITY template whose body has one variable, {{1}}. */
+export async function createWhatsappTemplate(
+  name: string,
+  bodyText: string,
+  sample: string,
+): Promise<ZacxResult<{ templateStatus: string }>> {
+  return zacx('POST', '/templates', {
+    wabaNumber: env.WABA_FROM_NUMBER,
+    name,
+    language: env.WABA_TEMPLATE_LANGUAGE,
+    category: 'UTILITY',
+    allowCategoryChange: true,
+    components: [{ type: 'BODY', text: bodyText, example: { body_text: [[sample]] } }],
+  });
+}
+
+/** The review status of a template by exact name, or null when zacx has none. */
+export async function findWhatsappTemplate(
+  name: string,
+): Promise<ZacxResult<{ status: string; reason: string | null } | null>> {
+  const q = new URLSearchParams({ wabaNumber: env.WABA_FROM_NUMBER ?? '', search: name, limit: '100' });
+  const r = await zacx<any>('GET', `/templates?${q}`);
+  if (!r.ok) return r;
+  const list: any[] = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.items) ? r.data.items : Array.isArray(r.data?.templates) ? r.data.templates : [];
+  const t = list.find((x) => x?.name === name);
+  if (!t) return { ok: true, data: null };
+  const reason = typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason : null;
+  return { ok: true, data: { status: String(t.status ?? 'PENDING').toUpperCase(), reason } };
+}
+
+/** Sends a template and returns WhatsApp's message id, or why it failed. */
+export async function sendWhatsappTemplateDetailed(
+  phone: string,
+  variables: string[],
+  templateName: string,
+): Promise<ZacxResult<{ messageId: string }>> {
+  const r = await zacx<{ messageId?: string }>('POST', '/message/send', {
+    wabaNumber: env.WABA_FROM_NUMBER,
+    recipient: { phoneNumber: normalizePhone(phone) },
+    type: 'template',
+    template: { name: templateName, language: env.WABA_TEMPLATE_LANGUAGE, body: variables },
+  });
+  if (!r.ok) return r;
+  if (!r.data?.messageId) return { ok: false, error: 'WhatsApp did not return a message id.' };
+  return { ok: true, data: { messageId: r.data.messageId } };
+}

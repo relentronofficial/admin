@@ -72,6 +72,7 @@ import { ritualsRoutes } from './modules/rituals/routes.js';
 import { batchReminderCronHandler } from './modules/user-batch/controller.js';
 import { fetchBunnyDuration, generateRecurringHandler } from './modules/workshops/controller.js';
 import { startChatScheduledMessagesJob } from './jobs/chatScheduledMessages.js';
+import { startWhatsappGroupCopyJob } from './jobs/whatsappGroupCopy.js';
 import { startInsightsDigestJob } from './jobs/insightsDigest.js';
 import { runJobIfDue, startScheduledJobRunner } from './jobs/scheduledJobRunner.js';
 import { findScheduledJob } from './jobs/scheduledJobs.js';
@@ -399,6 +400,8 @@ async function bootstrap() {
       // Admin-scheduled group-chat messages (one-time / daily) — 30 s sweep,
       // no Redis needed; rows are claimed atomically so instances never double-post.
       startChatScheduledMessagesJob(fastify);
+      // WhatsApp copies of those messages, one per member (templates via zacx).
+      startWhatsappGroupCopyJob(fastify);
       startInsightsDigestJob(fastify);
     });
 
