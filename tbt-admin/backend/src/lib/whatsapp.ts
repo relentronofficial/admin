@@ -386,6 +386,13 @@ async function zacx<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   }
 }
 
+/**
+ * The account's number as zacx's template endpoints want it: digits with the
+ * country code (919876543210). Message sends also take it without one (as
+ * WABA_FROM_NUMBER is set), but templates answer "WABA number not found".
+ */
+const templateWabaNumber = () => normalizePhone(env.WABA_FROM_NUMBER ?? '');
+
 /** Submits a UTILITY template whose body has one variable, {{1}}. */
 export async function createWhatsappTemplate(
   name: string,
@@ -393,7 +400,7 @@ export async function createWhatsappTemplate(
   sample: string,
 ): Promise<ZacxResult<{ templateStatus: string }>> {
   return zacx('POST', '/templates', {
-    wabaNumber: env.WABA_FROM_NUMBER,
+    wabaNumber: templateWabaNumber(),
     name,
     language: env.WABA_TEMPLATE_LANGUAGE,
     category: 'UTILITY',
@@ -406,7 +413,7 @@ export async function createWhatsappTemplate(
 export async function findWhatsappTemplate(
   name: string,
 ): Promise<ZacxResult<{ status: string; reason: string | null } | null>> {
-  const q = new URLSearchParams({ wabaNumber: env.WABA_FROM_NUMBER ?? '', search: name, limit: '100' });
+  const q = new URLSearchParams({ wabaNumber: templateWabaNumber(), search: name, limit: '100' });
   const r = await zacx<any>('GET', `/templates?${q}`);
   if (!r.ok) return r;
   const list: any[] = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.items) ? r.data.items : Array.isArray(r.data?.templates) ? r.data.templates : [];
