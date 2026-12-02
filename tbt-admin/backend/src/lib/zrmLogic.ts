@@ -44,6 +44,10 @@ export const joinWindowOpen = (day: Pick<ZrmDayTimes, 'startsAt' | 'endsAt'>, no
 /** A day is completed once answered after it ended, or once an admin marks the person attended. */
 export const isCompleted = (p: ZrmProgressRow | undefined) => !!p && (!!p.completedAt || p.verified);
 
+/** Tasks show with the recording for people who attended: answered Yes, or marked by an admin. */
+export const tasksVisible = (p: ZrmProgressRow | undefined) =>
+  isCompleted(p) && (p!.answer === 'yes' || p!.verified);
+
 /** Whether the person has something to watch for their answer. */
 function hasSomethingToWatch(day: ZrmDayTimes, p: ZrmProgressRow | undefined): boolean {
   // "No" gets the Zoom link (and the upload below it); "Yes" and admin-verified get the upload.
@@ -77,6 +81,13 @@ export function canAnswer(state: ZrmDayState, day: ZrmDayTimes, now: Date): 'ok'
 
 // ── Admin input ──────────────────────────────────────────────────────────────
 
+/** A task in a day's list. People only read it; there is nothing to submit. */
+export interface ZrmTask {
+  title: string;
+  detail: string | null;
+}
+export const MAX_TASKS = 30;
+
 export interface ZrmDayInput {
   title: string;
   description?: string | null;
@@ -88,6 +99,7 @@ export interface ZrmDayInput {
   zoomRecordingUrl?: string | null;
   recordingBunnyId?: string | null;
   recordingEmbedUrl?: string | null;
+  tasks?: Array<{ title?: unknown; detail?: unknown }> | null;
 }
 
 export interface ZrmRunInput {
@@ -106,6 +118,7 @@ export interface ValidDay {
   zoomRecordingUrl: string | null;
   recordingBunnyId: string | null;
   recordingEmbedUrl: string | null;
+  tasks: ZrmTask[];
 }
 
 /** An IST date + time as an instant (IST is a fixed +05:30). */
@@ -161,6 +174,17 @@ export function validateRunInput(
       recordingEmbedUrl: cleanUrl(d.recordingEmbedUrl),
     };
     for (const [f, v] of Object.entries(urls)) if (v === 'bad') errors[key(f)] = 'Enter a full https:// link.';
+    // Empty rows are dropped; a row with a detail but no title is an error.
+    const tasks: ZrmTask[] = [];
+    const rawTasks = Array.isArray(d.tasks) ? d.tasks : [];
+    rawTasks.forEach((t, j) => {
+      const title = cleanText(t?.title, 200);
+      const detail = cleanText(t?.detail, 1000) || null;
+      if (!title && !detail) return;
+      if (!title) errors[`days.${i + 1}.tasks.${j + 1}`] = 'Give this task a title.';
+      else tasks.push({ title, detail });
+    });
+    if (tasks.length > MAX_TASKS) errors[key('tasks')] = `A day can have at most ${MAX_TASKS} tasks.`;
     if (startsAt && endsAt && endsAt > startsAt) {
       days.push({
         dayNumber: i + 1,
@@ -172,6 +196,7 @@ export function validateRunInput(
         zoomRecordingUrl: urls.zoomRecordingUrl === 'bad' ? null : urls.zoomRecordingUrl,
         recordingBunnyId: cleanText(d.recordingBunnyId, 100) || null,
         recordingEmbedUrl: urls.recordingEmbedUrl === 'bad' ? null : urls.recordingEmbedUrl,
+        tasks,
       });
     }
   });

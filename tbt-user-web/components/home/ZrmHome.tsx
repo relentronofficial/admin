@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarPlus, Check, ExternalLink, Gift, Lock, PlayCircle, Video } from "lucide-react";
+import { CalendarPlus, Check, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Video } from "lucide-react";
 import { homeService, type HomeProfile, type ZrmDay, type ZrmView } from "@/lib/api/services/home.service";
 
 // The ZRM (Zero Rupee Marketing) 3-day workshop: what a signed-in /home person sees.
@@ -183,6 +183,32 @@ function DayCard({ runTitle, day, now, busy, error, onAnswer }: DayProps) {
                 </p>
                 <Player src={day.recordingEmbedUrl} title={`${day.title} recording`} />
               </div>
+            )}
+            {day.tasks?.length > 0 && (
+              <section aria-labelledby={`day-${n}-tasks`} className="rounded-xl border border-white/15 p-4 sm:p-5">
+                <h4 id={`day-${n}-tasks`} className="flex items-center gap-2 text-[19px] font-extrabold">
+                  <ListChecks size={20} aria-hidden /> {`Your Day ${n} tasks`}
+                </h4>
+                <ol className="mt-4 grid gap-4">
+                  {day.tasks.map((t, j) => (
+                    <li key={j} className="flex gap-3 min-w-0">
+                      <span
+                        className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center text-[15px] font-bold"
+                        style={accent}
+                        aria-hidden
+                      >
+                        {j + 1}
+                      </span>
+                      <div className="min-w-0 pt-1">
+                        <p className="text-[17px] font-bold break-words">{t.title}</p>
+                        {t.detail && (
+                          <p className="mt-1 text-[15px] leading-relaxed text-white/75 whitespace-pre-line break-words">{t.detail}</p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             )}
             {day.state === "recording_pending" && (
               <p className="text-[16px] text-white/85">The recording will be here soon. Please check back later.</p>

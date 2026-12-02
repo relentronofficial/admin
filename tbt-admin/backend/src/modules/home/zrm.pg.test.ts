@@ -48,6 +48,7 @@ function runBody(now = Date.now()) {
       title: `Day ${n}`, date: s.date, startTime: s.time, endTime: e.time,
       zoomJoinUrl: `https://zoom.us/j/${n}`, zoomRecordingUrl: `https://zoom.us/rec/${n}`,
       recordingEmbedUrl: n === 1 ? 'https://iframe.mediadelivery.net/embed/1/abc' : '',
+      tasks: n === 1 ? [{ title: 'Post one reel' }, { title: 'Message 10 customers', detail: 'Use the script.' }, { title: 'Share in the group' }] : [],
     };
   };
   const H = 3_600_000;
@@ -125,6 +126,7 @@ describe.skipIf(!RAW_URL)('ZRM workshop on Postgres', () => {
     expect(v.days.map((d: any) => d.state)).toEqual(['ask', 'locked', 'locked']);
     expect(v.days[1].zoomJoinUrl).toBeNull();
     expect(v.days[0].recordingEmbedUrl).toBeNull();
+    expect(v.days[0].tasks).toEqual([]); // not before answering
 
     let r = reply();
     await zrm.zrmAnswerHandler(req({ params: { dayNumber: '2' }, body: { attended: true } }), r);
@@ -136,6 +138,8 @@ describe.skipIf(!RAW_URL)('ZRM workshop on Postgres', () => {
     expect(v.days[0]).toMatchObject({ state: 'done', answer: 'yes', recordingEmbedUrl: 'https://iframe.mediadelivery.net/embed/1/abc', zoomRecordingUrl: null });
     expect(v.days[1].state).toBe('live');
     expect(v.days[1].zoomJoinUrl).toBe('https://zoom.us/j/2');
+    expect(v.days[0].tasks.map((t: any) => t.title)).toEqual(['Post one reel', 'Message 10 customers', 'Share in the group']);
+    expect(v.days[0].tasks[1].detail).toBe('Use the script.');
 
     r = reply();
     await zrm.zrmAnswerHandler(req({ params: { dayNumber: '2' }, body: { attended: false } }), r);
@@ -145,6 +149,7 @@ describe.skipIf(!RAW_URL)('ZRM workshop on Postgres', () => {
     r = reply();
     await zrm.zrmAnswerHandler(req({ params: { dayNumber: '1' }, body: { attended: false } }), r);
     expect(r.body.data.days[0].zoomRecordingUrl).toBe('https://zoom.us/rec/1');
+    expect(r.body.data.days[0].tasks).toEqual([]); // "No" sees no tasks
   });
 
   it('shows bonus videos only to people an admin marked attended', async () => {
@@ -163,6 +168,7 @@ describe.skipIf(!RAW_URL)('ZRM workshop on Postgres', () => {
     const v = await view();
     expect(v.days[0]).toMatchObject({ verified: true, state: 'done' });
     expect(v.days[0].bonusVideos.map((b: any) => b.title)).toEqual(['Bonus 1']);
+    expect(v.days[0].tasks).toHaveLength(3); // marked attended sees the tasks
     expect(v.days[1].state).toBe('live'); // marking attended completes Day 1
 
     signedIn = P2;
