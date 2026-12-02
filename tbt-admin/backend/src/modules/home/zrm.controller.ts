@@ -14,7 +14,10 @@
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { canAnswer, dayStates, validateRunInput, type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow } from '../../lib/zrmLogic.js';
+import {
+  canAnswer, dayStates, tasksVisible, validateRunInput,
+  type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow, type ZrmTask,
+} from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
 
 export interface Db {
@@ -41,6 +44,7 @@ interface DayRow {
   zoom_recording_url: string | null;
   recording_bunny_id: string | null;
   recording_embed_url: string | null;
+  tasks: unknown;
 }
 interface BonusRow {
   id: string;
@@ -54,7 +58,17 @@ interface BonusRow {
 interface RunRow { id: string; title: string; subtitle: string | null; is_live: boolean; created_at: Date }
 
 const DAY_COLUMNS = `id, run_id, day_number, title, description, starts_at, ends_at, zoom_join_url,
-  zoom_recording_url, recording_bunny_id, recording_embed_url`;
+  zoom_recording_url, recording_bunny_id, recording_embed_url, tasks`;
+
+/** The stored task list, cleaned (old rows and bad JSON read as no tasks). */
+const tasksOf = (d: DayRow): ZrmTask[] =>
+  Array.isArray(d.tasks)
+    ? d.tasks.flatMap((t) =>
+        t && typeof t.title === 'string' && t.title.trim()
+          ? [{ title: t.title, detail: typeof t.detail === 'string' && t.detail.trim() ? t.detail : null }]
+          : [],
+      )
+    : [];
 
 async function loadDays(db: Db, runIds: string[]): Promise<DayRow[]> {
   if (!runIds.length) return [];
@@ -127,6 +141,8 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
         // After the day is completed: the upload for everyone, the Zoom link for "No".
         recordingEmbedUrl: watchUpload ? d.recording_embed_url : null,
         zoomRecordingUrl: completed && p?.answer === 'no' ? d.zoom_recording_url : null,
+        // With the recording, for people who attended (Yes or admin-marked).
+        tasks: tasksVisible(p) ? tasksOf(d) : [],
         // Only for people an admin marked attended.
         bonusVideos: p?.verified
           ? bonus.filter((b) => b.day_id === d.id).map((b) => ({
@@ -204,6 +220,7 @@ function runJson(r: RunRow, days: DayRow[], bonus: BonusRow[], people?: number) 
       zoomRecordingUrl: d.zoom_recording_url,
       recordingBunnyId: d.recording_bunny_id,
       recordingEmbedUrl: d.recording_embed_url,
+      tasks: tasksOf(d),
       bonusVideos: bonus.filter((b) => b.day_id === d.id).map((b) => ({
         id: b.id, title: b.title, bunnyVideoId: b.bunny_video_id, embedUrl: b.embed_url,
         thumbnailUrl: b.thumbnail_url, sortOrder: b.sort_order,
@@ -237,14 +254,14 @@ async function writeDays(tx: Db, runId: string, days: ReturnType<typeof validate
   for (const d of days.days) {
     await tx.$executeRawUnsafe(
       `INSERT INTO zrm_days (run_id, day_number, title, description, starts_at, ends_at, zoom_join_url,
-         zoom_recording_url, recording_bunny_id, recording_embed_url)
-       VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7, $8, $9, $10)
+         zoom_recording_url, recording_bunny_id, recording_embed_url, tasks)
+       VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7, $8, $9, $10, $11::jsonb)
        ON CONFLICT (run_id, day_number) DO UPDATE SET title = EXCLUDED.title, description = EXCLUDED.description,
          starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, zoom_join_url = EXCLUDED.zoom_join_url,
          zoom_recording_url = EXCLUDED.zoom_recording_url, recording_bunny_id = EXCLUDED.recording_bunny_id,
-         recording_embed_url = EXCLUDED.recording_embed_url`,
+         recording_embed_url = EXCLUDED.recording_embed_url, tasks = EXCLUDED.tasks`,
       runId, d.dayNumber, d.title, d.description, d.startsAt, d.endsAt, d.zoomJoinUrl,
-      d.zoomRecordingUrl, d.recordingBunnyId, d.recordingEmbedUrl,
+      d.zoomRecordingUrl, d.recordingBunnyId, d.recordingEmbedUrl, JSON.stringify(d.tasks),
     );
   }
 }

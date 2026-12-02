@@ -237,3 +237,9 @@ Order: ZRM-01 → 02 → 03/04/05 → 09/10 (so admins can enter data) → 06/07
 | Q7 | Show "Bonus videos unlock when your attendance is confirmed" to people not yet verified? | No, hidden until verified |
 | Q8 | Should a day count as completed only after watching the recording (e.g. 80 %), not just answering? | No, answering completes it |
 | Q9 | One Zoom link for all three days, or one per day? | One per day (the same URL can be pasted three times) |
+
+## 8. Addendum (2026-12-03): Day task list
+
+- Each day has an admin-written **task list** of any length (up to 30): `zrm_days.tasks JSONB NOT NULL DEFAULT '[]'`, items `{ title, detail }`. Added by an idempotent `ALTER TABLE … ADD COLUMN IF NOT EXISTS` in `ZRM_DDL`.
+- Admin edits it in the day's section of the run editor (add, remove, move up or down); it is saved with the run (`PUT /api/home/admin/zrm/runs/:id`). Empty rows are dropped; a row with details but no title is refused (`days.N.tasks.J`).
+- Members see the list **under the recording** once they answer **Yes** (or an admin marks them Attended). "No" does not get the list. It is read-only: no checkboxes, no submission. The server sends `tasks: []` to anyone who should not see it (`tasksVisible` in `lib/zrmLogic.ts`).

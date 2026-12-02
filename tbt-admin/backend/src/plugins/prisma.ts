@@ -107,6 +107,8 @@ export const ZRM_DDL: readonly string[] = [
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_zrm_bonus_day ON zrm_bonus_videos(day_id, sort_order)`,
+  // The day's task list: [{ title, detail }], shown to people who attended (no submission).
+  `ALTER TABLE zrm_days ADD COLUMN IF NOT EXISTS tasks JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `CREATE TABLE IF NOT EXISTS zrm_progress (
     phone_e164           VARCHAR(20) NOT NULL,
     day_id               UUID NOT NULL REFERENCES zrm_days(id) ON DELETE CASCADE,

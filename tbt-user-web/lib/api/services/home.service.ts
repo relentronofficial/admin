@@ -52,6 +52,12 @@ export interface ZrmBonusVideo {
   thumbnailUrl: string | null;
 }
 
+/** A task to do after the session. Only listed; there is nothing to submit. */
+export interface ZrmTask {
+  title: string;
+  detail: string | null;
+}
+
 export interface ZrmDay {
   dayNumber: number;
   title: string;
@@ -64,6 +70,8 @@ export interface ZrmDay {
   zoomJoinUrl: string | null;
   recordingEmbedUrl: string | null;
   zoomRecordingUrl: string | null;
+  /** Sent only to people who said Yes (or were marked attended). */
+  tasks: ZrmTask[];
   bonusVideos: ZrmBonusVideo[];
 }
 

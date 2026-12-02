@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAnswer, dayStates, istInstant, JOIN_EARLY_MS, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
+import { canAnswer, dayStates, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
 
 const at = (s: string) => new Date(s);
 const day = (n: number, start: string, end: string, over: Partial<ZrmDayTimes> = {}): ZrmDayTimes => ({
@@ -55,6 +55,16 @@ describe('dayStates', () => {
   });
 });
 
+describe('tasksVisible', () => {
+  it('shows tasks to people who said Yes or were marked attended, not to No or the unanswered', () => {
+    expect(tasksVisible(done('d1'))).toBe(true);
+    expect(tasksVisible(done('d1', { answer: 'no' }))).toBe(false);
+    expect(tasksVisible(done('d1', { answer: 'no', verified: true }))).toBe(true);
+    expect(tasksVisible(done('d1', { answer: null, completedAt: null, verified: true }))).toBe(true);
+    expect(tasksVisible(undefined)).toBe(false);
+  });
+});
+
 describe('canAnswer', () => {
   it('refuses locked days and days that have not ended', () => {
     expect(canAnswer('locked', DAYS[1], at('2026-12-12T00:00:00Z'))).toBe('locked');
@@ -90,6 +100,35 @@ describe('validateRunInput', () => {
       ]);
       expect(r.days[0].zoomRecordingUrl).toBeNull();
     }
+  });
+
+  it('keeps any number of tasks in order, dropping empty rows', () => {
+    const withTasks = structuredClone(good) as any;
+    withTasks.days[0].tasks = [
+      { title: ' Post one reel ', detail: '' },
+      { title: '', detail: '' },
+      { title: 'Message 10 old customers', detail: 'Use the script from the session.' },
+      { title: 'Update WhatsApp status' },
+      { title: 'Share your result in the group' },
+    ];
+    const r = validateRunInput(withTasks);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.days[0].tasks).toEqual([
+        { title: 'Post one reel', detail: null },
+        { title: 'Message 10 old customers', detail: 'Use the script from the session.' },
+        { title: 'Update WhatsApp status', detail: null },
+        { title: 'Share your result in the group', detail: null },
+      ]);
+      expect(r.days[1].tasks).toEqual([]);
+    }
+    withTasks.days[0].tasks.push({ title: '', detail: 'no title' });
+    const bad = validateRunInput(withTasks);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors['days.1.tasks.6']).toMatch(/title/);
+    withTasks.days[0].tasks = Array.from({ length: 31 }, (_, i) => ({ title: `T${i}` }));
+    const many = validateRunInput(withTasks);
+    expect(!many.ok && many.errors['days.1.tasks']).toMatch(/at most 30/);
   });
 
   it('reports each problem by field', () => {

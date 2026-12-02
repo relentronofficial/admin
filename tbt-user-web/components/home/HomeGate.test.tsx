@@ -29,7 +29,7 @@ const zday = (n: number, over: Record<string, unknown> = {}) => ({
   startsAt: `2026-12-${String(8 + n).padStart(2, "0")}T03:30:00.000Z`,
   endsAt: `2026-12-${String(8 + n).padStart(2, "0")}T05:30:00.000Z`,
   state: "locked", answer: null, verified: false,
-  zoomJoinUrl: null, recordingEmbedUrl: null, zoomRecordingUrl: null, bonusVideos: [], ...over,
+  zoomJoinUrl: null, recordingEmbedUrl: null, zoomRecordingUrl: null, tasks: [], bonusVideos: [], ...over,
 });
 const zview = (days: unknown[]) => ({ run: { id: "r1", title: "Zero Rupee Marketing", subtitle: null }, serverNow: NOW, days });
 
@@ -196,7 +196,39 @@ describe("/home sign-in", () => {
     expect(screen.getByRole("link", { name: /Join on Zoom/ }).getAttribute("href")).toBe("https://zoom.us/j/2");
     expect(screen.getByTitle("Day 1 session recording").getAttribute("src")).toContain("mediadelivery");
     expect(screen.getByText("Opens after you finish Day 2.")).toBeTruthy();
+    expect(screen.queryByText(/Your Day \d tasks/)).toBeNull();
     expect(screen.getAllByRole("link", { name: /Join on Zoom/ })).toHaveLength(1);
+  });
+
+  it("lists the day's tasks with the recording after a Yes, with nothing to submit", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    home.zrm.mockResolvedValue(zview([zday(1, { state: "ask" }), zday(2), zday(3)]));
+    home.answerZrm.mockResolvedValue(zview([
+      zday(1, {
+        state: "done", answer: "yes", recordingEmbedUrl: "https://iframe.mediadelivery.net/embed/1/a",
+        tasks: [
+          { title: "Post one reel", detail: null },
+          { title: "Message 10 old customers", detail: "Use the script from the session." },
+          { title: "Update your WhatsApp status", detail: null },
+          { title: "Share your result in the group", detail: null },
+        ],
+      }),
+      zday(2, { state: "upcoming" }),
+      zday(3),
+    ]));
+    render(<HomeGate />);
+    await screen.findByText("Did you attend the Day 1 workshop?");
+    press("Yes");
+    await screen.findByText("Your Day 1 tasks");
+    expect(home.answerZrm).toHaveBeenCalledWith(1, true);
+    expect(screen.getByTitle("Day 1 session recording")).toBeTruthy();
+    const items = screen.getByRole("region", { name: "Your Day 1 tasks" }).querySelectorAll("li");
+    expect([...items].map((li) => li.querySelector("p")?.textContent)).toEqual([
+      "Post one reel", "Message 10 old customers", "Update your WhatsApp status", "Share your result in the group",
+    ]);
+    expect(screen.getByText("Use the script from the session.")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /submit/i })).toBeNull();
   });
 
   it("asks Yes or No after a day ends, and shows the Zoom recording for No", async () => {

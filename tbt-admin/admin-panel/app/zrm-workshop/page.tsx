@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
-  CheckCircle2, ExternalLink, GripVertical, Loader2, Pencil, Plus, Radio, Search, Trash2, Upload, Video, X,
+  ArrowDown, ArrowUp, CheckCircle2, ExternalLink, GripVertical, ListChecks, Loader2, Pencil, Plus, Radio, Search, Trash2,
+  Upload, Video, X,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
@@ -108,6 +109,7 @@ function UploadButton({ label, title, disabled, onUploaded }: {
 const emptyDay = (n: number) => ({
   title: `Day ${n}`, description: "", date: "", startTime: "09:00", endTime: "11:00",
   zoomJoinUrl: "", zoomRecordingUrl: "", recordingBunnyId: null as string | null, recordingEmbedUrl: null as string | null,
+  tasks: [] as Array<{ title: string; detail: string }>,
 });
 
 function toInput(run: ZrmRun | null): ZrmRunInput {
@@ -122,6 +124,7 @@ function toInput(run: ZrmRun | null): ZrmRunInput {
             title: d.title, description: d.description ?? "", date: d.date, startTime: d.startTime, endTime: d.endTime,
             zoomJoinUrl: d.zoomJoinUrl ?? "", zoomRecordingUrl: d.zoomRecordingUrl ?? "",
             recordingBunnyId: d.recordingBunnyId, recordingEmbedUrl: d.recordingEmbedUrl,
+            tasks: (d.tasks ?? []).map((t) => ({ title: t.title, detail: t.detail ?? "" })),
           }
         : emptyDay(n);
     }),
@@ -232,6 +235,14 @@ function RunEditor({ run, onClose }: { run: ZrmRun | null; onClose: () => void }
                   </div>
                   <p className="mt-1 text-[11px] text-[#808080]">Save the workshop after uploading so people can watch it.</p>
                 </div>
+                <div className="md:col-span-2">
+                  <TaskListEditor
+                    dayNumber={n}
+                    tasks={d.tasks}
+                    errors={errors}
+                    onChange={(tasks) => setDay(i, { tasks })}
+                  />
+                </div>
               </div>
               {savedDay ? (
                 <BonusVideos day={savedDay} />
@@ -250,6 +261,88 @@ function RunEditor({ run, onClose }: { run: ZrmRun | null; onClose: () => void }
         <button type="button" className={btnCls + " h-10"} onClick={onClose}>Cancel</button>
       </div>
     </Card>
+  );
+}
+
+// ── Tasks (per day) ──────────────────────────────────────────────────────────
+
+const MAX_TASKS = 30;
+
+/** The day's task list, shown under the recording to people who said Yes. Read-only for them. */
+function TaskListEditor({ dayNumber, tasks, errors, onChange }: {
+  dayNumber: number;
+  tasks: Array<{ title: string; detail: string }>;
+  errors: Record<string, string>;
+  onChange: (tasks: Array<{ title: string; detail: string }>) => void;
+}) {
+  const set = (j: number, patch: Partial<{ title: string; detail: string }>) =>
+    onChange(tasks.map((t, k) => (k === j ? { ...t, ...patch } : t)));
+  const move = (j: number, by: number) => {
+    const next = [...tasks];
+    const [t] = next.splice(j, 1);
+    next.splice(j + by, 0, t);
+    onChange(next);
+  };
+  return (
+    <div className="rounded-lg border border-[#2a2a2a] p-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+        <span className={labelCls + " mb-0 inline-flex items-center gap-1.5"}>
+          <ListChecks size={13} aria-hidden /> Tasks — shown under the recording to people who said “Yes”
+        </span>
+        <span className="text-[11px] text-[#808080]">{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>
+      </div>
+      {tasks.length === 0 && <p className="text-xs text-[#808080] mb-2">No tasks for this day yet.</p>}
+      <ol className="grid gap-2">
+        {tasks.map((t, j) => {
+          const err = errors[`days.${dayNumber}.tasks.${j + 1}`];
+          return (
+            <li key={j} className="rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] p-2">
+              <div className="flex items-start gap-2">
+                <span className="mt-2.5 w-6 shrink-0 text-right text-xs font-bold text-[#a0a0a0]">{j + 1}.</span>
+                <div className="flex-1 grid gap-2 min-w-0">
+                  <input
+                    aria-label={`Day ${dayNumber} task ${j + 1} title`}
+                    placeholder="Task, e.g. Post one reel about your product"
+                    maxLength={200}
+                    className={`${inputCls} h-10`}
+                    value={t.title}
+                    onChange={(e) => set(j, { title: e.target.value })}
+                  />
+                  <textarea
+                    aria-label={`Day ${dayNumber} task ${j + 1} details`}
+                    placeholder="Details (optional)"
+                    maxLength={1000}
+                    rows={2}
+                    className={`${inputCls} h-auto py-2 text-sm`}
+                    value={t.detail}
+                    onChange={(e) => set(j, { detail: e.target.value })}
+                  />
+                  {err && <p className="text-xs text-red-400" role="alert">{err}</p>}
+                </div>
+                <div className="flex flex-col gap-1">
+                  <button type="button" className="text-[#a0a0a0] hover:text-white disabled:opacity-30" disabled={j === 0}
+                    aria-label={`Move task ${j + 1} up`} onClick={() => move(j, -1)}><ArrowUp size={14} /></button>
+                  <button type="button" className="text-[#a0a0a0] hover:text-white disabled:opacity-30" disabled={j === tasks.length - 1}
+                    aria-label={`Move task ${j + 1} down`} onClick={() => move(j, 1)}><ArrowDown size={14} /></button>
+                  <button type="button" className="text-[#a0a0a0] hover:text-red-400"
+                    aria-label={`Remove task ${j + 1}`} onClick={() => onChange(tasks.filter((_, k) => k !== j))}><Trash2 size={14} /></button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {errors[`days.${dayNumber}.tasks`] && <p className="mt-2 text-xs text-red-400">{errors[`days.${dayNumber}.tasks`]}</p>}
+      <button
+        type="button"
+        className={btnCls + " mt-2"}
+        disabled={tasks.length >= MAX_TASKS}
+        onClick={() => onChange([...tasks, { title: "", detail: "" }])}
+      >
+        <Plus size={13} /> Add task
+      </button>
+      <p className="mt-1 text-[11px] text-[#808080]">People only read these; there is nothing to submit. Save the workshop to publish changes.</p>
+    </div>
   );
 }
 
@@ -394,6 +487,7 @@ function RunsTab() {
                         <span className="text-[#f0f0f0]">Day {d.dayNumber}:</span> {dayWhen(d)}
                         {!d.zoomJoinUrl && <span className="text-amber-400"> · no Zoom link</span>}
                         {!d.recordingEmbedUrl && <span className="text-[#808080]"> · no recording yet</span>}
+                        {d.tasks?.length > 0 && <span> · {d.tasks.length} {d.tasks.length === 1 ? "task" : "tasks"}</span>}
                         {d.bonusVideos.length > 0 && <span> · {d.bonusVideos.length} bonus</span>}
                       </li>
                     ))}

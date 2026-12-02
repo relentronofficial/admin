@@ -12,6 +12,12 @@ export interface ZrmBonusVideo {
   sortOrder: number;
 }
 
+/** A task in a day's list; people only read it, nothing is submitted. */
+export interface ZrmTask {
+  title: string;
+  detail: string | null;
+}
+
 export interface ZrmDay {
   id: string;
   dayNumber: number;
@@ -27,6 +33,7 @@ export interface ZrmDay {
   zoomRecordingUrl: string | null;
   recordingBunnyId: string | null;
   recordingEmbedUrl: string | null;
+  tasks: ZrmTask[];
   bonusVideos: ZrmBonusVideo[];
 }
 
@@ -51,6 +58,7 @@ export interface ZrmDayInput {
   zoomRecordingUrl: string;
   recordingBunnyId: string | null;
   recordingEmbedUrl: string | null;
+  tasks: Array<{ title: string; detail: string }>;
 }
 
 export interface ZrmRunInput {
