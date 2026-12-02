@@ -10,6 +10,7 @@ vi.mock('../lib/whatsapp.js', () => ({
   createWhatsappTemplate: async () => ({ ok: false, error: 'not used' }),
   findWhatsappTemplate: async () => ({ ok: false, error: 'not used' }),
   sendWhatsappTemplateDetailed: async () => ({ ok: false, error: 'not used' }),
+  getWhatsappMessageStatus: async () => ({ ok: false, error: 'not used' }),
 }));
 
 const RAW_URL = process.env.WHATSAPP_COPY_PG_TEST_URL ?? '';
@@ -18,7 +19,7 @@ if (RAW_URL && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(RAW_URL).ho
 }
 
 const { WHATSAPP_GROUP_COPY_DDL } = await import('../plugins/prisma.js');
-const { countWhatsappRecipients, queueCopiesIfOn, queueWhatsappCopies, sendQueued, syncTemplates } = await import(
+const { checkDelivery, countWhatsappRecipients, queueCopiesIfOn, queueWhatsappCopies, sendQueued, syncTemplates } = await import(
   './whatsappGroupCopy.js'
 );
 
@@ -33,7 +34,7 @@ const TODAY = '2026-12-02';
 
 function fakeApi() {
   const calls = { create: [] as string[], find: [] as string[], send: [] as Array<{ phone: string; vars: string[]; name: string }> };
-  const state = { approve: false, failPhone: '' };
+  const state = { approve: false, failPhone: '', delivery: {} as Record<string, string> };
   const api = {
     create: async (name: string) => {
       calls.create.push(name);
@@ -41,7 +42,7 @@ function fakeApi() {
     },
     find: async (name: string) => {
       calls.find.push(name);
-      return { ok: true as const, data: { status: state.approve ? 'APPROVED' : 'PENDING', reason: null } };
+      return { ok: true as const, data: { status: state.approve ? 'APPROVED' : 'PENDING', reason: null, category: 'MARKETING' } };
     },
     send: async (phone: string, vars: string[], name: string) => {
       calls.send.push({ phone, vars, name });
@@ -49,6 +50,8 @@ function fakeApi() {
         ? { ok: false as const, error: 'boom' }
         : { ok: true as const, data: { messageId: `msg-${phone}` } };
     },
+    status: async (messageId: string) =>
+      state.delivery[messageId] ? { ok: true as const, data: { status: state.delivery[messageId] } } : { ok: false as const, error: 'x' },
   };
   return { api: api as never, calls, state };
 }
@@ -130,6 +133,19 @@ describe.skipIf(!RAW_URL)('WhatsApp group copies on Postgres', () => {
 
     expect(await sendQueued(db, NOW, api)).toBe(0); // nothing sent twice
     expect(calls.send).toHaveLength(2);
+    const cat = await db.$queryRawUnsafe<Array<{ category: string }>>(`SELECT category FROM whatsapp_group_templates`);
+    expect(cat[0].category).toBe('MARKETING');
+
+    // What WhatsApp did with it, read again only after a few minutes, until read or failed.
+    state.delivery['msg-911'] = 'failed';
+    expect(await checkDelivery(db, NOW, api)).toBe(1);
+    expect(await checkDelivery(db, new Date(NOW.getTime() + 60_000), api)).toBe(0); // too soon
+    state.delivery['msg-911'] = 'read';
+    expect(await checkDelivery(db, new Date(NOW.getTime() + 10 * 60_000), api)).toBe(0); // failed is final
+    const d = await db.$queryRawUnsafe<Array<{ delivery_status: string }>>(
+      `SELECT delivery_status FROM whatsapp_group_sends WHERE phone = '911'`,
+    );
+    expect(d[0].delivery_status).toBe('failed');
   });
 
   it('makes a new template when the wording changes', async () => {

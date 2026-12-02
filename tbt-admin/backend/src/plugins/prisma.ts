@@ -101,6 +101,11 @@ export const WHATSAPP_GROUP_COPY_DDL: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_wa_group_sends_queued ON whatsapp_group_sends(created_at) WHERE status = 'queued'`,
   `CREATE INDEX IF NOT EXISTS idx_wa_group_sends_schedule ON whatsapp_group_sends(schedule_id, run_date DESC)`,
+  // What WhatsApp reports after zacx accepted a send: queued | sent | delivered | read | failed.
+  `ALTER TABLE whatsapp_group_sends ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(12)`,
+  `ALTER TABLE whatsapp_group_sends ADD COLUMN IF NOT EXISTS delivery_checked_at TIMESTAMPTZ`,
+  // WhatsApp's category for the template (it may move a UTILITY one to MARKETING).
+  `ALTER TABLE whatsapp_group_templates ADD COLUMN IF NOT EXISTS category VARCHAR(20)`,
 ];
 
 // Group-chat polls (lib/chatPollLogic.ts). The poll itself is on its message;

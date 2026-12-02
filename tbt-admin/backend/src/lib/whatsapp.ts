@@ -412,7 +412,7 @@ export async function createWhatsappTemplate(
 /** The review status of a template by exact name, or null when zacx has none. */
 export async function findWhatsappTemplate(
   name: string,
-): Promise<ZacxResult<{ status: string; reason: string | null } | null>> {
+): Promise<ZacxResult<{ status: string; reason: string | null; category: string | null } | null>> {
   const q = new URLSearchParams({ wabaNumber: templateWabaNumber(), search: name, limit: '100' });
   const r = await zacx<any>('GET', `/templates?${q}`);
   if (!r.ok) return r;
@@ -420,7 +420,15 @@ export async function findWhatsappTemplate(
   const t = list.find((x) => x?.name === name);
   if (!t) return { ok: true, data: null };
   const reason = typeof t.rejected_reason === 'string' && t.rejected_reason !== 'NONE' ? t.rejected_reason : null;
-  return { ok: true, data: { status: String(t.status ?? 'PENDING').toUpperCase(), reason } };
+  const category = typeof t.category === 'string' ? t.category.toUpperCase() : null;
+  return { ok: true, data: { status: String(t.status ?? 'PENDING').toUpperCase(), reason, category } };
+}
+
+/** What WhatsApp reports for a sent message: queued | sent | delivered | read | failed. */
+export async function getWhatsappMessageStatus(messageId: string): Promise<ZacxResult<{ status: string }>> {
+  const r = await zacx<{ status?: string }>('GET', `/message/status?${new URLSearchParams({ messageId })}`);
+  if (!r.ok) return r;
+  return { ok: true, data: { status: String(r.data?.status ?? '').toLowerCase() } };
 }
 
 /** Sends a template and returns WhatsApp's message id, or why it failed. */

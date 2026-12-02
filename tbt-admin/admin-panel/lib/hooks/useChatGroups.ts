@@ -512,6 +512,10 @@ export interface WhatsappCopyMessage {
   templateStatus: WhatsappTemplateStatus;
   templateReason: string | null;
   templateName: string | null;
+  /** WhatsApp's category; MARKETING means WhatsApp may limit delivery. */
+  templateCategory: string | null;
+  /** What WhatsApp did with the sent ones (checked every few minutes). */
+  delivery: { pending: number; delivered: number; read: number; failed: number };
   lastRunDate: string | null;
   counts: { queued: number; sending: number; sent: number; failed: number; missed: number };
   lastError: string | null;
