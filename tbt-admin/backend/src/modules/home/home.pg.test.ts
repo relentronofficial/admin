@@ -63,13 +63,13 @@ describe.skipIf(!RAW_URL)('/api/home on PostgreSQL', () => {
     expect(days).toEqual([{ d: 30 }]);
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(409);
     const survey = { stage: 'I am planning to start', interest: 'Freelancing', idea: "Anu's 100% idea" };
-    const about = { fullName: "Anu O'Neil 100%", email: 'anu@example.com', city: 'Erode', currentLocation: 'A_B' };
+    const about = { fullName: "Anu O'Neil 100%", email: 'anu@example.com', state: 'Tamil Nadu', city: 'Erode', currentLocation: 'A_B' };
     const saved = await call('PUT', '/profile', { ...about, survey, utm: { utm_source: 'meta' } }, r.cookie);
     expect(saved.body.data.profile).toMatchObject({ fullName: "Anu O'Neil 100%", survey, path: null });
     expect((await call('PUT', '/path', { path: 'CoachX' }, r.cookie)).status).toBe(200);
     await call('PUT', '/profile', { ...about, fullName: 'Anu', currentLocation: 'A_B 100%', survey }, r.cookie);
     expect((await call('GET', '/me', undefined, r.cookie)).body.data.profile).toEqual({
-      fullName: 'Anu', email: 'anu@example.com', city: 'Erode', currentLocation: 'A_B 100%', survey, path: 'CoachX',
+      fullName: 'Anu', email: 'anu@example.com', state: 'Tamil Nadu', city: 'Erode', currentLocation: 'A_B 100%', survey, path: 'CoachX',
     });
     // A later save without UTM keeps the first one.
     expect(await db.$queryRawUnsafe(`SELECT utm FROM home_signups`)).toEqual([{ utm: { utm_source: 'meta' } }]);
@@ -78,9 +78,9 @@ describe.skipIf(!RAW_URL)('/api/home on PostgreSQL', () => {
   it('links an existing member once they answer', async () => {
     member = { id: MEMBER, status: 'active', firstName: 'Arun', lastName: 'K', businessName: 'Arun Tex', state: 'Kerala', city: 'Kochi' };
     const r = await signIn('+919876543211');
-    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', city: 'Kochi' } });
+    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', state: 'Kerala', city: 'Kochi' } });
     const survey = { stage: 'I just started (0–6 months)', describes: 'I offer a service', serviceType: 'Other (Please specify Below)', serviceDetail: 'Tailoring' };
-    const saved = await call('PUT', '/profile', { fullName: 'Arun K', email: 'arun@example.com', city: 'Kochi', currentLocation: 'Kochi', survey }, r.cookie);
+    const saved = await call('PUT', '/profile', { fullName: 'Arun K', email: 'arun@example.com', state: 'Kerala', city: 'Kochi', currentLocation: 'Kochi', survey }, r.cookie);
     expect(saved.body.data.profile).toMatchObject({ survey });
     member = null;
   });

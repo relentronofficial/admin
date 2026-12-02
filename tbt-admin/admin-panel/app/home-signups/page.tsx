@@ -122,7 +122,7 @@ export default function HomeSignupsPage() {
                         <Answers r={r} />
                       </td>
                       <td className="px-4 py-3 min-w-[140px] text-[#a0a0a0]">
-                        {[r.city, r.currentLocation ?? r.state].filter(Boolean).join(" · ")}
+                        {[[r.city, r.state].filter(Boolean).join(", "), r.currentLocation].filter(Boolean).join(" · ")}
                       </td>
                       <td className="px-4 py-3 text-[#a0a0a0] whitespace-nowrap">{r.path ?? "Not chosen"}</td>
                       <td className="px-4 py-3 whitespace-nowrap">

@@ -79,6 +79,7 @@ export type FormKey = keyof HomeForm;
 export const EMPTY_FORM: HomeForm = {
   fullName: "",
   email: "",
+  state: "",
   city: "",
   currentLocation: "",
   stage: "",
@@ -104,6 +105,8 @@ export interface Question {
   placeholder?: string;
   type?: "email";
   autoComplete?: string;
+  /** State and city come from the location lists (useLocationOptions). */
+  location?: "state" | "city";
 }
 
 const branch = (f: HomeForm) => (f.stage === PLANNING ? "planning" : (["product", "service", "coaching"] as const)[DESCRIBES.indexOf(f.describes)]);
@@ -114,7 +117,8 @@ export function questions(page: 1 | 2, f: HomeForm): Question[] {
     const list: Question[] = [
       { key: "fullName", label: "Name", required: true, autoComplete: "name" },
       { key: "email", label: "Email", required: true, type: "email", autoComplete: "email" },
-      { key: "city", label: "City", required: true, autoComplete: "address-level2" },
+      { key: "state", label: "State", required: true, location: "state" },
+      { key: "city", label: "City", required: true, location: "city" },
       { key: "currentLocation", label: "Current Location", required: true, placeholder: "Eg: Chennai, Madurai, Salem" },
       { key: "stage", label: "What stage are you currently in?", options: STAGES, required: true },
     ];
@@ -164,7 +168,7 @@ export function pageErrors(page: 1 | 2, f: HomeForm): Partial<Record<FormKey, st
   const errors: Partial<Record<FormKey, string>> = {};
   for (const q of questions(page, f)) {
     const v = q.long ? f[q.key].trim() : tidy(f[q.key]);
-    if (q.required && !v) errors[q.key] = q.options ? "Please choose one" : "This field is required";
+    if (q.required && !v) errors[q.key] = q.options || q.location ? "Please choose one" : "This field is required";
     else if (v.length > (q.long ? 1000 : q.type === "email" ? 200 : 100)) errors[q.key] = "This is too long";
   }
   if (page === 1) {
@@ -180,13 +184,14 @@ export function toAnswers(f: HomeForm): { details: HomeDetails; survey: HomeSurv
   for (const page of [1, 2] as const) {
     for (const q of questions(page, f)) {
       const v = q.long ? f[q.key].trim() : tidy(f[q.key]);
-      if (v && !["fullName", "email", "city", "currentLocation"].includes(q.key)) survey[q.key] = v;
+      if (v && !["fullName", "email", "state", "city", "currentLocation"].includes(q.key)) survey[q.key] = v;
     }
   }
   return {
     details: {
       fullName: tidy(f.fullName),
       email: f.email.trim().toLowerCase(),
+      state: tidy(f.state),
       city: tidy(f.city),
       currentLocation: tidy(f.currentLocation),
     },

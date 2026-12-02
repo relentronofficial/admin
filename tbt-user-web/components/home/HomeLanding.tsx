@@ -102,7 +102,7 @@ export function HomeLanding({ profile, isMember, onSignOut }: Props) {
             </a>
           </div>
           <div className="min-w-0 lg:justify-self-end w-full max-w-[420px]">
-            <MemberCard name={profile.fullName} line={aboutLine(profile.survey)} place={profile.city} path={path ?? undefined} />
+            <MemberCard name={profile.fullName} line={aboutLine(profile.survey)} place={[profile.city, profile.state].filter(Boolean).join(", ")} path={path ?? undefined} />
           </div>
         </section>
 

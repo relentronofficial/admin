@@ -71,14 +71,14 @@ async function saveSignup(
   prisma: any, phone: string, about: HomeAbout, survey: HomeSurvey, utm: Record<string, string> | null, memberId: string | null,
 ) {
   await prisma.$executeRawUnsafe(
-    `INSERT INTO home_signups (phone_e164, full_name, email, city, current_location, survey, utm, member_id, survey_at)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::uuid, NOW())
+    `INSERT INTO home_signups (phone_e164, full_name, email, city, current_location, survey, utm, member_id, survey_at, state)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::uuid, NOW(), $9)
      ON CONFLICT (phone_e164) DO UPDATE SET full_name = EXCLUDED.full_name, email = EXCLUDED.email,
-       city = EXCLUDED.city, current_location = EXCLUDED.current_location, survey = EXCLUDED.survey,
+       state = EXCLUDED.state, city = EXCLUDED.city, current_location = EXCLUDED.current_location, survey = EXCLUDED.survey,
        utm = COALESCE(EXCLUDED.utm, home_signups.utm), member_id = EXCLUDED.member_id,
        survey_at = NOW(), updated_at = NOW(), last_seen_at = NOW()`,
     phone, about.fullName, about.email, about.city, about.currentLocation,
-    JSON.stringify(survey), utm ? JSON.stringify(utm) : null, memberId,
+    JSON.stringify(survey), utm ? JSON.stringify(utm) : null, memberId, about.state,
   );
 }
 
@@ -96,7 +96,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
 
   const saved = (await prisma.$queryRawUnsafe(
     `UPDATE home_signups SET last_seen_at = NOW() WHERE phone_e164 = $1
-     RETURNING full_name AS "fullName", email, city, current_location AS "currentLocation", survey, path,
+     RETURNING full_name AS "fullName", email, state, city, current_location AS "currentLocation", survey, path,
                survey_at IS NOT NULL AS answered`,
     phone,
   ))[0];
@@ -108,6 +108,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
   const details = {
     fullName: clean(saved?.fullName) || clean([member?.firstName, member?.lastName].filter(Boolean).join(' ')),
     email: clean(saved?.email),
+    state: clean(saved?.state) || clean(member?.state),
     city: clean(saved?.city) || clean(member?.city),
     currentLocation: '',
   };
@@ -209,7 +210,7 @@ export async function saveProfileHandler(req: FastifyRequest, reply: FastifyRepl
   if (!person) return reply;
   const body = (req.body ?? {}) as any;
   const about = aboutSchema.safeParse(body);
-  if (!about.success) return fail(reply, 400, 'Please fill in your name, email, city and current location.');
+  if (!about.success) return fail(reply, 400, 'Please fill in your name, email, state, city and current location.');
   const survey = cleanSurvey(body.survey);
   if (!survey) return fail(reply, 400, 'Please answer the questions marked as required.');
   await saveSignup(req.server.prisma, person.phone, about.data, survey, cleanUtm(body.utm), person.memberId);

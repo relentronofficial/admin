@@ -92,6 +92,7 @@ const pick = (list: readonly string[]) => z.string().refine((s) => list.includes
 export const aboutSchema = z.object({
   fullName: line(100).refine((s) => /\p{L}/u.test(s)),
   email: z.string().trim().toLowerCase().pipe(z.string().max(200).email()),
+  state: line(100),
   city: line(100),
   currentLocation: line(100),
 });
