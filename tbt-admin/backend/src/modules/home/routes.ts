@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import * as home from './controller.js';
+import * as zrm from './zrm.controller.js';
 
 /**
  * Sign-in for the /home page only (`/api/home`). It has its own codes, its own
@@ -15,4 +16,22 @@ export async function homeRoutes(fastify: FastifyInstance) {
 
   // Admin list (Clerk).
   fastify.get('/admin/signups', { preHandler: [fastify.authenticate] }, home.listSignupsHandler);
+
+  // ZRM workshop (zrm.controller.ts): the person's 3 days, and the admin's runs.
+  fastify.get('/zrm', zrm.zrmGetHandler);
+  fastify.post('/zrm/days/:dayNumber/answer', zrm.zrmAnswerHandler);
+  await fastify.register(async (scope) => {
+    scope.addHook('preHandler', fastify.authenticate);
+    scope.get('/runs', zrm.zrmAdminListRunsHandler);
+    scope.post('/runs', zrm.zrmAdminCreateRunHandler);
+    scope.put('/runs/:id', zrm.zrmAdminUpdateRunHandler);
+    scope.delete('/runs/:id', zrm.zrmAdminDeleteRunHandler);
+    scope.post('/runs/:id/live', zrm.zrmAdminSetLiveHandler);
+    scope.get('/runs/:id/attendance', zrm.zrmAdminAttendanceHandler);
+    scope.put('/days/:dayId/attendance', zrm.zrmAdminMarkAttendanceHandler);
+    scope.post('/days/:dayId/bonus-videos', zrm.zrmAdminAddBonusHandler);
+    scope.put('/days/:dayId/bonus-videos/reorder', zrm.zrmAdminReorderBonusHandler);
+    scope.put('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminUpdateBonusHandler);
+    scope.delete('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminDeleteBonusHandler);
+  }, { prefix: '/admin/zrm' });
 }

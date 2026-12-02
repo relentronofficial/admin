@@ -59,6 +59,7 @@ import {
   LifeBuoy,
   CalendarClock,
   Network,
+  Video,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/lib/hooks/useAdmin";
@@ -124,6 +125,13 @@ const navGroups: NavGroup[] = [
       { name: "E-Books", href: "/ebooks", icon: BookOpen },
       { name: "Resources", href: "/app-resources", icon: FileText },
       { name: "Products", href: "/products", icon: ShoppingBag },
+    ],
+  },
+  {
+    label: "Features",
+    collapsible: true,
+    items: [
+      { name: "ZRM Workshop", href: "/zrm-workshop", icon: Video },
     ],
   },
   {

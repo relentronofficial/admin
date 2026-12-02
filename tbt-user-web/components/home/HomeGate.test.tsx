@@ -10,6 +10,8 @@ const home = vi.hoisted(() => ({
   saveProfile: vi.fn(),
   savePath: vi.fn(),
   logout: vi.fn(),
+  zrm: vi.fn(),
+  answerZrm: vi.fn(),
 }));
 vi.mock("@/lib/api/services/home.service", () => ({ homeService: home }));
 
@@ -19,6 +21,17 @@ const PHONE = "+919876543210";
 const newPerson = { phone: PHONE, isMember: false, profile: null, details: {} };
 const survey = { stage: "I just started (0–6 months)", describes: "I sell a product" };
 const profile = { fullName: "Priya Kumar", email: "p@x.in", state: "Tamil Nadu", city: "Madurai", survey, path: null };
+
+const NOW = "2026-12-09T06:00:00.000Z"; // 11:30 IST, Day 1 just ended
+const noRun = { run: null, serverNow: NOW, days: [] };
+const zday = (n: number, over: Record<string, unknown> = {}) => ({
+  dayNumber: n, title: `Day ${n} session`, description: null,
+  startsAt: `2026-12-${String(8 + n).padStart(2, "0")}T03:30:00.000Z`,
+  endsAt: `2026-12-${String(8 + n).padStart(2, "0")}T05:30:00.000Z`,
+  state: "locked", answer: null, verified: false,
+  zoomJoinUrl: null, recordingEmbedUrl: null, zoomRecordingUrl: null, bonusVideos: [], ...over,
+});
+const zview = (days: unknown[]) => ({ run: { id: "r1", title: "Zero Rupee Marketing", subtitle: null }, serverNow: NOW, days });
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
@@ -36,6 +49,8 @@ beforeEach(() => {
     .mockImplementation(async ({ utm: _utm, ...d }: any) => ({ ...newPerson, profile: { ...d, path: null } }));
   home.savePath.mockReset().mockResolvedValue({});
   home.logout.mockReset().mockResolvedValue(null);
+  home.zrm.mockReset().mockResolvedValue(noRun);
+  home.answerZrm.mockReset();
 });
 afterEach(cleanup);
 
@@ -135,8 +150,7 @@ describe("/home sign-in", () => {
       },
       utm: { utm_source: "meta", utm_campaign: "dec" },
     });
-    expect(screen.getByText("Let’s grow your business.")).toBeTruthy();
-    expect(screen.getByText("What happens next")).toBeTruthy();
+    await screen.findByText(/next workshop dates will be shared here soon/);
     press("Sign out");
     await screen.findByText("Enter your mobile number");
     expect(home.logout).toHaveBeenCalledTimes(1);
@@ -162,30 +176,72 @@ describe("/home sign-in", () => {
     await screen.findByText("A little more about you");
     type("What specific idea or niche do you want to start?", "Logo design");
     press("Enter TBT");
-    await screen.findByText("Let’s start your business.");
+    await screen.findByText("Vanakkam, Anu");
     expect(home.saveProfile.mock.calls[0][0].survey).toEqual({
       stage: "I am planning to start", interest: "Freelancing", idea: "Logo design",
     });
   });
 
-  it("opens straight away for someone already signed in, and keeps the chosen path", async () => {
+  it("opens the ZRM workshop straight away for someone already signed in", async () => {
     home.me.mockResolvedValue({ phone: PHONE, isMember: true, profile, details: {} });
+    home.zrm.mockResolvedValue(zview([
+      zday(1, { state: "done", answer: "yes", recordingEmbedUrl: "https://iframe.mediadelivery.net/embed/1/a" }),
+      zday(2, { state: "live", zoomJoinUrl: "https://zoom.us/j/2" }),
+      zday(3),
+    ]));
     render(<HomeGate />);
     await screen.findByText("Vanakkam, Priya");
-    expect(screen.queryByText("What happens next")).toBeNull();
-    press(/^Service/);
-    await waitFor(() => expect(home.savePath).toHaveBeenCalledWith("Service"));
-    expect(screen.getByRole("button", { name: /^Service/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Zero Rupee Marketing");
+    expect(screen.getByText("1 of 3 days completed")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Join on Zoom/ }).getAttribute("href")).toBe("https://zoom.us/j/2");
+    expect(screen.getByTitle("Day 1 session recording").getAttribute("src")).toContain("mediadelivery");
+    expect(screen.getByText("Opens after you finish Day 2.")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Join on Zoom/ })).toHaveLength(1);
   });
 
-  it("puts the path back when it could not be saved", async () => {
-    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile: { ...profile, path: "CoachX" }, details: {} });
-    home.savePath.mockRejectedValue(new Error("Try later."));
+  it("asks Yes or No after a day ends, and shows the Zoom recording for No", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    home.zrm.mockResolvedValue(zview([zday(1, { state: "ask" }), zday(2), zday(3)]));
+    home.answerZrm.mockRejectedValueOnce(new Error("Try later.")).mockResolvedValueOnce(zview([
+      zday(1, { state: "done", answer: "no", zoomRecordingUrl: "https://zoom.us/rec/1" }),
+      zday(2, { state: "upcoming" }),
+      zday(3),
+    ]));
     render(<HomeGate />);
-    await screen.findByText("Vanakkam, Priya");
-    press(/^Service/);
-    await screen.findByText(/Your choice was not saved/);
-    expect(screen.getByRole("button", { name: /^CoachX/ }).getAttribute("aria-pressed")).toBe("true");
+    await screen.findByText("Did you attend the Day 1 workshop?");
+    press("No");
+    await screen.findByText(/Your answer was not saved. Try later./);
+    press("No");
+    await screen.findByRole("link", { name: /Watch the Zoom recording/ });
+    expect(home.answerZrm).toHaveBeenLastCalledWith(1, false);
+    expect(screen.getByRole("link", { name: /Watch the Zoom recording/ }).getAttribute("href")).toBe("https://zoom.us/rec/1");
+    expect(screen.getByText(/^Starts in 21 hr 30 min./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Add to calendar/ }).getAttribute("href")).toMatch(/^data:text\/calendar/);
+    press("You said No. Change answer");
+    expect(screen.getByText("Did you attend the Day 1 workshop?")).toBeTruthy();
+  });
+
+  it("shows bonus videos only when the server sends them", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    home.zrm.mockResolvedValue(zview([
+      zday(1, { state: "recording_pending", verified: true, bonusVideos: [{ id: "b1", title: "Bonus: Reels", embedUrl: "https://iframe.mediadelivery.net/embed/1/b", thumbnailUrl: null }] }),
+      zday(2, { state: "upcoming" }),
+      zday(3),
+    ]));
+    render(<HomeGate />);
+    await screen.findByText("Bonus videos for attending");
+    expect(screen.getByTitle("Bonus: Reels")).toBeTruthy();
+    expect(screen.getByText(/recording will be here soon/)).toBeTruthy();
+    expect(screen.queryByText(/Change answer/)).toBeNull();
+  });
+
+  it("offers a retry when the workshop cannot load", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    home.zrm.mockRejectedValueOnce(new Error("down"));
+    render(<HomeGate />);
+    await screen.findByText("The workshop could not load.");
+    press("Try again");
+    await screen.findByText(/next workshop dates will be shared here soon/);
   });
 
   it("starts the form with the details an existing member already gave", async () => {

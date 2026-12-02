@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { homeService, type HomePerson } from "@/lib/api/services/home.service";
 import { HomeSignIn } from "./HomeSignIn";
-import { HomeLanding } from "./HomeLanding";
+import { ZrmHome } from "./ZrmHome";
 
 /** Sign-in for /home only. It never reads or changes the member session. */
 export function HomeGate() {
@@ -65,7 +65,7 @@ export function HomeGate() {
           </button>
         </div>
       ) : person?.profile ? (
-        <HomeLanding profile={person.profile} isMember={person.isMember} onSignOut={signOut} />
+        <ZrmHome profile={person.profile} onSignOut={signOut} />
       ) : (
         <HomeSignIn known={person} onPerson={enter} onSignOut={signOut} />
       )}
