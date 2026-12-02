@@ -69,6 +69,40 @@ export const SCHEDULED_JOBS_DDL: readonly string[] = [
   )`,
 ];
 
+// WhatsApp copies of a group's scheduled messages (jobs/whatsappGroupCopy.ts).
+// A group can also send each scheduled message to every member on WhatsApp, as
+// a template made from the message (one per wording), with the member's name as
+// the only variable. Also run by whatsappGroupCopy.pg.test.ts.
+export const WHATSAPP_GROUP_COPY_DDL: readonly string[] = [
+  `ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS whatsapp_copy BOOLEAN NOT NULL DEFAULT false`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_group_templates (
+    schedule_id   UUID PRIMARY KEY,
+    template_name TEXT NOT NULL,
+    status        VARCHAR(12) NOT NULL,
+    reason        TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    checked_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_group_sends (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    schedule_id   UUID NOT NULL,
+    group_id      UUID NOT NULL,
+    run_date      DATE NOT NULL,
+    member_id     UUID NOT NULL,
+    phone         TEXT NOT NULL,
+    first_name    TEXT,
+    status        VARCHAR(10) NOT NULL DEFAULT 'queued',
+    template_name TEXT,
+    message_id    TEXT,
+    error         TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at       TIMESTAMPTZ,
+    UNIQUE (schedule_id, run_date, member_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_wa_group_sends_queued ON whatsapp_group_sends(created_at) WHERE status = 'queued'`,
+  `CREATE INDEX IF NOT EXISTS idx_wa_group_sends_schedule ON whatsapp_group_sends(schedule_id, run_date DESC)`,
+];
+
 // Group-chat polls (lib/chatPollLogic.ts). The poll itself is on its message;
 // one row per option a member chose. Also run by chatPolls.pg.test.ts.
 export const CHAT_POLL_DDL: readonly string[] = [
@@ -1816,6 +1850,9 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS idx_chat_sched_due ON chat_group_scheduled_messages(next_run_at) WHERE status = 'active'`
     ).catch(() => {});
+    for (const ddl of WHATSAPP_GROUP_COPY_DDL) {
+      await prisma.$executeRawUnsafe(ddl).catch((err) => fastify.log.warn({ err }, 'whatsapp group copy DDL failed'));
+    }
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS idx_chat_sched_group ON chat_group_scheduled_messages(group_id, created_at DESC)`
     ).catch(() => {});

@@ -1,0 +1,125 @@
+/**
+ * WhatsApp copies of a group's scheduled messages — admin side.
+ *   GET  /api/chat-groups/admin/:id/whatsapp                                   on/off, recipients, per-message status
+ *   PUT  /api/chat-groups/admin/:id/whatsapp { enabled }                        turn copies on or off
+ *   POST /api/chat-groups/admin/:id/scheduled-messages/:scheduleId/whatsapp-now send today's copy of one message
+ * The sending itself is jobs/whatsappGroupCopy.ts.
+ */
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { env } from '../../config/env.js';
+import { istDateOf } from '../../lib/chatScheduleLogic.js';
+import { templateBodyFor } from '../../lib/whatsappGroupCopyLogic.js';
+import { countWhatsappRecipients, queueWhatsappCopies } from '../../jobs/whatsappGroupCopy.js';
+
+function ok<T>(reply: FastifyReply, data: T) {
+  return reply.send({ success: true, data, error: null });
+}
+function fail(reply: FastifyReply, status: number, code: string, message: string) {
+  return reply.status(status).send({ success: false, data: null, error: { code, message } });
+}
+
+type Params = { id: string };
+
+export async function adminGetWhatsappCopyHandler(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+  const prisma = req.server.prisma;
+  const groupId = req.params.id;
+  const g = await prisma.$queryRawUnsafe<Array<{ whatsapp_copy: boolean }>>(
+    `SELECT whatsapp_copy FROM chat_groups WHERE id = $1::uuid AND is_deleted = false`,
+    groupId,
+  );
+  if (!g[0]) return fail(reply, 404, 'NOT_FOUND', 'Group not found.');
+
+  const templates = await prisma.$queryRawUnsafe<Array<{
+    id: string; body: string; status: string | null; reason: string | null; template_name: string | null;
+  }>>(
+    `SELECT s.id, s.body, t.status, t.reason, t.template_name
+     FROM chat_group_scheduled_messages s
+     LEFT JOIN whatsapp_group_templates t ON t.schedule_id = s.id
+     WHERE s.group_id = $1::uuid`,
+    groupId,
+  );
+  // Counts for each message's latest WhatsApp run.
+  const runs = await prisma.$queryRawUnsafe<Array<{ schedule_id: string; run_date: string; status: string; n: number }>>(
+    `SELECT w.schedule_id, to_char(w.run_date, 'YYYY-MM-DD') AS run_date, w.status, COUNT(*)::int AS n
+     FROM whatsapp_group_sends w
+     WHERE w.group_id = $1::uuid
+       AND w.run_date = (SELECT MAX(x.run_date) FROM whatsapp_group_sends x WHERE x.schedule_id = w.schedule_id)
+     GROUP BY w.schedule_id, w.run_date, w.status`,
+    groupId,
+  );
+  const errors = await prisma.$queryRawUnsafe<Array<{ schedule_id: string; error: string }>>(
+    `SELECT DISTINCT ON (schedule_id) schedule_id, error FROM whatsapp_group_sends
+     WHERE group_id = $1::uuid AND status IN ('failed', 'missed') AND error IS NOT NULL
+     ORDER BY schedule_id, created_at DESC`,
+    groupId,
+  );
+  const errorOf = new Map(errors.map((e) => [e.schedule_id, e.error]));
+
+  const messages = templates.map((t) => {
+    const mine = runs.filter((r) => r.schedule_id === t.id);
+    const counts = { queued: 0, sending: 0, sent: 0, failed: 0, missed: 0 } as Record<string, number>;
+    for (const r of mine) counts[r.status] = (counts[r.status] ?? 0) + r.n;
+    const body = templateBodyFor(t.body);
+    return {
+      scheduleId: t.id,
+      /** NONE = not made yet (it is made within a minute once copies are on). */
+      templateStatus: t.status ?? (body.ok ? 'NONE' : 'TOO_LONG'),
+      templateReason: t.reason ?? (body.ok ? null : body.reason),
+      templateName: t.template_name || null,
+      lastRunDate: mine[0]?.run_date ?? null,
+      counts,
+      lastError: errorOf.get(t.id) ?? null,
+    };
+  });
+
+  return ok(reply, {
+    enabled: g[0].whatsapp_copy,
+    configured: !!(env.WABA_ACCESS_TOKEN && env.WABA_FROM_NUMBER),
+    recipients: await countWhatsappRecipients(prisma, groupId),
+    messages,
+  });
+}
+
+export async function adminSetWhatsappCopyHandler(
+  req: FastifyRequest<{ Params: Params; Body: { enabled?: unknown } }>,
+  reply: FastifyReply,
+) {
+  if (typeof req.body?.enabled !== 'boolean') return fail(reply, 400, 'VALIDATION_ERROR', 'enabled must be true or false.');
+  const n = await req.server.prisma.$executeRawUnsafe(
+    `UPDATE chat_groups SET whatsapp_copy = $2 WHERE id = $1::uuid AND is_deleted = false`,
+    req.params.id,
+    req.body.enabled,
+  );
+  if (!n) return fail(reply, 404, 'NOT_FOUND', 'Group not found.');
+  if (!req.body.enabled) {
+    // Turning off also stops copies that were still waiting.
+    await req.server.prisma.$executeRawUnsafe(
+      `UPDATE whatsapp_group_sends SET status = 'missed', error = 'WhatsApp copies were turned off.'
+       WHERE group_id = $1::uuid AND status = 'queued'`,
+      req.params.id,
+    );
+  }
+  return ok(reply, { enabled: req.body.enabled });
+}
+
+export async function adminSendWhatsappNowHandler(
+  req: FastifyRequest<{ Params: Params & { scheduleId: string } }>,
+  reply: FastifyReply,
+) {
+  const prisma = req.server.prisma;
+  const { id: groupId, scheduleId } = req.params;
+  const rows = await prisma.$queryRawUnsafe<Array<{ body: string; whatsapp_copy: boolean }>>(
+    `SELECT s.body, g.whatsapp_copy FROM chat_group_scheduled_messages s
+     JOIN chat_groups g ON g.id = s.group_id AND g.is_deleted = false
+     WHERE s.id = $1::uuid AND s.group_id = $2::uuid`,
+    scheduleId,
+    groupId,
+  );
+  if (!rows[0]) return fail(reply, 404, 'NOT_FOUND', 'Scheduled message not found.');
+  if (!rows[0].whatsapp_copy) return fail(reply, 409, 'WHATSAPP_OFF', 'Turn on WhatsApp copies for this group first.');
+  const body = templateBodyFor(rows[0].body);
+  if (!body.ok) return fail(reply, 422, 'TOO_LONG', body.reason);
+  const queued = await queueWhatsappCopies(prisma, scheduleId, groupId, istDateOf(new Date()));
+  return ok(reply, { queued });
+}

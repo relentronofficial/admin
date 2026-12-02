@@ -13,9 +13,10 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { decideDueRun, ruleFromRow, type ScheduleType } from '../lib/chatScheduleLogic.js';
+import { decideDueRun, istDateOf, ruleFromRow, type ScheduleType } from '../lib/chatScheduleLogic.js';
 import { postAdminGroupMessage } from '../modules/chat-groups/controller.js';
 import { SCHEDULED_COLUMNS, syncRelativeSchedules, type ScheduledRow } from '../modules/chat-groups/scheduled.controller.js';
+import { queueCopiesIfOn } from './whatsappGroupCopy.js';
 
 const INTERVAL_MS = 30_000;
 const BATCH = 25;
@@ -99,6 +100,8 @@ export async function runDueChatScheduledMessages(fastify: FastifyInstance, now 
         messageId,
       );
       sent++;
+      // Also to each member on WhatsApp, when the group has that on.
+      await queueCopiesIfOn(prisma, row.id, row.group_id, istDateOf(runAt), fastify.log);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       fastify.log.error({ err }, `[chat-scheduled] failed to post scheduled message ${row.id}`);

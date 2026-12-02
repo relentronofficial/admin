@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   CalendarClock,
   Loader2,
+  MessageCircle,
   Pause,
   Pencil,
   Play,
@@ -33,7 +34,12 @@ import {
   useAdminScheduleStart,
   useAdminSetScheduledStatus,
   useAdminSetScheduleStart,
+  useAdminSendWhatsappNow,
+  useAdminSetWhatsappCopy,
+  useAdminWhatsappCopy,
   type AdminChatGroup,
+  type WhatsappCopyInfo,
+  type WhatsappCopyMessage,
   type ScheduleFrequency,
   type ScheduledGroupMessage,
 } from "@/lib/hooks/useChatGroups";
@@ -160,6 +166,22 @@ export function ScheduledMessagesModal({ group, onClose }: Props) {
   const setStatus = useAdminSetScheduledStatus(group.id);
   const del = useAdminDeleteScheduledMessage(group.id);
   const { data: start } = useAdminScheduleStart(group.id);
+  const { data: wa } = useAdminWhatsappCopy(group.id);
+  const sendWaNow = useAdminSendWhatsappNow(group.id);
+  const waOf = useMemo(
+    () => new Map((wa?.messages ?? []).map((m) => [m.scheduleId, m])),
+    [wa],
+  );
+
+  function sendOnWhatsappNow(s: ScheduledGroupMessage) {
+    if (!wa) return;
+    if (!confirm(`Send this message on WhatsApp now to ${wa.recipients} member(s), one by one? Each gets it once per day.`)) return;
+    sendWaNow.mutate(s.id, {
+      onSuccess: (r) =>
+        toast.success(r.queued > 0 ? `Queued for ${r.queued} member(s)` : "Already queued or sent today for everyone"),
+      onError: (e) => toast.error((e as { message?: string })?.message ?? "Failed"),
+    });
+  }
 
   const counts = useMemo(
     () => ({ active: items.filter((i) => i.status === "active").length }),
@@ -217,6 +239,8 @@ export function ScheduledMessagesModal({ group, onClose }: Props) {
             groupId={group.id}
             pendingRelative={items.filter((i) => i.scheduleType === "relative" && (i.status === "active" || i.status === "paused")).length}
           />
+
+          <WhatsappCopyPanel groupId={group.id} info={wa} />
 
           {editing === "new" && (
             <ScheduleForm startDate={start?.startDate ?? null} groupId={group.id} initial={null} onDone={() => setEditing(null)} />
@@ -281,6 +305,13 @@ export function ScheduledMessagesModal({ group, onClose }: Props) {
                         <AlertTriangle size={12} className="mt-px flex-shrink-0" /> {s.lastError}
                       </p>
                     )}
+                    {wa?.enabled && waOf.get(s.id) && (
+                      <WhatsappLine
+                        m={waOf.get(s.id)!}
+                        onSendNow={() => sendOnWhatsappNow(s)}
+                        sending={sendWaNow.isPending && sendWaNow.variables === s.id}
+                      />
+                    )}
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     {(s.status === "active" || s.status === "paused") && (
@@ -322,6 +353,105 @@ export function ScheduledMessagesModal({ group, onClose }: Props) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+const WA_STATUS: Record<string, { label: string; cls: string }> = {
+  NONE: { label: "Template: preparing", cls: "text-[#a0a0a0]" },
+  PENDING: { label: "Template: waiting for WhatsApp approval", cls: "text-amber-400" },
+  APPROVED: { label: "Template approved", cls: "text-emerald-400" },
+  REJECTED: { label: "Template rejected by WhatsApp", cls: "text-red-400" },
+  PAUSED: { label: "Template paused by WhatsApp", cls: "text-red-400" },
+  DISABLED: { label: "Template disabled by WhatsApp", cls: "text-red-400" },
+  ERROR: { label: "Template could not be created", cls: "text-red-400" },
+  TOO_LONG: { label: "Too long for WhatsApp", cls: "text-red-400" },
+};
+
+function WhatsappLine({ m, onSendNow, sending }: { m: WhatsappCopyMessage; onSendNow: () => void; sending: boolean }) {
+  const st = WA_STATUS[m.templateStatus] ?? WA_STATUS.NONE;
+  const c = m.counts;
+  const any = c.queued + c.sending + c.sent + c.failed + c.missed > 0;
+  const canSend = m.templateStatus !== "TOO_LONG";
+  return (
+    <div className="mt-2 rounded-md border border-[#2a2a2a] bg-[#141414] px-2.5 py-2 text-[11px]">
+      <div className="flex items-center gap-2 flex-wrap">
+        <MessageCircle size={12} className="text-emerald-500" />
+        <span className={st.cls}>{st.label}</span>
+        {any && (
+          <span className="text-[#808080]">
+            · {fmtDate(m.lastRunDate)}: {c.sent} sent
+            {c.queued + c.sending > 0 && `, ${c.queued + c.sending} waiting`}
+            {c.failed > 0 && `, ${c.failed} failed`}
+            {c.missed > 0 && `, ${c.missed} missed`}
+          </span>
+        )}
+        {canSend && (
+          <button
+            onClick={onSendNow}
+            disabled={sending}
+            className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded border border-[#2a2a2a] text-[#d0d0d0] hover:bg-[#1a1a1a] disabled:opacity-40"
+          >
+            {sending ? <Loader2 size={11} className="animate-spin" /> : <MessageCircle size={11} />} Send on WhatsApp now
+          </button>
+        )}
+      </div>
+      {(m.templateReason || m.lastError) && (
+        <p className="text-amber-400 mt-1">{m.templateReason || m.lastError}</p>
+      )}
+    </div>
+  );
+}
+
+function WhatsappCopyPanel({ groupId, info }: { groupId: string; info: WhatsappCopyInfo | undefined }) {
+  const setCopy = useAdminSetWhatsappCopy(groupId);
+  if (!info) return null;
+  function toggle() {
+    const next = !info!.enabled;
+    if (
+      next &&
+      !confirm(
+        `Also send each scheduled message to ${info!.recipients} member(s) on WhatsApp, one by one?
+
+` +
+          "Each message becomes a WhatsApp template (\"Vanakkam <name>,\" + the message). WhatsApp must approve it " +
+          "first, which can take minutes to a day. Each WhatsApp message is billed.",
+      )
+    )
+      return;
+    setCopy.mutate(next, {
+      onSuccess: () => toast.success(next ? "WhatsApp copies on" : "WhatsApp copies off"),
+      onError: (e) => toast.error((e as { message?: string })?.message ?? "Failed"),
+    });
+  }
+  return (
+    <div className="rounded-lg border border-[#2a2a2a] bg-[#181818] p-3">
+      <div className="flex items-start gap-3">
+        <MessageCircle size={16} className="mt-0.5 text-emerald-500" />
+        <div className="flex-1 min-w-0">
+          <p className={LABEL}>WhatsApp copies</p>
+          <p className="text-xs text-[#a0a0a0] mt-1">
+            {info.enabled
+              ? `On — each message also goes to ${info.recipients} member(s) on WhatsApp, addressed by first name.`
+              : `Off — turn on to also send each message to ${info.recipients} member(s) individually on WhatsApp.`}
+          </p>
+          {!info.configured && (
+            <p className="text-[11px] text-amber-400 mt-1">WhatsApp is not configured on the server, so nothing will be sent.</p>
+          )}
+        </div>
+        <button
+          onClick={toggle}
+          disabled={setCopy.isPending}
+          role="switch"
+          aria-checked={info.enabled}
+          aria-label="WhatsApp copies"
+          className={`relative h-6 w-11 flex-shrink-0 rounded-full transition-colors disabled:opacity-40 ${info.enabled ? "bg-emerald-600" : "bg-[#333]"}`}
+        >
+          <span
+            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${info.enabled ? "left-[22px]" : "left-0.5"}`}
+          />
+        </button>
+      </div>
+    </div>
   );
 }
 

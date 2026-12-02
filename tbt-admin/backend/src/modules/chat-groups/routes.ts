@@ -1,5 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  adminGetWhatsappCopyHandler,
+  adminSendWhatsappNowHandler,
+  adminSetWhatsappCopyHandler,
+} from './whatsappCopy.controller.js';
+import {
   adminCreateGroupHandler,
   adminListGroupsHandler,
   adminGetGroupHandler,
@@ -96,6 +101,10 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
       adminScope.put('/:id/scheduled-messages/:scheduleId', adminUpdateScheduledHandler);
       adminScope.patch('/:id/scheduled-messages/:scheduleId/status', adminSetScheduledStatusHandler);
       adminScope.delete('/:id/scheduled-messages/:scheduleId', adminDeleteScheduledHandler);
+      // WhatsApp copies of the scheduled messages — whatsappCopy.controller.ts
+      adminScope.get('/:id/whatsapp', adminGetWhatsappCopyHandler);
+      adminScope.put('/:id/whatsapp', adminSetWhatsappCopyHandler);
+      adminScope.post('/:id/scheduled-messages/:scheduleId/whatsapp-now', adminSendWhatsappNowHandler);
     },
     { prefix: '/admin' },
   );
