@@ -94,7 +94,6 @@ export const aboutSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.string().max(200).email()),
   state: line(100),
   city: line(100),
-  currentLocation: line(100),
 });
 export type HomeAbout = z.infer<typeof aboutSchema>;
 

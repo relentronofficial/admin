@@ -18,7 +18,7 @@ import { HomeGate } from "./HomeGate";
 const PHONE = "+919876543210";
 const newPerson = { phone: PHONE, isMember: false, profile: null, details: {} };
 const survey = { stage: "I just started (0–6 months)", describes: "I sell a product" };
-const profile = { fullName: "Priya Kumar", email: "p@x.in", city: "Madurai", currentLocation: "Madurai", survey, path: null };
+const profile = { fullName: "Priya Kumar", email: "p@x.in", state: "Tamil Nadu", city: "Madurai", survey, path: null };
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
@@ -109,13 +109,13 @@ describe("/home sign-in", () => {
   it("asks page 1, then the page 2 questions for a product seller, saves them, opens the page and signs out", async () => {
     await toDetails();
     press("Next");
-    expect(screen.getAllByText("This field is required")).toHaveLength(3);
+    expect(screen.getAllByText("This field is required")).toHaveLength(2);
+    expect(screen.queryByLabelText(/Current Location/)).toBeNull();
     expect(screen.getAllByText("Please choose one")).toHaveLength(4);
     expect(home.saveProfile).not.toHaveBeenCalled();
     type("Name *", "  Priya   Kumar ");
     type("Email *", "Priya@X.in");
     await place();
-    type("Current Location *", "Madurai");
     type("What stage are you currently in? *", "I just started (0–6 months)");
     type("What best describes you? *", "I sell a product");
     press("Next");
@@ -128,7 +128,7 @@ describe("/home sign-in", () => {
     press("Enter TBT");
     await screen.findByText("Vanakkam, Priya");
     expect(home.saveProfile).toHaveBeenCalledWith({
-      fullName: "Priya Kumar", email: "priya@x.in", state: "Tamil Nadu", city: "Madurai", currentLocation: "Madurai",
+      fullName: "Priya Kumar", email: "priya@x.in", state: "Tamil Nadu", city: "Madurai",
       survey: {
         stage: "I just started (0–6 months)", describes: "I sell a product",
         productType: "Others", productDetail: "Millet snacks", revenue: "Below ₹25,000",
@@ -148,7 +148,6 @@ describe("/home sign-in", () => {
     type("Name *", "Anu");
     type("Email *", "anu@x.in");
     await place("Tamil Nadu", "Chennai");
-    type("Current Location *", "Salem");
     type("What stage are you currently in? *", "I am planning to start");
     expect(screen.queryByLabelText(/What best describes you/)).toBeNull();
     press("Next");
@@ -218,7 +217,6 @@ describe("/home sign-in", () => {
     type("Name *", "Ravi");
     type("Email *", "ravi@x.in");
     await place("Tamil Nadu", "Chennai");
-    type("Current Location *", "Trichy");
     press("Next");
     await screen.findByText("A little more about you");
     type("What type of coaching or training do you offer?", "Other (Please specify Below)");

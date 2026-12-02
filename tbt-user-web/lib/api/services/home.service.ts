@@ -6,7 +6,6 @@ export interface HomeDetails {
   email: string;
   state: string;
   city: string;
-  currentLocation: string;
 }
 
 /** Answers to the survey questions; only the ones shown are sent. */

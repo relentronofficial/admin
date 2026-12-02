@@ -45,8 +45,8 @@ async function sql(q: string, ...a: any[]): Promise<any> {
   if (s.startsWith('INSERT INTO home_signups')) {
     const old = signups.get(a[0]);
     signups.set(a[0], {
-      fullName: a[1], email: a[2], city: a[3], currentLocation: a[4], survey: JSON.parse(a[5]), state: a[8],
-      path: old?.path ?? null, answered: true, utm: a[6] ? JSON.parse(a[6]) : old?.utm ?? null, memberId: a[7],
+      fullName: a[1], email: a[2], city: a[3], survey: JSON.parse(a[4]), state: a[7],
+      path: old?.path ?? null, answered: true, utm: a[5] ? JSON.parse(a[5]) : old?.utm ?? null, memberId: a[6],
     });
     return 1;
   }
@@ -86,7 +86,7 @@ async function signIn(phone = PHONE) {
   return { ...r, cookie: r.setCookie.split(';')[0] };
 }
 const SURVEY = { stage: 'I just started (0–6 months)', describes: 'I sell a product', productType: 'Others', productDetail: 'Millet snacks', revenue: 'Below ₹25,000' };
-const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', state: 'Tamil Nadu', city: 'Madurai', currentLocation: 'Madurai', survey: SURVEY };
+const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', state: 'Tamil Nadu', city: 'Madurai', survey: SURVEY };
 
 describe('/api/home codes', () => {
   it('sends a code and never returns it', async () => {
@@ -158,7 +158,7 @@ describe('/api/home sign-in', () => {
     expect((await call('PUT', '/path', { path: 'Nope' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(200);
     const me = await call('GET', '/me', undefined, r.cookie);
-    expect(me.body.data.profile).toMatchObject({ state: 'Tamil Nadu', currentLocation: 'Madurai', path: 'Service' });
+    expect(me.body.data.profile).toMatchObject({ state: 'Tamil Nadu', city: 'Madurai', path: 'Service' });
     expect(memberWrites).toBe(0);
   });
 
