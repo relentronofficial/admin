@@ -45,7 +45,7 @@ async function sql(q: string, ...a: any[]): Promise<any> {
   if (s.startsWith('INSERT INTO home_signups')) {
     const old = signups.get(a[0]);
     signups.set(a[0], {
-      fullName: a[1], email: a[2], city: a[3], currentLocation: a[4], survey: JSON.parse(a[5]),
+      fullName: a[1], email: a[2], city: a[3], currentLocation: a[4], survey: JSON.parse(a[5]), state: a[8],
       path: old?.path ?? null, answered: true, utm: a[6] ? JSON.parse(a[6]) : old?.utm ?? null, memberId: a[7],
     });
     return 1;
@@ -86,7 +86,7 @@ async function signIn(phone = PHONE) {
   return { ...r, cookie: r.setCookie.split(';')[0] };
 }
 const SURVEY = { stage: 'I just started (0–6 months)', describes: 'I sell a product', productType: 'Others', productDetail: 'Millet snacks', revenue: 'Below ₹25,000' };
-const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', city: 'Madurai', currentLocation: 'Madurai', survey: SURVEY };
+const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', state: 'Tamil Nadu', city: 'Madurai', currentLocation: 'Madurai', survey: SURVEY };
 
 describe('/api/home codes', () => {
   it('sends a code and never returns it', async () => {
@@ -148,6 +148,7 @@ describe('/api/home sign-in', () => {
     expect(r.body.data).toMatchObject({ isMember: false, profile: null });
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(409);
     expect((await call('PUT', '/profile', { ...DETAILS, city: '  ' }, r.cookie)).status).toBe(400);
+    expect((await call('PUT', '/profile', { ...DETAILS, state: undefined }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/profile', { ...DETAILS, email: 'not-an-email' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/profile', { ...DETAILS, fullName: '12345' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/profile', { ...DETAILS, survey: { stage: 'I just started (0–6 months)' } }, r.cookie)).status).toBe(400);
@@ -157,14 +158,14 @@ describe('/api/home sign-in', () => {
     expect((await call('PUT', '/path', { path: 'Nope' }, r.cookie)).status).toBe(400);
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(200);
     const me = await call('GET', '/me', undefined, r.cookie);
-    expect(me.body.data.profile).toMatchObject({ currentLocation: 'Madurai', path: 'Service' });
+    expect(me.body.data.profile).toMatchObject({ state: 'Tamil Nadu', currentLocation: 'Madurai', path: 'Service' });
     expect(memberWrites).toBe(0);
   });
 
   it('starts an existing member with the name and city we have, and still asks the questions', async () => {
     members = [{ id: 'm1', phone: '9876543210', status: 'active', firstName: 'Arun', lastName: 'K', businessName: 'Arun Tex', state: 'Tamil Nadu', city: 'Erode' }];
     const r = await signIn();
-    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', city: 'Erode', email: '' } });
+    expect(r.body.data).toMatchObject({ isMember: true, profile: null, details: { fullName: 'Arun K', state: 'Tamil Nadu', city: 'Erode', email: '' } });
     expect(signups.size).toBe(0);
     await call('PUT', '/profile', DETAILS, r.cookie);
     expect(signups.get(PHONE).memberId).toBe('m1');

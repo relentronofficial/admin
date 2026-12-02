@@ -4,6 +4,7 @@
 export interface HomeDetails {
   fullName: string;
   email: string;
+  state: string;
   city: string;
   currentLocation: string;
 }

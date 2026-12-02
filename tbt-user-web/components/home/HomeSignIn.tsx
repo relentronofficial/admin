@@ -10,11 +10,14 @@ import {
   phoneToE164,
   type PhoneValue,
 } from "@/components/auth/PhoneInput";
+import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
 import { homeService, type HomePerson } from "@/lib/api/services/home.service";
 import { aboutLine, EMPTY_FORM, pageErrors, questions, readUtm, toAnswers, type HomeForm, type Question } from "./homeProfile";
 import { MemberCard } from "./MemberCard";
 
 type Step = "phone" | "code" | "about" | "more";
+const OTHER_CITY = "__other__";
+const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const RESEND_SECONDS = 60;
 
 const FIELD =
@@ -81,6 +84,8 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const [phone, setPhone] = useState<PhoneValue>(DEFAULT_PHONE);
   const [code, setCode] = useState("");
   const [form, setForm] = useState<HomeForm>({ ...EMPTY_FORM, ...known?.details });
+  const [typedCity, setTypedCity] = useState(false);
+  const { states, cities, stateIsText, cityIsText } = useLocationOptions("IN", form.state);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ phone: string; at: number } | null>(null);
@@ -90,6 +95,19 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   useEffect(() => {
     formRef.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
   }, [step]);
+
+  // A state or city we already had may be spelled differently in the lists.
+  useEffect(() => {
+    if (!states.length || !form.state || states.some((s) => s.name === form.state)) return;
+    const match = states.find((s) => sameText(s.name, form.state));
+    setForm((d) => (match ? { ...d, state: match.name } : { ...d, state: "", city: "" }));
+  }, [states, form.state]);
+  useEffect(() => {
+    if (typedCity || !cities.length || !form.city || cities.includes(form.city)) return;
+    const match = cities.find((c) => sameText(c, form.city));
+    if (match) setForm((d) => ({ ...d, city: match }));
+    else setTypedCity(true);
+  }, [cities, form.city, typedCity]);
 
   const wait = sent ? Math.max(0, Math.ceil((sent.at + RESEND_SECONDS * 1000 - now) / 1000)) : 0;
   useEffect(() => {
@@ -156,6 +174,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
         setSent(null);
         setStep("phone"); // where a sign-out from the questions lands
         setPage(1);
+        setTypedCity(false);
         setForm({ ...EMPTY_FORM, ...person.details });
         onPerson(person);
       });
@@ -175,10 +194,74 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
     void run(async () => onPerson(await homeService.saveProfile({ ...details, survey, utm: readUtm() })));
   };
 
+  const locationField = (q: Question, a: FieldA11y) => {
+    if (q.location === "state") {
+      return stateIsText ? (
+        <input {...a} value={form.state} maxLength={100} autoComplete="address-level1" onChange={(e) => set({ state: e.target.value })} />
+      ) : (
+        <select
+          {...a}
+          value={form.state}
+          onChange={(e) => {
+            setTypedCity(false);
+            set({ state: e.target.value, city: "" });
+          }}
+        >
+          <option value="" className="bg-[#111]">
+            Choose state
+          </option>
+          {states.map((s) => (
+            <option key={s.isoCode} value={s.name} className="bg-[#111]">
+              {s.name}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    return cityIsText || typedCity ? (
+      <input
+        {...a}
+        value={form.city}
+        maxLength={100}
+        autoComplete="address-level2"
+        placeholder="Type your city"
+        onChange={(e) => set({ city: e.target.value })}
+      />
+    ) : (
+      <select
+        {...a}
+        value={form.city}
+        disabled={!form.state}
+        onChange={(e) => {
+          if (e.target.value === OTHER_CITY) {
+            setTypedCity(true);
+            set({ city: "" });
+          } else set({ city: e.target.value });
+        }}
+      >
+        <option value="" className="bg-[#111]">
+          {form.state ? "Choose city" : "Choose state first"}
+        </option>
+        {cities.map((c) => (
+          <option key={c} value={c} className="bg-[#111]">
+            {c}
+          </option>
+        ))}
+        {cities.length > 0 && (
+          <option value={OTHER_CITY} className="bg-[#111]">
+            My city is not listed
+          </option>
+        )}
+      </select>
+    );
+  };
+
   const ask = (q: Question) => (
     <Field key={q.key} label={q.label} error={errors[q.key]} required={q.required}>
       {(a) =>
-        q.options ? (
+        q.location ? (
+          locationField(q, a)
+        ) : q.options ? (
           <select {...a} value={form[q.key]} onChange={(e) => set({ [q.key]: e.target.value })}>
             <option value="" className="bg-[#111]">
               Choose one
@@ -238,7 +321,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
       <div className="mt-10 lg:mt-20 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
         <div className={`flex-col gap-8 lg:flex min-w-0 ${asking ? "flex" : "hidden"}`}>
           <p className="hidden lg:block text-[44px] leading-[1.1] font-black text-balance">Your business has a tribe.</p>
-          <MemberCard name={form.fullName} line={aboutLine(form)} place={form.city} />
+          <MemberCard name={form.fullName} line={aboutLine(form)} place={[form.city, form.state].filter(Boolean).join(", ")} />
         </div>
 
         <form ref={formRef} onSubmit={submit} noValidate className="w-full max-w-[440px] lg:justify-self-end">
