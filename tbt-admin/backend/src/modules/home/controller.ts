@@ -71,13 +71,13 @@ async function saveSignup(
   prisma: any, phone: string, about: HomeAbout, survey: HomeSurvey, utm: Record<string, string> | null, memberId: string | null,
 ) {
   await prisma.$executeRawUnsafe(
-    `INSERT INTO home_signups (phone_e164, full_name, email, city, current_location, survey, utm, member_id, survey_at, state)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::uuid, NOW(), $9)
+    `INSERT INTO home_signups (phone_e164, full_name, email, city, survey, utm, member_id, survey_at, state)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::uuid, NOW(), $8)
      ON CONFLICT (phone_e164) DO UPDATE SET full_name = EXCLUDED.full_name, email = EXCLUDED.email,
-       state = EXCLUDED.state, city = EXCLUDED.city, current_location = EXCLUDED.current_location, survey = EXCLUDED.survey,
+       state = EXCLUDED.state, city = EXCLUDED.city, survey = EXCLUDED.survey,
        utm = COALESCE(EXCLUDED.utm, home_signups.utm), member_id = EXCLUDED.member_id,
        survey_at = NOW(), updated_at = NOW(), last_seen_at = NOW()`,
-    phone, about.fullName, about.email, about.city, about.currentLocation,
+    phone, about.fullName, about.email, about.city,
     JSON.stringify(survey), utm ? JSON.stringify(utm) : null, memberId, about.state,
   );
 }
@@ -96,7 +96,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
 
   const saved = (await prisma.$queryRawUnsafe(
     `UPDATE home_signups SET last_seen_at = NOW() WHERE phone_e164 = $1
-     RETURNING full_name AS "fullName", email, state, city, current_location AS "currentLocation", survey, path,
+     RETURNING full_name AS "fullName", email, state, city, survey, path,
                survey_at IS NOT NULL AS answered`,
     phone,
   ))[0];
@@ -110,7 +110,6 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
     email: clean(saved?.email),
     state: clean(saved?.state) || clean(member?.state),
     city: clean(saved?.city) || clean(member?.city),
-    currentLocation: '',
   };
   return { phone, isMember: !!member, profile: null, details };
 }

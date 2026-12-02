@@ -81,7 +81,6 @@ export const EMPTY_FORM: HomeForm = {
   email: "",
   state: "",
   city: "",
-  currentLocation: "",
   stage: "",
   describes: "",
   interest: "",
@@ -119,7 +118,6 @@ export function questions(page: 1 | 2, f: HomeForm): Question[] {
       { key: "email", label: "Email", required: true, type: "email", autoComplete: "email" },
       { key: "state", label: "State", required: true, location: "state" },
       { key: "city", label: "City", required: true, location: "city" },
-      { key: "currentLocation", label: "Current Location", required: true, placeholder: "Eg: Chennai, Madurai, Salem" },
       { key: "stage", label: "What stage are you currently in?", options: STAGES, required: true },
     ];
     if (f.stage !== PLANNING) list.push({ key: "describes", label: "What best describes you?", options: DESCRIBES, required: true });
@@ -184,7 +182,7 @@ export function toAnswers(f: HomeForm): { details: HomeDetails; survey: HomeSurv
   for (const page of [1, 2] as const) {
     for (const q of questions(page, f)) {
       const v = q.long ? f[q.key].trim() : tidy(f[q.key]);
-      if (v && !["fullName", "email", "state", "city", "currentLocation"].includes(q.key)) survey[q.key] = v;
+      if (v && !["fullName", "email", "state", "city"].includes(q.key)) survey[q.key] = v;
     }
   }
   return {
@@ -193,7 +191,6 @@ export function toAnswers(f: HomeForm): { details: HomeDetails; survey: HomeSurv
       email: f.email.trim().toLowerCase(),
       state: tidy(f.state),
       city: tidy(f.city),
-      currentLocation: tidy(f.currentLocation),
     },
     survey: survey as unknown as HomeSurvey,
   };
