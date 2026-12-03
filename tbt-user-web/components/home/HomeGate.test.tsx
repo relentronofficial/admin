@@ -314,6 +314,23 @@ describe("/home sign-in", () => {
     expect(screen.getByRole("list", { name: "Your progress" }).textContent).toContain("BonusUnlocked");
   });
 
+  it("always shows the 3 day slots, saying coming soon when no workshop is scheduled", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    render(<HomeGate />);
+    await screen.findByText("Your 3 days");
+    expect(screen.getByText("Dates coming soon")).toBeTruthy();
+    const slots = [1, 2, 3].map((n) => screen.getByRole("button", { name: new RegExp(`Day ${n} live session`) }));
+    expect(slots.every((b) => b.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(screen.queryByText("Day 1 is coming soon.")).toBeNull();
+    fireEvent.click(slots[0]);
+    expect(slots[0].getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Day 1 is coming soon.")).toBeTruthy();
+    fireEvent.click(slots[2]);
+    expect(screen.queryByText("Day 1 is coming soon.")).toBeNull();
+    expect(screen.getByText("Day 3 is coming soon.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Join on Zoom/ })).toBeNull();
+  });
+
   it("offers a retry when the workshop cannot load", async () => {
     home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
     home.zrm.mockRejectedValueOnce(new Error("down"));
