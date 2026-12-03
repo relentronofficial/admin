@@ -154,19 +154,3 @@ export const useMarkZrmAttendance = () =>
       apiClient.put(`${BASE}/days/${dayId}/attendance`, { phones, verified }),
     [["zrm", "attendance"]],
   );
-
-/** The /home hero image, shown beside the countdown to everyone. */
-export const useZrmSettings = () =>
-  useQuery({
-    queryKey: ["zrm", "settings"],
-    queryFn: async () =>
-      ((await apiClient.get(`${BASE}/settings`)) as unknown as { data: { heroImageUrl: string | null } }).data,
-  });
-
-export const useSaveZrmSettings = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { heroImageUrl: string | null }) => apiClient.put(`${BASE}/settings`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["zrm", "settings"] }),
-  });
-};

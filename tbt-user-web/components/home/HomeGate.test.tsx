@@ -12,7 +12,6 @@ const home = vi.hoisted(() => ({
   logout: vi.fn(),
   zrm: vi.fn(),
   answerZrm: vi.fn(),
-  hero: vi.fn(),
 }));
 vi.mock("@/lib/api/services/home.service", () => ({ homeService: home }));
 
@@ -25,7 +24,6 @@ const profile = { fullName: "Priya Kumar", email: "p@x.in", state: "Tamil Nadu",
 
 const NOW = "2026-12-09T06:00:00.000Z"; // 11:30 IST, Day 1 just ended
 const noRun = { run: null, serverNow: NOW, days: [] };
-const noHero = { serverNow: NOW, heroImageUrl: null, next: null, liveNow: null };
 const zday = (n: number, over: Record<string, unknown> = {}) => ({
   dayNumber: n, title: `Day ${n} session`, description: null,
   startsAt: `2026-12-${String(8 + n).padStart(2, "0")}T03:30:00.000Z`,
@@ -53,7 +51,6 @@ beforeEach(() => {
   home.logout.mockReset().mockResolvedValue(null);
   home.zrm.mockReset().mockResolvedValue(noRun);
   home.answerZrm.mockReset();
-  home.hero.mockReset().mockResolvedValue(noHero);
 });
 afterEach(cleanup);
 
@@ -259,7 +256,7 @@ describe("/home sign-in", () => {
     expect(screen.getByRole("link", { name: /Watch the Zoom recording/ }).getAttribute("href")).toBe("https://zoom.us/rec/1");
     expect(screen.getByText(/^Starts in 21 hr 30 min./)).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /Add to calendar/ }).every((a) => /^data:text\/calendar/.test(a.getAttribute("href")!))).toBe(true);
-    expect(screen.queryByRole("timer")).toBeNull(); // the page hero counts down, not this card
+    expect(screen.getByRole("timer")).toBeTruthy(); // countdown to Day 2 in the top card
     press("You said No. Change answer");
     expect(screen.getByText("Did you attend the Day 1 workshop?")).toBeTruthy();
   });
@@ -285,16 +282,10 @@ describe("/home sign-in", () => {
       ...zview([zday(1, { state: "upcoming", startsAt: "2026-12-09T06:00:00.000Z", endsAt: "2026-12-09T07:30:00.000Z" }), zday(2), zday(3)]),
       serverNow: "2026-12-08T05:58:57.000Z", // 1 day 0 hr 1 min 3 sec before
     });
-    home.hero.mockResolvedValue({
-      serverNow: "2026-12-08T05:58:57.000Z", heroImageUrl: null, liveNow: null,
-      next: { kind: "session", runTitle: "Zero Rupee Marketing", dayNumber: 1, title: "Day 1 session", startsAt: "2026-12-09T06:00:00.000Z" },
-    });
     render(<HomeGate />);
     await screen.findByText("Get ready for Day 1");
     expect(screen.getByText("Up next")).toBeTruthy();
-    expect(screen.getByText("Next session starts in")).toBeTruthy();
-    const timer = await screen.findByRole("timer");
-    expect(screen.getAllByRole("timer")).toHaveLength(1); // only the hero counts down
+    const timer = screen.getByRole("timer");
     expect(timer.getAttribute("aria-label")).toMatch(/^1 days 0 hours 1 minutes/);
     expect(screen.getByText("0 of 6 ready")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Install Zoom and sign in/));
@@ -406,14 +397,12 @@ describe("/home sign-in", () => {
   });
 });
 
-describe("/home header and hero", () => {
-  it("shows Login and the hero to someone signed out; Login goes to the mobile number form", async () => {
-    home.hero.mockResolvedValue({ ...noHero, heroImageUrl: "https://cdn.example.com/hero.webp" });
-    const { container } = render(<HomeGate />);
+describe("/home header", () => {
+  it("shows Login to someone signed out; Login goes to the mobile number form", async () => {
+    render(<HomeGate />);
     await screen.findByText("Login with your mobile number");
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
-    await screen.findByText("The next batch dates will be announced here soon.");
-    expect(container.querySelector('img[src="https://cdn.example.com/hero.webp"]')).toBeTruthy();
+    (document.activeElement as HTMLElement | null)?.blur();
     press("Login");
     expect(document.activeElement?.tagName).toMatch(/INPUT|SELECT/);
   });
@@ -436,18 +425,5 @@ describe("/home header and hero", () => {
     expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual(["Home"]);
     expect(screen.queryByRole("link", { name: "Mentorship" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Courses" })).toBeNull();
-  });
-
-  it("counts down to the next batch once the workshop is over, and says a day is live", async () => {
-    home.hero.mockResolvedValue({
-      serverNow: NOW, heroImageUrl: null,
-      liveNow: { runTitle: "Zero Rupee Marketing", dayNumber: 3, title: "Day 3", endsAt: "2026-12-11T05:30:00.000Z" },
-      next: { kind: "batch", runTitle: "ZRM January batch", dayNumber: 1, title: "Day 1", startsAt: "2026-12-23T03:30:00.000Z" },
-    });
-    render(<HomeGate />);
-    await screen.findByText("Next batch starts in");
-    expect(screen.getByText("ZRM January batch")).toBeTruthy();
-    expect(screen.getByText("Day 3 is live now")).toBeTruthy();
-    expect(screen.getByRole("timer").getAttribute("aria-label")).toMatch(/^13 days/);
   });
 });

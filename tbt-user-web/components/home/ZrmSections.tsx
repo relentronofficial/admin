@@ -29,7 +29,7 @@ function split(ms: number) {
   return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
 }
 
-export function Countdown({ to, offset }: { to: number; offset: number }) {
+function Countdown({ to, offset }: { to: number; offset: number }) {
   // Ticks every second on the server's clock.
   const [now, setNow] = useState(() => Date.now() + offset);
   useEffect(() => {
@@ -52,15 +52,7 @@ export function Countdown({ to, offset }: { to: number; offset: number }) {
 }
 
 /** The one thing to do now, at the top of the page. */
-export function ZrmNextUp({
-  runTitle, days, offset, countdown = true,
-}: {
-  runTitle: string;
-  days: ZrmDay[];
-  offset: number;
-  /** False when the page hero already counts down to this session. */
-  countdown?: boolean;
-}) {
+export function ZrmNextUp({ runTitle, days, offset }: { runTitle: string; days: ZrmDay[]; offset: number }) {
   const day = nextDay(days);
   const allDone = days.length > 0 && days.every(completed);
   const frame = "rounded-2xl border border-white/15 p-5 sm:p-6 w-full";
@@ -106,7 +98,7 @@ export function ZrmNextUp({
 
       {day.state === "upcoming" && day.startsAt && (
         <>
-          {countdown && <Countdown to={new Date(day.startsAt).getTime()} offset={offset} />}
+          <Countdown to={new Date(day.startsAt).getTime()} offset={offset} />
           <p className="mt-3 text-[14px] text-white/70">The Join on Zoom button shows here 15 minutes before the start.</p>
           {icsHref(runTitle, day) && (
             <a href={icsHref(runTitle, day)!} download={`zrm-day-${n}.ics`} className={`${BTN} mt-4 w-full sm:w-auto border border-white/30 hover:bg-white/10`}>

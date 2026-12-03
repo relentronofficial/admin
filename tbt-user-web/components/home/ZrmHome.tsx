@@ -210,7 +210,7 @@ interface Props {
   profile: HomeProfile;
 }
 
-/** The page below the /home header and hero (HomeGate draws those). */
+/** The page below the /home header (HomeGate draws it). */
 export function ZrmHome({ profile }: Props) {
   const [view, setView] = useState<ZrmView | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
@@ -287,7 +287,7 @@ export function ZrmHome({ profile }: Props) {
   return (
     <>
       <div>
-        <section className="border-t border-white/10 mx-auto max-w-6xl px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 pb-12 lg:pt-12 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
           <div className="min-w-0">
             <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
             {run && <p className="mt-4 text-[14px] font-bold uppercase tracking-widest text-white/70 break-words">{run.title}</p>}
@@ -316,7 +316,7 @@ export function ZrmHome({ profile }: Props) {
           </div>
           {run && state === "ready" && (
             <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
-              <ZrmNextUp runTitle={run.title} days={days} offset={offset} countdown={false} />
+              <ZrmNextUp runTitle={run.title} days={days} offset={offset} />
             </div>
           )}
         </section>

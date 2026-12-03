@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAnswer, cleanHeroImageUrl, dayStates, zrmCountdown, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
+import { canAnswer, dayStates, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
 
 const at = (s: string) => new Date(s);
 const day = (n: number, start: string, end: string, over: Partial<ZrmDayTimes> = {}): ZrmDayTimes => ({
@@ -146,52 +146,5 @@ describe('validateRunInput', () => {
       expect(r.errors['days.3.date']).toMatch(/after Day 2/);
     }
     expect(validateRunInput({ title: 'x', days: good.days.slice(0, 2) }).ok).toBe(false);
-  });
-});
-
-describe('zrmCountdown', () => {
-  const run = (id: string, isLive: boolean, starts: string[]) => ({
-    id, title: `Run ${id}`, isLive,
-    days: starts.map((s, i) => ({ dayNumber: i + 1, title: `Day ${i + 1} topic`, startsAt: at(s), endsAt: new Date(at(s).getTime() + 2 * 3600_000) })),
-  });
-  const A = run('a', true, ['2026-12-09T03:30:00Z', '2026-12-10T03:30:00Z', '2026-12-11T03:30:00Z']);
-  const B = run('b', false, ['2026-12-23T03:30:00Z', '2026-12-24T03:30:00Z', '2026-12-25T03:30:00Z']);
-
-  it('counts down to the next day of the live run', () => {
-    expect(zrmCountdown([A, B], at('2026-12-08T00:00:00Z')).next).toMatchObject({ kind: 'session', dayNumber: 1, runTitle: 'Run a' });
-    const during = zrmCountdown([A, B], at('2026-12-10T04:00:00Z'));
-    expect(during.next).toMatchObject({ kind: 'session', dayNumber: 3 });
-    expect(during.liveNow).toMatchObject({ dayNumber: 2 });
-  });
-
-  it('moves on to Day 1 of the next batch once the live run has no day left to start', () => {
-    const r = zrmCountdown([A, B], at('2026-12-11T04:00:00Z'));
-    expect(r.next).toMatchObject({ kind: 'batch', runTitle: 'Run b', dayNumber: 1 });
-    expect(r.next!.startsAt).toEqual(at('2026-12-23T03:30:00Z'));
-    expect(r.liveNow).toMatchObject({ dayNumber: 3 });
-    expect(zrmCountdown([A, B], at('2026-12-12T00:00:00Z')).liveNow).toBeNull();
-  });
-
-  it('picks the earliest next batch, skips past ones, and works with no live run', () => {
-    const C = run('c', false, ['2027-01-06T03:30:00Z']);
-    const old = run('o', false, ['2026-11-01T03:30:00Z']);
-    expect(zrmCountdown([C, old, B], at('2026-12-12T00:00:00Z')).next).toMatchObject({ runTitle: 'Run b' });
-    expect(zrmCountdown([C, old], at('2026-12-12T00:00:00Z')).next).toMatchObject({ kind: 'batch', runTitle: 'Run c' });
-  });
-
-  it('has nothing to count down to when nothing is scheduled', () => {
-    expect(zrmCountdown([A], at('2026-12-12T00:00:00Z'))).toEqual({ next: null, liveNow: null });
-    expect(zrmCountdown([], at('2026-12-12T00:00:00Z')).next).toBeNull();
-  });
-});
-
-describe('cleanHeroImageUrl', () => {
-  it('takes https links and clearing, refuses the rest', () => {
-    expect(cleanHeroImageUrl('https://cdn.example.com/h.webp')).toEqual({ ok: true, url: 'https://cdn.example.com/h.webp' });
-    expect(cleanHeroImageUrl(null)).toEqual({ ok: true, url: null });
-    expect(cleanHeroImageUrl('')).toEqual({ ok: true, url: null });
-    expect(cleanHeroImageUrl('http://x.com/a.png').ok).toBe(false);
-    expect(cleanHeroImageUrl('javascript:alert(1)').ok).toBe(false);
-    expect(cleanHeroImageUrl(42).ok).toBe(false);
   });
 });

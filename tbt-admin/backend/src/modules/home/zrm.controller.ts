@@ -4,11 +4,8 @@
  * Member (the /home sign-in cookie, never the member session):
  *   GET  /api/home/zrm                           the live run's 3 days, as this person sees them
  *   POST /api/home/zrm/days/:dayNumber/answer    { attended } after the day ends
- * Public (no sign-in):
- *   GET  /api/home/zrm/hero                      the hero image and what the countdown counts to
  * Admin (Clerk):
- *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance,
- *   GET/PUT /api/home/admin/zrm/settings         { heroImageUrl }
+ *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance
  *
  * What a day shows is decided by lib/zrmLogic.ts. Links and videos a person may
  * not see yet are never sent: a locked day has no Zoom link in the response.
@@ -18,7 +15,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  canAnswer, cleanHeroImageUrl, dayStates, tasksVisible, validateRunInput, zrmCountdown,
+  canAnswer, dayStates, tasksVisible, validateRunInput,
   type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow, type ZrmTask,
 } from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
@@ -162,53 +159,6 @@ export async function zrmGetHandler(req: FastifyRequest, reply: FastifyReply) {
   const person = await requirePerson(req, reply);
   if (!person) return reply;
   return ok(reply, await zrmViewFor(dbOf(req), person.phone, new Date()));
-}
-
-async function heroImageUrl(db: Db): Promise<string | null> {
-  const rows = await db.$queryRawUnsafe<Array<{ hero_image_url: string | null }>>(
-    `SELECT hero_image_url FROM zrm_settings WHERE id = 1`,
-  );
-  return rows[0]?.hero_image_url ?? null;
-}
-
-// GET /api/home/zrm/hero: public. Only times and titles: no links, no people.
-export async function zrmHeroHandler(req: FastifyRequest, reply: FastifyReply) {
-  const db = dbOf(req);
-  const now = new Date();
-  const runs = await db.$queryRawUnsafe<RunRow[]>(`SELECT id, title, subtitle, is_live, created_at FROM zrm_runs`);
-  const days = await loadDays(db, runs.map((r) => r.id));
-  const countdown = zrmCountdown(
-    runs.map((r) => ({
-      id: r.id, title: r.title, isLive: r.is_live,
-      days: days.filter((d) => d.run_id === r.id).map((d) => ({
-        dayNumber: d.day_number, title: d.title, startsAt: new Date(d.starts_at), endsAt: new Date(d.ends_at),
-      })),
-    })),
-    now,
-  );
-  return ok(reply, {
-    serverNow: now.toISOString(),
-    heroImageUrl: await heroImageUrl(db),
-    next: countdown.next ? { ...countdown.next, startsAt: countdown.next.startsAt.toISOString() } : null,
-    liveNow: countdown.liveNow ? { ...countdown.liveNow, endsAt: countdown.liveNow.endsAt.toISOString() } : null,
-  });
-}
-
-// GET /api/home/admin/zrm/settings
-export async function zrmAdminGetSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
-  return ok(reply, { heroImageUrl: await heroImageUrl(dbOf(req)) });
-}
-
-// PUT /api/home/admin/zrm/settings  { heroImageUrl: string | null }
-export async function zrmAdminSaveSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
-  const url = cleanHeroImageUrl((req.body as any)?.heroImageUrl);
-  if (!url.ok) return fail(reply, 400, 'The hero image must be an https link.');
-  await dbOf(req).$executeRawUnsafe(
-    `INSERT INTO zrm_settings (id, hero_image_url, updated_at) VALUES (1, $1, NOW())
-     ON CONFLICT (id) DO UPDATE SET hero_image_url = EXCLUDED.hero_image_url, updated_at = NOW()`,
-    url.url,
-  );
-  return ok(reply, { heroImageUrl: url.url });
 }
 
 const answerSchema = z.object({ attended: z.boolean() });
