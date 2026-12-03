@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarPlus, Check, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Video } from "lucide-react";
 import { homeService, type HomeProfile, type ZrmDay, type ZrmView } from "@/lib/api/services/home.service";
 import { accent, BTN, dayDate, FOCUS, H2, icsHref, ist, JOIN_EARLY_MS, time, until } from "./zrmUi";
-import { ZrmBonus, ZrmFaq, ZrmJourney, ZrmMentor, ZrmNextUp, ZrmOutcomes, ZrmPrep, ZrmSupport } from "./ZrmSections";
+import { ZrmBonus, ZrmComingSoonDays, ZrmFaq, ZrmJourney, ZrmMentor, ZrmNextUp, ZrmOutcomes, ZrmPrep, ZrmSupport } from "./ZrmSections";
 
 // The ZRM (Zero Rupee Marketing) 3-day workshop: what a signed-in /home person sees.
 // The server decides each day's state and only sends the links that state allows.
@@ -369,6 +369,8 @@ export function ZrmHome({ profile, onSignOut }: Props) {
             </div>
           </section>
         )}
+
+        {state === "ready" && !run && <ZrmComingSoonDays />}
 
         {state === "ready" && (
           <>

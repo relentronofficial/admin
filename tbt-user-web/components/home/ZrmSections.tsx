@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  ArrowDown, CalendarPlus, Check, CheckCircle2, ChevronDown, Gift, Lock, MessageCircle, PartyPopper, Radio, Video,
+  ArrowDown, CalendarPlus, Check, CheckCircle2, ChevronDown, Clock, Gift, Lock, MessageCircle, PartyPopper, Radio, Video,
 } from "lucide-react";
 import type { ZrmDay } from "@/lib/api/services/home.service";
 import { ZRM_BONUS, ZRM_FAQ, ZRM_MENTOR, ZRM_OUTCOMES, ZRM_PREP, ZRM_SUPPORT } from "./zrmContent";
@@ -306,6 +306,59 @@ export function ZrmSupport() {
         <a href={ZRM_SUPPORT.waLink} target="_blank" rel="noopener noreferrer" className={`${BTN} border border-white/30 hover:bg-white/10`}>
           <MessageCircle size={18} aria-hidden /> {ZRM_SUPPORT.label}
         </a>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Shown when no workshop is scheduled, so the page never looks empty: the 3 day
+ * slots, each of which says the session is coming soon when opened.
+ */
+export function ZrmComingSoonDays() {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <section id="your-days" className="scroll-mt-4 border-t border-white/10 bg-white/[0.04]">
+      <div className={SECTION}>
+        <div className="flex items-end justify-between gap-4 flex-wrap">
+          <h2 className={H2}>Your 3 days</h2>
+          <p className="text-[15px] font-bold text-white/80">Dates coming soon</p>
+        </div>
+        <ol className="mt-10 grid gap-5">
+          {[1, 2, 3].map((n) => {
+            const isOpen = open === n;
+            return (
+              <li key={n} id={`day-${n}`} className="scroll-mt-6 rounded-2xl border border-white/15">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={`day-${n}-soon`}
+                  onClick={() => setOpen(isOpen ? null : n)}
+                  className={`w-full flex items-center justify-between gap-4 p-5 sm:p-7 text-left rounded-2xl hover:bg-white/[0.04] ${FOCUS}`}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-bold uppercase tracking-widest text-white/60">{`Day ${n}`}</span>
+                    <span className="mt-1 block text-[22px] sm:text-[26px] font-extrabold">{`Day ${n} live session`}</span>
+                  </span>
+                  <span className="flex items-center gap-3 shrink-0">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 px-3 py-1 text-[13px] font-bold">
+                      <Clock size={14} aria-hidden /> Coming soon
+                    </span>
+                    <ChevronDown size={20} aria-hidden className={`transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                  </span>
+                </button>
+                {isOpen && (
+                  <div id={`day-${n}-soon`} role="status" className="px-5 sm:px-7 pb-6 -mt-1">
+                    <p className="text-[17px] font-bold">{`Day ${n} is coming soon.`}</p>
+                    <p className="mt-1 max-w-[60ch] text-[16px] text-white/75">
+                      There is no live session scheduled right now. The date, time and Zoom link will show here as soon as the next workshop is announced.
+                    </p>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </section>
   );
