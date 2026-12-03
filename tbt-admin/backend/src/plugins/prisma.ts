@@ -121,6 +121,13 @@ export const ZRM_DDL: readonly string[] = [
     PRIMARY KEY (phone_e164, day_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_zrm_progress_day ON zrm_progress(day_id)`,
+  // No longer used (the /home hero image was removed in #263). Kept so the
+  // production schema guard sees the table as startup-managed and never drops it.
+  `CREATE TABLE IF NOT EXISTS zrm_settings (
+    id             INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    hero_image_url TEXT,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
 ];
 
 // WhatsApp copies of a group's scheduled messages (jobs/whatsappGroupCopy.ts).
