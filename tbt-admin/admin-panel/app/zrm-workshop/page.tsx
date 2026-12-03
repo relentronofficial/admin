@@ -4,16 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
   ArrowDown, ArrowUp, CheckCircle2, ExternalLink, GripVertical, ListChecks, Loader2, Pencil, Plus, Radio, Search, Trash2,
-  ImageIcon, Upload, Video, X,
+  Upload, Video, X,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
   Card, EmptyState, ErrorState, FilterTabs, LoadingRow, Pager, WorkspaceHeader,
 } from "@/components/my-workspace/WorkspaceUi";
-import { useCreateBunnyVideo, useGetPresignedUrl } from "@/lib/hooks/useAdmin";
+import { useCreateBunnyVideo } from "@/lib/hooks/useAdmin";
 import {
   useAddZrmBonus, useDeleteZrmBonus, useDeleteZrmRun, useMarkZrmAttendance, useReorderZrmBonus, useSaveZrmRun,
-  useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
+  useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns,
   type ZrmBonusVideo, type ZrmDay, type ZrmRun, type ZrmRunInput,
 } from "@/lib/hooks/useZrm";
 
@@ -448,70 +448,6 @@ function BonusVideos({ day }: { day: ZrmDay }) {
 
 // ── Runs tab ─────────────────────────────────────────────────────────────────
 
-/** The /home hero image (left of the countdown). Without one, /home shows the TBT logo. */
-function HeroImageCard() {
-  const { data, isLoading, isError, refetch } = useZrmSettings();
-  const presign = useGetPresignedUrl();
-  const save = useSaveZrmSettings();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [busy, setBusy] = useState(false);
-  const url = data?.heroImageUrl ?? null;
-
-  const onFile = async (f: File | null) => {
-    if (!f) return;
-    if (!f.type.startsWith("image/")) { toast.error("Please choose an image file"); return; }
-    setBusy(true);
-    try {
-      const { uploadUrl, publicUrl } = await presign.mutateAsync({
-        filename: f.name, contentType: f.type, bucket: "site-assets", pathPrefix: "home/hero",
-      });
-      const put = await fetch(uploadUrl, { method: "PUT", body: f, headers: { "Content-Type": f.type } });
-      if (!put.ok) throw new Error("Upload failed");
-      await save.mutateAsync({ heroImageUrl: publicUrl });
-      toast.success("Hero image saved");
-    } catch (e) {
-      toast.error(errMessage(e));
-    } finally {
-      setBusy(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
-  };
-  const remove = async () => {
-    if (!confirm("Remove the hero image? /home will show the TBT logo instead.")) return;
-    try { await save.mutateAsync({ heroImageUrl: null }); toast.success("Hero image removed"); } catch (e) { toast.error(errMessage(e)); }
-  };
-
-  return (
-    <Card>
-      <div className="p-4 flex flex-col sm:flex-row gap-4 sm:items-center">
-        <div className="w-full sm:w-48 aspect-[4/3] rounded-lg overflow-hidden bg-[#1a1a1a] border border-[#2a2a2a] flex items-center justify-center shrink-0">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {url ? <img src={url} alt="Hero" className="h-full w-full object-cover" /> : <ImageIcon size={28} className="text-[#606060]" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className={labelCls}>Home page hero image</p>
-          <p className="text-sm text-[#a0a0a0]">
-            Shown on /home to everyone, left of the countdown. The countdown runs to the next day of the live workshop,
-            then to Day 1 of the next workshop you create here. Best size: 4:3, at least 1200 × 900.
-          </p>
-          {isError && <p className="mt-2 text-sm text-red-400">Could not load. <button type="button" className="underline" onClick={() => refetch()}>Retry</button></p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
-            <button type="button" className={primaryCls} disabled={busy || isLoading} onClick={() => inputRef.current?.click()}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {url ? "Replace image" : "Upload image"}
-            </button>
-            {url && (
-              <button type="button" className={btnCls} disabled={busy || save.isPending} onClick={remove}>
-                <Trash2 size={14} /> Remove
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 function RunsTab() {
   const { data: runs, isLoading, isError, refetch } = useZrmRuns();
   const setLive = useSetZrmRunLive();
@@ -521,7 +457,6 @@ function RunsTab() {
 
   return (
     <>
-      <div className="mb-5"><HeroImageCard /></div>
       {editingId ? (
         <RunEditor key={editingId} run={editingId === "new" ? null : editingRun} onClose={() => setEditingId(null)} />
       ) : (

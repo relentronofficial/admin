@@ -92,14 +92,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const [now, setNow] = useState(0);
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  // Focus the first field when the step changes; not on page load, where the
-  // form sits below the hero and focusing would scroll past it.
-  const firstStep = useRef(true);
   useEffect(() => {
-    if (firstStep.current) {
-      firstStep.current = false;
-      return;
-    }
     formRef.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
   }, [step]);
 

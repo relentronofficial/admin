@@ -21,12 +21,9 @@ export async function homeRoutes(fastify: FastifyInstance) {
 
   // ZRM workshop (zrm.controller.ts): the person's 3 days, and the admin's runs.
   fastify.get('/zrm', zrm.zrmGetHandler);
-  fastify.get('/zrm/hero', zrm.zrmHeroHandler);
   fastify.post('/zrm/days/:dayNumber/answer', zrm.zrmAnswerHandler);
   await fastify.register(async (scope) => {
     scope.addHook('preHandler', fastify.authenticate);
-    scope.get('/settings', zrm.zrmAdminGetSettingsHandler);
-    scope.put('/settings', zrm.zrmAdminSaveSettingsHandler);
     scope.get('/runs', zrm.zrmAdminListRunsHandler);
     scope.post('/runs', zrm.zrmAdminCreateRunHandler);
     scope.put('/runs/:id', zrm.zrmAdminUpdateRunHandler);
