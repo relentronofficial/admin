@@ -4,7 +4,9 @@ import * as zrm from './zrm.controller.js';
 
 /**
  * Sign-in for the /home page only (`/api/home`). It has its own codes, its own
- * cookie and its own tables: it never reads or sets the member session.
+ * cookie and its own tables. The one link to the member session: a verified code
+ * for a member (lib/homeMember.ts) also signs them in to the platform, and signing
+ * out here signs them out of it.
  */
 export async function homeRoutes(fastify: FastifyInstance) {
   fastify.post('/code', home.sendCodeHandler);
@@ -19,9 +21,12 @@ export async function homeRoutes(fastify: FastifyInstance) {
 
   // ZRM workshop (zrm.controller.ts): the person's 3 days, and the admin's runs.
   fastify.get('/zrm', zrm.zrmGetHandler);
+  fastify.get('/zrm/hero', zrm.zrmHeroHandler);
   fastify.post('/zrm/days/:dayNumber/answer', zrm.zrmAnswerHandler);
   await fastify.register(async (scope) => {
     scope.addHook('preHandler', fastify.authenticate);
+    scope.get('/settings', zrm.zrmAdminGetSettingsHandler);
+    scope.put('/settings', zrm.zrmAdminSaveSettingsHandler);
     scope.get('/runs', zrm.zrmAdminListRunsHandler);
     scope.post('/runs', zrm.zrmAdminCreateRunHandler);
     scope.put('/runs/:id', zrm.zrmAdminUpdateRunHandler);

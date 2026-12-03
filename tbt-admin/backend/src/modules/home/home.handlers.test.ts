@@ -13,6 +13,16 @@ vi.mock('../../lib/msg91.js', () => ({
   sendOtp: async (phone: string, otp: string) => { if (sent.sms) sent.list.push({ phone, otp }); return sent.sms; },
 }));
 
+// The member session is user-auth's; here we only check when /home asks for it.
+const memberSession = vi.hoisted(() => ({ started: [] as string[], ended: 0 }));
+vi.mock('../user-auth/controller.js', () => ({
+  startMemberSessionFromHome: async (_f: any, _r: any, reply: any, memberId: string) => {
+    memberSession.started.push(memberId);
+    reply.header('set-cookie', 'tbt_access=member-token; Path=/');
+  },
+  endMemberSessionFromHome: async () => { memberSession.ended++; },
+}));
+
 const { homeRoutes } = await import('./routes.js');
 const { verifyAndConsumeOtp, storeOtp } = await import('../../lib/otp.js');
 
@@ -73,6 +83,7 @@ let f: any;
 beforeEach(() => {
   members = []; signups = new Map(); sessions = new Map(); kv = new Map(); memberWrites = 0;
   Object.assign(sent, { list: [], whatsapp: true, sms: true });
+  Object.assign(memberSession, { started: [], ended: 0 });
   f = app();
 });
 
@@ -83,7 +94,8 @@ const call = async (method: any, url: string, payload?: any, cookie?: string) =>
 async function signIn(phone = PHONE) {
   await call('POST', '/code', { phone });
   const r = await call('POST', '/verify', { phone, code: sent.list.at(-1)!.otp });
-  return { ...r, cookie: r.setCookie.split(';')[0] };
+  const cookie = (r.setCookie.match(/tbt_home=[^;,]*/) ?? [''])[0];
+  return { ...r, cookie };
 }
 const SURVEY = { stage: 'I just started (0–6 months)', describes: 'I sell a product', productType: 'Others', productDetail: 'Millet snacks', revenue: 'Below ₹25,000' };
 const DETAILS = { fullName: ' Priya   Kumar ', email: ' Priya@Example.com ', state: 'Tamil Nadu', city: 'Madurai', survey: SURVEY };
@@ -170,6 +182,29 @@ describe('/api/home sign-in', () => {
     await call('PUT', '/profile', DETAILS, r.cookie);
     expect(signups.get(PHONE).memberId).toBe('m1');
     expect(memberWrites).toBe(0);
+  });
+
+  it('signs a member in to the platform too, and signing out of /home ends it', async () => {
+    members = [{ id: 'm1', phone: PHONE, status: 'active', firstName: 'Arun' }];
+    const r = await signIn();
+    expect(r.body.data.isMember).toBe(true);
+    expect(memberSession.started).toEqual(['m1']);
+    expect(r.setCookie).toContain('tbt_access=member-token');
+    await call('POST', '/logout', {}, r.cookie);
+    expect(memberSession.ended).toBe(1);
+  });
+
+  it('a pending account counts as a member only once the onboarding form is submitted', async () => {
+    members = [{ id: 'm2', phone: PHONE, status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, firstName: 'New' }];
+    const r = await signIn();
+    expect(r.body.data.isMember).toBe(false);
+    expect(memberSession.started).toEqual([]);
+    expect(r.setCookie).not.toMatch(/tbt_access/);
+
+    members = [{ id: 'm2', phone: PHONE, status: 'pending', verificationStatus: 'under_review', onboardingSubmittedAt: new Date(), firstName: 'New' }];
+    kv.clear();
+    expect((await signIn()).body.data.isMember).toBe(true);
+    expect(memberSession.started).toEqual(['m2']);
   });
 
   it('asks again someone who signed up before the questions existed', async () => {

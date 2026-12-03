@@ -92,7 +92,14 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const [now, setNow] = useState(0);
   const formRef = useRef<HTMLFormElement | null>(null);
 
+  // Focus the first field when the step changes; not on page load, where the
+  // form sits below the hero and focusing would scroll past it.
+  const firstStep = useRef(true);
   useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
     formRef.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
   }, [step]);
 
@@ -298,13 +305,13 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   );
 
   const heading = {
-    phone: "Enter your mobile number",
+    phone: "Login with your mobile number",
     code: "Enter your code",
     about: "Help Us To Understand You Better",
     more: "A little more about you",
   }[step];
   const intro = {
-    phone: "We will send you a 6-digit code on WhatsApp or SMS.",
+    phone: "We will send you a 6-digit code on WhatsApp or SMS. Members get Home, Mentorship and Courses.",
     code: `We sent a 6-digit code to ${formatPhoneInternational(phone)}.`,
     about: "Page 1 of 2. Your WhatsApp number is the one you signed in with.",
     more: "Page 2 of 2.",
@@ -315,10 +322,8 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const asking = step === "about" || step === "more";
 
   return (
-    <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:py-14">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/tbt_logo.png" alt="Tamil Business Tribe" className="h-11 w-auto" />
-      <div className="mt-10 lg:mt-20 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 lg:py-14">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
         <div className={`flex-col gap-8 lg:flex min-w-0 ${asking ? "flex" : "hidden"}`}>
           <p className="hidden lg:block text-[44px] leading-[1.1] font-black text-balance">Your business has a tribe.</p>
           <MemberCard name={form.fullName} line={aboutLine(form)} place={[form.city, form.state].filter(Boolean).join(", ")} />
@@ -421,6 +426,6 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
           )}
         </form>
       </div>
-    </main>
+    </div>
   );
 }

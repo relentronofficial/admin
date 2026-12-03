@@ -208,10 +208,10 @@ function DayCard({ runTitle, day, now, busy, error, onAnswer }: DayProps) {
 
 interface Props {
   profile: HomeProfile;
-  onSignOut: () => void;
 }
 
-export function ZrmHome({ profile, onSignOut }: Props) {
+/** The page below the /home header and hero (HomeGate draws those). */
+export function ZrmHome({ profile }: Props) {
   const [view, setView] = useState<ZrmView | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
   const [offset, setOffset] = useState(0); // server clock − this device's clock
@@ -286,20 +286,8 @@ export function ZrmHome({ profile, onSignOut }: Props) {
 
   return (
     <>
-      <header className="mx-auto max-w-6xl px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/tbt_logo.png" alt="Tamil Business Tribe" className="h-10 w-auto" />
-        <button
-          type="button"
-          onClick={onSignOut}
-          className={`min-h-11 px-4 rounded-lg border border-white/25 text-[14px] font-bold hover:bg-white/10 ${FOCUS}`}
-        >
-          Sign out
-        </button>
-      </header>
-
-      <main>
-        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 pb-12 lg:pt-12 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
+      <div>
+        <section className="border-t border-white/10 mx-auto max-w-6xl px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
           <div className="min-w-0">
             <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
             {run && <p className="mt-4 text-[14px] font-bold uppercase tracking-widest text-white/70 break-words">{run.title}</p>}
@@ -328,7 +316,7 @@ export function ZrmHome({ profile, onSignOut }: Props) {
           </div>
           {run && state === "ready" && (
             <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
-              <ZrmNextUp runTitle={run.title} days={days} offset={offset} />
+              <ZrmNextUp runTitle={run.title} days={days} offset={offset} countdown={false} />
             </div>
           )}
         </section>
@@ -382,7 +370,7 @@ export function ZrmHome({ profile, onSignOut }: Props) {
             <ZrmSupport />
           </>
         )}
-      </main>
+      </div>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-6 py-10 text-[14px] text-white/65">
         © {new Date().getFullYear()} Tamil Business Tribe

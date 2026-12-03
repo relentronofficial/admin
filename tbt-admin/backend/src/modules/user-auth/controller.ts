@@ -148,6 +148,33 @@ async function issueTokens(fastify: FastifyInstance, reply: any, memberId: strin
   }).catch((err: any) => fastify.log.warn({ err: err?.message }, 'member_sessions insert failed'));
 }
 
+/**
+ * Signs a member in after a code verified on /home (modules/home). The platform
+ * keeps one session per member, so this ends the member's other sessions the
+ * way completeLogin does, then sets the usual tbt_access / tbt_refresh cookies.
+ */
+export async function startMemberSessionFromHome(fastify: FastifyInstance, request: any, reply: any, memberId: string) {
+  await revokeAllForMember(getRedis(fastify), memberId).catch(() => {});
+  await (fastify.prisma.memberSession as any).deleteMany({ where: { memberId } }).catch(() => {});
+  (fastify as any).io?.to(`user:${memberId}`).emit('session:revoked', {});
+  await issueTokens(fastify, reply, memberId, {
+    deviceId: request.headers['x-device-id'] as string | undefined,
+    userAgent: request.headers['user-agent'] as string | undefined,
+    ip: request.ip,
+  });
+}
+
+/** Ends this browser's member session, if it has one (sign-out on /home). Never throws. */
+export async function endMemberSessionFromHome(fastify: FastifyInstance, request: any, reply: any) {
+  const refreshToken = parseCookies(request.headers.cookie)['tbt_refresh'];
+  if (refreshToken) {
+    await revokeRefreshToken(getRedis(fastify), refreshToken).catch(() => {});
+    await (fastify.prisma.memberSession as any)
+      .deleteMany({ where: { tokenHash: hashRefreshToken(refreshToken) } }).catch(() => {});
+  }
+  clearAuthCookies(reply);
+}
+
 /// Decides what to put in the `otp` field of an OTP-issuing endpoint's
 /// response body.
 ///
