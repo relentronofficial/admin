@@ -3,45 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarPlus, Check, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Video } from "lucide-react";
 import { homeService, type HomeProfile, type ZrmDay, type ZrmView } from "@/lib/api/services/home.service";
+import { accent, BTN, dayDate, FOCUS, H2, icsHref, ist, JOIN_EARLY_MS, time, until } from "./zrmUi";
+import { ZrmBonus, ZrmFaq, ZrmJourney, ZrmMentor, ZrmNextUp, ZrmOutcomes, ZrmPrep, ZrmSupport } from "./ZrmSections";
 
 // The ZRM (Zero Rupee Marketing) 3-day workshop: what a signed-in /home person sees.
 // The server decides each day's state and only sends the links that state allows.
-
-const accent = { background: "var(--color-accent, #c70000)" };
-const H2 = "text-[30px] sm:text-[38px] leading-tight font-extrabold text-balance";
-const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
-const BTN = `inline-flex items-center justify-center gap-2 min-h-12 px-6 rounded-lg text-[16px] font-bold ${FOCUS}`;
-const JOIN_EARLY_MS = 15 * 60_000;
-
-const ist = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", ...o });
-const dayDate = (iso: string) => ist(iso, { weekday: "long", day: "numeric", month: "long" });
-const time = (iso: string) => ist(iso, { hour: "numeric", minute: "2-digit" });
-
-function until(ms: number): string {
-  const m = Math.max(1, Math.ceil(ms / 60_000));
-  const d = Math.floor(m / 1440);
-  const h = Math.floor((m % 1440) / 60);
-  const min = m % 60;
-  if (d > 0) return `${d} day${d > 1 ? "s" : ""}${h ? ` ${h} hr` : ""}`;
-  if (h > 0) return `${h} hr${min ? ` ${min} min` : ""}`;
-  return `${min} min`;
-}
-
-/** A calendar file for the day, made in the browser. */
-function icsHref(title: string, day: ZrmDay): string | null {
-  if (!day.startsAt || !day.endsAt) return null;
-  const f = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const esc = (s: string) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
-  const body = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tamil Business Tribe//ZRM//EN", "BEGIN:VEVENT",
-    `UID:zrm-day-${day.dayNumber}-${f(day.startsAt)}@tamilbusinesstribe.com`,
-    `DTSTAMP:${f(new Date().toISOString())}`, `DTSTART:${f(day.startsAt)}`, `DTEND:${f(day.endsAt)}`,
-    `SUMMARY:${esc(`${title} – Day ${day.dayNumber}`)}`,
-    `DESCRIPTION:${esc("The Zoom link opens on your Tamil Business Tribe home page 15 minutes before the start.")}`,
-    "END:VEVENT", "END:VCALENDAR",
-  ].join("\r\n");
-  return `data:text/calendar;charset=utf-8,${encodeURIComponent(body)}`;
-}
 
 function Player({ src, title }: { src: string; title: string }) {
   return (
@@ -333,34 +299,37 @@ export function ZrmHome({ profile, onSignOut }: Props) {
       </header>
 
       <main>
-        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-14 lg:pt-16 lg:pb-20">
-          <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
-          <h1 className="mt-3 text-[38px] sm:text-[52px] lg:text-[60px] leading-[1.05] font-black text-balance break-words">
-            {run?.title ?? "Zero Rupee Marketing"}
-          </h1>
-          {state === "ready" && (
-            <p className="mt-6 max-w-[52ch] text-[17px] leading-relaxed text-white/75">
-              {run
-                ? run.subtitle ??
-                  (first && last
-                    ? `A 3-day live workshop on Zoom, ${ist(first, { day: "numeric", month: "long" })} to ${ist(last, { day: "numeric", month: "long" })}. Finish each day to open the next.`
-                    : "A 3-day live workshop on Zoom. Finish each day to open the next.")
-                : "The next workshop dates will be shared here soon. Please check back."}
-            </p>
-          )}
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 pb-12 lg:pt-12 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
+          <div className="min-w-0">
+            <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
+            {run && <p className="mt-4 text-[14px] font-bold uppercase tracking-widest text-white/70 break-words">{run.title}</p>}
+            <h1 className="mt-2 text-[38px] sm:text-[52px] lg:text-[60px] leading-[1.05] font-black text-balance break-words">
+              Kaasu <span style={{ color: "var(--color-accent, #c70000)" }}>Selavu Pannama Marketing</span> Panna Mudiyuma?
+            </h1>
+            {state === "ready" && (
+              <p className="mt-6 max-w-[52ch] text-[17px] leading-relaxed text-white/75">
+                {run
+                  ? run.subtitle ??
+                    (first && last
+                      ? `Yes — in 3 live days on Zoom, ${ist(first, { day: "numeric", month: "long" })} to ${ist(last, { day: "numeric", month: "long" })}. Finish each day to open the next.`
+                      : "Yes — in 3 live days on Zoom. Finish each day to open the next.")
+                  : "The next workshop dates will be shared here soon. Please check back."}
+              </p>
+            )}
+            {run && state === "ready" && (
+              <ul className="mt-6 flex flex-wrap gap-2 text-[14px]" aria-label="Workshop details">
+                {["3 days LIVE", "On Zoom", first ? `From ${ist(first, { day: "numeric", month: "short" })}, ${time(first)} IST` : null, "Bonus for live attendees"]
+                  .filter(Boolean)
+                  .map((c) => (
+                    <li key={c!} className="rounded-full border border-white/25 px-4 py-1.5 text-white">{c}</li>
+                  ))}
+              </ul>
+            )}
+          </div>
           {run && state === "ready" && (
-            <p className="mt-5 text-[15px] font-bold text-white/80" aria-label={`${doneCount} of 3 days completed`}>
-              <span className="inline-flex gap-1.5 align-middle mr-3" aria-hidden>
-                {days.map((d) => (
-                  <span
-                    key={d.dayNumber}
-                    className="h-2 w-10 rounded-full"
-                    style={d.state === "done" || d.state === "recording_pending" ? accent : { background: "rgba(255,255,255,0.2)" }}
-                  />
-                ))}
-              </span>
-              {`${doneCount} of 3 days completed`}
-            </p>
+            <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
+              <ZrmNextUp runTitle={run.title} days={days} offset={offset} />
+            </div>
           )}
         </section>
 
@@ -377,10 +346,14 @@ export function ZrmHome({ profile, onSignOut }: Props) {
         )}
 
         {state === "ready" && run && (
-          <section className="border-t border-white/10 bg-white/[0.04]">
+          <section id="your-days" className="scroll-mt-4 border-t border-white/10 bg-white/[0.04]">
             <div className="mx-auto max-w-6xl px-4 sm:px-6 py-14 lg:py-20">
-              <h2 className={H2}>Your 3 days</h2>
-              <ol className="mt-8 grid gap-5">
+              <div className="flex items-end justify-between gap-4 flex-wrap">
+                <h2 className={H2}>Your 3 days</h2>
+                <p className="text-[15px] font-bold text-white/80">{`${doneCount} of 3 days completed`}</p>
+              </div>
+              <ZrmJourney days={days} />
+              <ol className="mt-10 grid gap-5">
                 {days.map((d) => (
                   <DayCard
                     key={d.dayNumber}
@@ -395,6 +368,17 @@ export function ZrmHome({ profile, onSignOut }: Props) {
               </ol>
             </div>
           </section>
+        )}
+
+        {state === "ready" && (
+          <>
+            {!days.some((d) => d.state === "done" || d.state === "recording_pending") && <ZrmPrep />}
+            <ZrmOutcomes />
+            <ZrmBonus unlocked={days.some((d) => d.verified && d.bonusVideos.length > 0)} />
+            <ZrmMentor />
+            <ZrmFaq />
+            <ZrmSupport />
+          </>
         )}
       </main>
 

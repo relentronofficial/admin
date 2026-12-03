@@ -191,13 +191,20 @@ describe("/home sign-in", () => {
     ]));
     render(<HomeGate />);
     await screen.findByText("Vanakkam, Priya");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Zero Rupee Marketing");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Kaasu Selavu Pannama Marketing Panna Mudiyuma?");
+    expect(screen.getByText("Live now", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("Day 2: Day 2 session")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Your progress" }).textContent).toContain("Day 1Done");
+    // Day 1 is done, so the "get ready" checklist is gone.
+    expect(screen.queryByText("Get ready for Day 1")).toBeNull();
     expect(screen.getByText("1 of 3 days completed")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Join on Zoom/ }).getAttribute("href")).toBe("https://zoom.us/j/2");
     expect(screen.getByTitle("Day 1 session recording").getAttribute("src")).toContain("mediadelivery");
     expect(screen.getByText("Opens after you finish Day 2.")).toBeTruthy();
     expect(screen.queryByText(/Your Day \d tasks/)).toBeNull();
-    expect(screen.getAllByRole("link", { name: /Join on Zoom/ })).toHaveLength(1);
+    // The top card and Day 2's card both join the same meeting; locked days send no link.
+    const joins = screen.getAllByRole("link", { name: /Join on Zoom/ });
+    expect(joins).toHaveLength(2);
+    expect(joins.every((a) => a.getAttribute("href") === "https://zoom.us/j/2")).toBe(true);
   });
 
   it("lists the day's tasks with the recording after a Yes, with nothing to submit", async () => {
@@ -248,7 +255,8 @@ describe("/home sign-in", () => {
     expect(home.answerZrm).toHaveBeenLastCalledWith(1, false);
     expect(screen.getByRole("link", { name: /Watch the Zoom recording/ }).getAttribute("href")).toBe("https://zoom.us/rec/1");
     expect(screen.getByText(/^Starts in 21 hr 30 min./)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Add to calendar/ }).getAttribute("href")).toMatch(/^data:text\/calendar/);
+    expect(screen.getAllByRole("link", { name: /Add to calendar/ }).every((a) => /^data:text\/calendar/.test(a.getAttribute("href")!))).toBe(true);
+    expect(screen.getByRole("timer")).toBeTruthy(); // countdown to Day 2 in the top card
     press("You said No. Change answer");
     expect(screen.getByText("Did you attend the Day 1 workshop?")).toBeTruthy();
   });
@@ -265,6 +273,45 @@ describe("/home sign-in", () => {
     expect(screen.getByTitle("Bonus: Reels")).toBeTruthy();
     expect(screen.getByText(/recording will be here soon/)).toBeTruthy();
     expect(screen.queryByText(/Change answer/)).toBeNull();
+  });
+
+  it("counts down to Day 1, keeps the get-ready ticks, and shows the FAQ and support", async () => {
+    localStorage.clear();
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    home.zrm.mockResolvedValue({
+      ...zview([zday(1, { state: "upcoming", startsAt: "2026-12-09T06:00:00.000Z", endsAt: "2026-12-09T07:30:00.000Z" }), zday(2), zday(3)]),
+      serverNow: "2026-12-08T05:58:57.000Z", // 1 day 0 hr 1 min 3 sec before
+    });
+    render(<HomeGate />);
+    await screen.findByText("Get ready for Day 1");
+    expect(screen.getByText("Up next")).toBeTruthy();
+    const timer = screen.getByRole("timer");
+    expect(timer.getAttribute("aria-label")).toMatch(/^1 days 0 hours 1 minutes/);
+    expect(screen.getByText("0 of 6 ready")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Install Zoom and sign in/));
+    expect(screen.getByText("1 of 6 ready")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("tbt_zrm_prep")!)).toEqual(["zoom"]);
+    expect(screen.getByText("What you will walk away with")).toBeTruthy();
+    expect(screen.getByText("Bonus worth ₹5,000")).toBeTruthy();
+    expect(screen.getByText("Sakthivel Pannerselvam")).toBeTruthy();
+    expect(screen.getByText("Why is the next day locked?")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /WhatsApp support/ }).getAttribute("href")).toBe("https://wa.me/918015139542");
+    expect(screen.queryByRole("link", { name: /Join on Zoom/ })).toBeNull();
+  });
+
+  it("celebrates when all 3 days are done and says the bonus is unlocked", async () => {
+    home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
+    const b = [{ id: "b1", title: "Bonus", embedUrl: "https://iframe.mediadelivery.net/embed/1/b", thumbnailUrl: null }];
+    home.zrm.mockResolvedValue(zview([
+      zday(1, { state: "done", answer: "yes", verified: true, bonusVideos: b }),
+      zday(2, { state: "done", answer: "no" }),
+      zday(3, { state: "recording_pending", answer: "yes" }),
+    ]));
+    render(<HomeGate />);
+    await screen.findByText("You finished all 3 days!");
+    expect(screen.getByText("3 of 3 days completed")).toBeTruthy();
+    expect(screen.getByText(/bonus videos are unlocked/)).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Your progress" }).textContent).toContain("BonusUnlocked");
   });
 
   it("offers a retry when the workshop cannot load", async () => {
