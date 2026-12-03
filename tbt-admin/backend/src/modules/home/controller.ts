@@ -8,6 +8,8 @@ import { normalizePhone, phoneLookupVariants } from '../../lib/phoneNumber.js';
 import { aboutSchema, cleanSurvey, cleanUtm, type HomeAbout, type HomeSurvey } from '../../lib/homeSurvey.js';
 import { checkRateLimit } from '../../lib/rateLimit.js';
 import { sendOtpWhatsapp } from '../../lib/whatsapp.js';
+import { isPlatformMember } from '../../lib/homeMember.js';
+import { endMemberSessionFromHome, startMemberSessionFromHome } from '../user-auth/controller.js';
 
 export const HOME_COOKIE = 'tbt_home';
 const SESSION_DAYS = 30;
@@ -59,11 +61,17 @@ async function signedInPhone(req: FastifyRequest): Promise<string | null> {
   return rows[0]?.phone_e164 ?? null;
 }
 
-/** The live TBT member with this phone (read only, never changed here). */
+/**
+ * The TBT member account with this phone (read only, never changed here). Whether
+ * it counts as a member on /home is isPlatformMember (lib/homeMember.ts).
+ */
 async function memberByPhone(prisma: any, phone: string) {
   return prisma.member.findFirst({
     where: { phone: { in: phoneLookupVariants(phone) }, deletedAt: null },
-    select: { id: true, status: true, firstName: true, lastName: true, businessName: true, state: true, city: true },
+    select: {
+      id: true, status: true, firstName: true, lastName: true, businessName: true, state: true, city: true,
+      verificationStatus: true, onboardingSubmittedAt: true,
+    },
   });
 }
 
@@ -102,7 +110,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
   ))[0];
   if (saved?.answered) {
     const { answered: _answered, ...profile } = saved;
-    return { phone, isMember: !!member, profile, details: {} };
+    return { phone, isMember: isPlatformMember(member), profile, details: {} };
   }
   const clean = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   const details = {
@@ -111,7 +119,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
     state: clean(saved?.state) || clean(member?.state),
     city: clean(saved?.city) || clean(member?.city),
   };
-  return { phone, isMember: !!member, profile: null, details };
+  return { phone, isMember: isPlatformMember(member), profile: null, details };
 }
 
 const blockedMessage = (status: string) => `Account is ${status}. Please contact admin.`;
@@ -177,6 +185,12 @@ export async function verifyCodeHandler(req: FastifyRequest, reply: FastifyReply
     hash(token), phone, SESSION_DAYS,
   );
   setCookie(reply, token, SESSION_DAYS * 86_400);
+  // A member is also signed in to the platform (Mentorship, Courses, …) with the
+  // usual member session. A regular /home user never gets one.
+  if (person.isMember) {
+    const member = await memberByPhone(req.server.prisma, phone);
+    if (member) await startMemberSessionFromHome(req.server, req, reply, member.id);
+  }
   return ok(reply, person);
 }
 
@@ -235,6 +249,8 @@ export async function logoutHandler(req: FastifyRequest, reply: FastifyReply) {
   const token = readToken(req);
   if (token) await req.server.prisma.$executeRawUnsafe(`DELETE FROM home_sessions WHERE token_hash = $1`, hash(token));
   setCookie(reply, '', 0);
+  // Signing out of /home also signs a member out of the platform in this browser.
+  await endMemberSessionFromHome(req.server, req, reply);
   return ok(reply, null);
 }
 

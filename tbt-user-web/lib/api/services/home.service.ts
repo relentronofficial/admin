@@ -81,6 +81,15 @@ export interface ZrmView {
   days: ZrmDay[];
 }
 
+/** The /home hero: public, the same for everyone. */
+export interface ZrmHero {
+  serverNow: string;
+  heroImageUrl: string | null;
+  /** 'session': the next day of the live workshop. 'batch': Day 1 of the next one. Null: none scheduled yet. */
+  next: { kind: "session" | "batch"; runTitle: string; dayNumber: number; title: string; startsAt: string } | null;
+  liveNow: { runTitle: string; dayNumber: number; title: string; endsAt: string } | null;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -108,6 +117,7 @@ export const homeService = {
   savePath: (path: string) => call<{ path: string }>("PUT", "/path", { path }),
   logout: () => call<null>("POST", "/logout", {}),
   zrm: () => call<ZrmView>("GET", "/zrm"),
+  hero: () => call<ZrmHero>("GET", "/zrm/hero"),
   answerZrm: (dayNumber: number, attended: boolean) =>
     call<ZrmView>("POST", `/zrm/days/${dayNumber}/answer`, { attended }),
 };
