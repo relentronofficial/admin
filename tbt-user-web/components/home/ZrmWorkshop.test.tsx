@@ -193,6 +193,17 @@ describe("ZRM workshop", () => {
     expect(buy).toHaveLength(2); // the top card and the one before the FAQ
     fireEvent.click(buy[0]);
     expect(onBuy).toHaveBeenCalledTimes(1);
+    // Day 1 has just ended, so both cards count down to Day 2 (10 Dec 03:30 UTC).
+    const timers = screen.getAllByRole("timer");
+    expect(timers).toHaveLength(2);
+    expect(timers[0].getAttribute("aria-label")).toBe("Day 2 starts in 21 hr 30 min");
+  });
+
+  it("the Pay card shows no countdown once every day is over", async () => {
+    home.zrm.mockResolvedValue({ ...zview([zday(1), zday(2), zday(3)]), serverNow: "2026-12-20T00:00:00.000Z", hasAccess: false });
+    renderWorkshop({ purchase: { price: 499, buying: false, onBuy: vi.fn() } });
+    await screen.findByText("The 3 live days");
+    expect(screen.queryByRole("timer")).toBeNull();
   });
 
   it("after paying, loads again and opens the days", async () => {

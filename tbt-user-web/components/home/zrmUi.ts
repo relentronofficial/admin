@@ -21,6 +21,37 @@ export function until(ms: number): string {
   return `${min} min`;
 }
 
+/** What the countdown points at: the day running now, else the next day still to start. */
+export interface ZrmNextSession {
+  dayNumber: number;
+  live: boolean;
+  /** Epoch ms: the day's end while live, else its start. */
+  target: number;
+}
+
+/**
+ * The session the countdown should show at `now` (server time, epoch ms).
+ * A day that is running wins; otherwise the earliest day that has not started.
+ * Null once every dated day has ended (or no day has dates yet).
+ */
+export function nextSession(days: Pick<ZrmDay, "dayNumber" | "startsAt" | "endsAt">[], now: number): ZrmNextSession | null {
+  const dated = days
+    .filter((d) => d.startsAt && d.endsAt)
+    .map((d) => ({ dayNumber: d.dayNumber, start: new Date(d.startsAt!).getTime(), end: new Date(d.endsAt!).getTime() }))
+    .filter((d) => Number.isFinite(d.start) && Number.isFinite(d.end))
+    .sort((a, b) => a.start - b.start);
+  const live = dated.find((d) => d.start <= now && now < d.end);
+  if (live) return { dayNumber: live.dayNumber, live: true, target: live.end };
+  const next = dated.find((d) => d.start > now);
+  return next ? { dayNumber: next.dayNumber, live: false, target: next.start } : null;
+}
+
+/** Whole days, hours, minutes and seconds left in `ms` (never negative). */
+export function countdownParts(ms: number): { days: number; hours: number; minutes: number; seconds: number } {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return { days: Math.floor(s / 86_400), hours: Math.floor((s % 86_400) / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60 };
+}
+
 /** A calendar file for the day, made in the browser. */
 export function icsHref(title: string, day: ZrmDay): string | null {
   if (!day.startsAt || !day.endsAt) return null;
