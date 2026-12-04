@@ -29,6 +29,7 @@ import { CoinBalanceIndicator } from "./CoinBalanceIndicator";
 import { getNotifIcon, normalizeNotifUrl } from "@/lib/utils/notifications";
 import { timeAgo } from "@/lib/utils/format";
 import { buildNavMenu } from "@/lib/utils/navOrder";
+import { COURSE_ONLY_HOME, courseOnlyMenu } from "@/lib/utils/courseOnly";
 import type { Notification } from "@/types";
 
 // ── Notification dropdown ─────────────────────────────────────────────────────
@@ -473,7 +474,11 @@ export function Navbar() {
   const { config, nav, rightIcons, hiddenMenuKeys, navOrder } = useSiteConfig();
   const queryClient = useQueryClient();
   // Nav items + Community/Ebooks/Podcasts in the order set in Admin → Navigation.
-  const navMenu = buildNavMenu({ nav, hiddenMenuKeys, navOrder });
+  const { data: me } = useMe();
+  // Accounts made by the /home sign-in see Courses and Community only (lib/utils/courseOnly.ts).
+  const courseOnly = !!(me as any)?.courseOnly;
+  const fullMenu = buildNavMenu({ nav, hiddenMenuKeys, navOrder });
+  const navMenu = courseOnly ? courseOnlyMenu(fullMenu) : fullMenu;
 
   const [notifOpen, setNotifOpen] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
@@ -574,7 +579,7 @@ export function Navbar() {
 
   const siteName = config?.siteName ?? "TBT";
   const logoUrl = config?.logoUrl ?? null;
-  const homeHref = nav[0]?.href ?? "/community";
+  const homeHref = courseOnly ? COURSE_ONLY_HOME : nav[0]?.href ?? "/community";
 
   // Dark mode: use admin-configured logoUrl (white brand logo) or default white logo.
   // Light mode: always use the black logo — admin's logoUrl is the white version.

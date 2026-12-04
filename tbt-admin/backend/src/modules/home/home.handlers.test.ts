@@ -60,6 +60,14 @@ async function sql(q: string, ...a: any[]): Promise<any> {
     });
     return 1;
   }
+  if (s.startsWith('SELECT full_name, email, state, city FROM home_signups')) {
+    const r = signups.get(a[0]);
+    return r?.answered ? [{ full_name: r.fullName, email: r.email, state: r.state, city: r.city }] : [];
+  }
+  if (s.startsWith("UPDATE members SET signup_source = 'home'")) {
+    const m = members.find((x) => x.id === a[0]); if (m) m.signupSource = 'home'; return m ? 1 : 0;
+  }
+  if (s.startsWith('UPDATE home_signups SET member_id')) { const r = signups.get(a[0]); if (r) r.memberId = a[1]; return r ? 1 : 0; }
   throw new Error(`unexpected SQL: ${s.slice(0, 60)}`);
 }
 
@@ -68,11 +76,18 @@ function app() {
   const write = async () => { memberWrites++; };
   f.decorate('redis', redis);
   f.decorate('authenticate', async (_r: any, reply: any) => reply.status(401).send({ success: false }));
+  f.decorate('authenticateUser', async (_r: any, reply: any) => reply.status(401).send({ success: false }));
   f.decorate('prisma', {
     $queryRawUnsafe: sql, $executeRawUnsafe: sql,
     member: {
       findFirst: async ({ where }: any) => members.find((m) => where.phone.in.includes(m.phone) && !m.deletedAt) ?? null,
-      create: write, update: write,
+      create: async ({ data }: any) => {
+        await write();
+        const m = { id: `new-${members.length + 1}`, ...data };
+        members.push(m);
+        return { id: m.id };
+      },
+      update: write,
     },
   });
   f.register(homeRoutes, { prefix: '/api/home' });
@@ -171,7 +186,36 @@ describe('/api/home sign-in', () => {
     expect((await call('PUT', '/path', { path: 'Service' }, r.cookie)).status).toBe(200);
     const me = await call('GET', '/me', undefined, r.cookie);
     expect(me.body.data.profile).toMatchObject({ state: 'Tamil Nadu', city: 'Madurai', path: 'Service' });
-    expect(memberWrites).toBe(0);
+  });
+
+  it('gives a new person a courses-only member account once the questions are answered', async () => {
+    const r = await signIn();
+    expect(r.body.data.memberSession).toBe(false); // no account until the questions are answered
+    expect(memberSession.started).toEqual([]);
+    const saved = await call('PUT', '/profile', DETAILS, r.cookie);
+    expect(saved.body.data.memberSession).toBe(true);
+    expect(memberWrites).toBe(1);
+    expect(members[0]).toMatchObject({
+      phone: PHONE, firstName: 'Priya', lastName: 'Kumar', email: 'priya@example.com',
+      status: 'pending', membershipPlan: 'free', signupSource: 'home',
+    });
+    expect(signups.get(PHONE).memberId).toBe(members[0].id);
+    expect(memberSession.started).toEqual([members[0].id]);
+    expect(saved.setCookie).toContain('tbt_access=member-token');
+
+    // Next time, the same account: nothing new is created.
+    kv.clear();
+    const again = await signIn();
+    expect(again.body.data.memberSession).toBe(true);
+    expect(memberWrites).toBe(1);
+    // /enter starts the member session for someone already signed in on /home.
+    expect((await call('POST', '/enter', {}, again.cookie)).body.data.memberSession).toBe(true);
+    expect((await call('POST', '/enter', {})).status).toBe(401);
+  });
+
+  it('keeps the member ZRM endpoints behind the member session', async () => {
+    expect((await call('GET', '/member/zrm')).status).toBe(401);
+    expect((await call('POST', '/member/zrm/days/1/answer', { attended: true })).status).toBe(401);
   });
 
   it('starts an existing member with the name and city we have, and still asks the questions', async () => {
@@ -194,17 +238,17 @@ describe('/api/home sign-in', () => {
     expect(memberSession.ended).toBe(1);
   });
 
-  it('a pending account counts as a member only once the onboarding form is submitted', async () => {
+  it('a pending account counts as a member only once the onboarding form is submitted, and is signed in either way', async () => {
     members = [{ id: 'm2', phone: PHONE, status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, firstName: 'New' }];
     const r = await signIn();
     expect(r.body.data.isMember).toBe(false);
-    expect(memberSession.started).toEqual([]);
-    expect(r.setCookie).not.toMatch(/tbt_access/);
+    expect(memberSession.started).toEqual(['m2']);
+    expect(memberWrites).toBe(0);
 
     members = [{ id: 'm2', phone: PHONE, status: 'pending', verificationStatus: 'under_review', onboardingSubmittedAt: new Date(), firstName: 'New' }];
     kv.clear();
     expect((await signIn()).body.data.isMember).toBe(true);
-    expect(memberSession.started).toEqual(['m2']);
+    expect(memberSession.started).toEqual(['m2', 'm2']);
   });
 
   it('asks again someone who signed up before the questions existed', async () => {

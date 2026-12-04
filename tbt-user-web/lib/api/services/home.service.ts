@@ -40,6 +40,12 @@ export interface HomePerson {
   profile: HomeProfile | null;
   /** What we already know, to start the form with. */
   details: Partial<HomeDetails>;
+  /**
+   * Set by sign-in and by saving the questions: true when the member session
+   * was started too (a new person gets a Courses-and-Community account once the
+   * questions are answered).
+   */
+  memberSession?: boolean;
 }
 
 /** What a ZRM workshop day shows this person. Links are only sent when the day allows them. */
@@ -107,6 +113,8 @@ export const homeService = {
   saveProfile: (answers: HomeAnswers) => call<HomePerson>("PUT", "/profile", answers),
   savePath: (path: string) => call<{ path: string }>("PUT", "/path", { path }),
   logout: () => call<null>("POST", "/logout", {}),
+  /** Starts the member session for someone already signed in on /home. */
+  enter: () => call<{ memberSession: boolean }>("POST", "/enter", {}),
   zrm: () => call<ZrmView>("GET", "/zrm"),
   answerZrm: (dayNumber: number, attended: boolean) =>
     call<ZrmView>("POST", `/zrm/days/${dayNumber}/answer`, { attended }),

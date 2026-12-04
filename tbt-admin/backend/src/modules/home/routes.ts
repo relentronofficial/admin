@@ -15,6 +15,7 @@ export async function homeRoutes(fastify: FastifyInstance) {
   fastify.put('/profile', home.saveProfileHandler);
   fastify.put('/path', home.savePathHandler);
   fastify.post('/logout', home.logoutHandler);
+  fastify.post('/enter', home.enterHandler);
 
   // Admin list (Clerk).
   fastify.get('/admin/signups', { preHandler: [fastify.authenticate] }, home.listSignupsHandler);
@@ -22,8 +23,13 @@ export async function homeRoutes(fastify: FastifyInstance) {
   // ZRM workshop (zrm.controller.ts): the person's 3 days, and the admin's runs.
   fastify.get('/zrm', zrm.zrmGetHandler);
   fastify.post('/zrm/days/:dayNumber/answer', zrm.zrmAnswerHandler);
+  // The same workshop on the ZRM course page (member session; bought course unlocks it).
+  fastify.get('/member/zrm', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberGetHandler);
+  fastify.post<{ Params: { dayNumber: string } }>('/member/zrm/days/:dayNumber/answer', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberAnswerHandler);
   await fastify.register(async (scope) => {
     scope.addHook('preHandler', fastify.authenticate);
+    scope.get('/settings', zrm.zrmAdminGetSettingsHandler);
+    scope.put('/settings', zrm.zrmAdminSaveSettingsHandler);
     scope.get('/runs', zrm.zrmAdminListRunsHandler);
     scope.post('/runs', zrm.zrmAdminCreateRunHandler);
     scope.put('/runs/:id', zrm.zrmAdminUpdateRunHandler);

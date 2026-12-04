@@ -4,6 +4,9 @@
  * Member (the /home sign-in cookie, never the member session):
  *   GET  /api/home/zrm                           the live run's 3 days, as this person sees them
  *   POST /api/home/zrm/days/:dayNumber/answer    { attended } after the day ends
+ * Member session (the ZRM course, sold at /courses/:id):
+ *   GET  /api/home/member/zrm                    preview, or the 3 days once the course is bought
+ *   POST /api/home/member/zrm/days/:dayNumber/answer
  * Admin (Clerk):
  *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance
  *
@@ -19,6 +22,7 @@ import {
   type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow, type ZrmTask,
 } from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
+import { normalizePhone } from '../../lib/phoneNumber.js';
 
 export interface Db {
   $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
@@ -163,20 +167,19 @@ export async function zrmGetHandler(req: FastifyRequest, reply: FastifyReply) {
 
 const answerSchema = z.object({ attended: z.boolean() });
 
-// POST /api/home/zrm/days/:dayNumber/answer
-export async function zrmAnswerHandler(
+/** Saves a Yes/No for one day; replies itself. Shared by /home and the ZRM course page. */
+async function answerFor(
   req: FastifyRequest<{ Params: { dayNumber: string } }>,
   reply: FastifyReply,
+  phone: string,
 ) {
-  const person = await requirePerson(req, reply);
-  if (!person) return reply;
   const parsed = answerSchema.safeParse(req.body);
   if (!parsed.success) return fail(reply, 400, 'Please choose Yes or No.');
   const dayNumber = Number(req.params.dayNumber);
   const db = dbOf(req);
   const now = new Date();
 
-  const view = await zrmViewFor(db, person.phone, now);
+  const view = await zrmViewFor(db, phone, now);
   const day = view.days.find((d) => d.dayNumber === dayNumber);
   if (!view.run || !day) return fail(reply, 404, 'This workshop day was not found.');
   const row = (await loadDays(db, [view.run.id])).find((d) => d.day_number === dayNumber)!;
@@ -189,9 +192,106 @@ export async function zrmAnswerHandler(
      VALUES ($1, $2::uuid, $3, $4::timestamptz, $4::timestamptz)
      ON CONFLICT (phone_e164, day_id) DO UPDATE SET answer = EXCLUDED.answer, answered_at = EXCLUDED.answered_at,
        completed_at = COALESCE(zrm_progress.completed_at, EXCLUDED.completed_at)`,
-    person.phone, row.id, parsed.data.attended ? 'yes' : 'no', now,
+    phone, row.id, parsed.data.attended ? 'yes' : 'no', now,
   );
-  return ok(reply, await zrmViewFor(db, person.phone, now));
+  return { view: await zrmViewFor(db, phone, now) };
+}
+
+// POST /api/home/zrm/days/:dayNumber/answer
+export async function zrmAnswerHandler(
+  req: FastifyRequest<{ Params: { dayNumber: string } }>,
+  reply: FastifyReply,
+) {
+  const person = await requirePerson(req, reply);
+  if (!person) return reply;
+  const done = await answerFor(req, reply, person.phone);
+  return done && 'view' in done ? ok(reply, done.view) : reply;
+}
+
+// ── ZRM course (member session) ─────────────────────────────────────────────
+// The workshop is sold as a course (zrm_settings.course_id, ₹499). Its
+// /courses/:id page shows the workshop: a preview with every link and video
+// held back until the member has valid access to that course (bought it),
+// then the same 3 days as /home. Progress is keyed by the member's phone in
+// E.164, so a member who also signs in on /home sees the same answers.
+
+/** The course that sells the workshop, or null when none is set. */
+export async function zrmCourseId(db: Db): Promise<string | null> {
+  const rows = await db.$queryRawUnsafe<Array<{ course_id: string | null }>>(
+    `SELECT course_id::text AS course_id FROM zrm_settings WHERE id = 1`,
+  );
+  return rows[0]?.course_id ?? null;
+}
+
+async function memberZrmContext(req: FastifyRequest) {
+  const prisma = req.server.prisma as any;
+  const courseId = await zrmCourseId(dbOf(req));
+  const member = await prisma.member.findUnique({ where: { id: req.memberId }, select: { phone: true } });
+  const phoneCheck = normalizePhone(member?.phone ?? '');
+  const access = courseId
+    ? await prisma.courseAccess.findFirst({
+        where: { memberId: req.memberId, courseId },
+        select: { isActive: true, accessType: true, expiresAt: true },
+      })
+    : null;
+  return {
+    courseId,
+    phone: phoneCheck.ok ? phoneCheck.e164 : null,
+    hasAccess: courseAccessValid(access, new Date()),
+  };
+}
+
+/** Same rule as the course pages (user/controller.ts isAccessValid). */
+export function courseAccessValid(
+  a: { isActive: boolean; accessType: string; expiresAt: Date | null } | null | undefined,
+  now: Date,
+): boolean {
+  if (!a || !a.isActive) return false;
+  if (a.accessType === 'lifetime') return true;
+  return !!a.expiresAt && new Date(a.expiresAt) > now;
+}
+
+type ZrmView = Awaited<ReturnType<typeof zrmViewFor>>;
+
+/** What someone who has not bought the course sees: titles and dates, nothing to join or watch. */
+export function zrmPreview(view: ZrmView): ZrmView {
+  if (!view.run) return view;
+  return {
+    ...view,
+    days: view.days.map((d) => ({
+      ...d,
+      state: 'locked' as ZrmDayState,
+      answer: null,
+      verified: false,
+      zoomJoinUrl: null,
+      recordingEmbedUrl: null,
+      zoomRecordingUrl: null,
+      tasks: [],
+      bonusVideos: [],
+    })),
+  };
+}
+
+// GET /api/home/member/zrm → { courseId, hasAccess, run, days, serverNow }
+export async function zrmMemberGetHandler(req: FastifyRequest, reply: FastifyReply) {
+  const ctx = await memberZrmContext(req);
+  const now = new Date();
+  // Without a usable phone there is no progress to read; the preview needs none.
+  const view = await zrmViewFor(dbOf(req), ctx.phone ?? '', now);
+  const paid = ctx.hasAccess && !!ctx.phone;
+  return ok(reply, { courseId: ctx.courseId, hasAccess: paid, ...(paid ? view : zrmPreview(view)) });
+}
+
+// POST /api/home/member/zrm/days/:dayNumber/answer { attended }
+export async function zrmMemberAnswerHandler(
+  req: FastifyRequest<{ Params: { dayNumber: string } }>,
+  reply: FastifyReply,
+) {
+  const ctx = await memberZrmContext(req);
+  if (!ctx.hasAccess) return fail(reply, 403, 'Buy the workshop to open the days.', { code: 'NOT_PURCHASED' });
+  if (!ctx.phone) return fail(reply, 400, 'Your phone number on your profile is not valid. Please contact support.');
+  const done = await answerFor(req, reply, ctx.phone);
+  return done && 'view' in done ? ok(reply, { courseId: ctx.courseId, hasAccess: true, ...done.view }) : reply;
 }
 
 // ── Admin ───────────────────────────────────────────────────────────────────
@@ -498,4 +598,32 @@ export async function zrmAdminMarkAttendanceHandler(
         req.params.dayId, phones,
       );
   return ok(reply, { changed });
+}
+
+// GET /api/home/admin/zrm/settings → { courseId, course }
+export async function zrmAdminGetSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const courseId = await zrmCourseId(dbOf(req));
+  const course = courseId
+    ? await (req.server.prisma as any).course.findUnique({ where: { id: courseId }, select: { id: true, title: true, price: true } })
+    : null;
+  return ok(reply, { courseId: course ? courseId : null, course });
+}
+
+const settingsSchema = z.object({ courseId: z.string().uuid().nullable() });
+
+// PUT /api/home/admin/zrm/settings { courseId }
+export async function zrmAdminSaveSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const parsed = settingsSchema.safeParse(req.body);
+  if (!parsed.success) return fail(reply, 400, 'Choose a course.');
+  const { courseId } = parsed.data;
+  if (courseId) {
+    const course = await (req.server.prisma as any).course.findUnique({ where: { id: courseId }, select: { id: true } });
+    if (!course) return fail(reply, 404, 'Course not found.');
+  }
+  await dbOf(req).$executeRawUnsafe(
+    `INSERT INTO zrm_settings (id, course_id, updated_at) VALUES (1, $1::uuid, NOW())
+     ON CONFLICT (id) DO UPDATE SET course_id = EXCLUDED.course_id, updated_at = NOW()`,
+    courseId,
+  );
+  return ok(reply, { courseId });
 }

@@ -54,6 +54,7 @@ import { VideoWatermark } from "@/components/features/video/VideoWatermark";
 import { FeedbackModal } from "@/components/features/video/FeedbackModal";
 import { useVideoFeedbackQuestions } from "@/lib/hooks/useVideoFeedback";
 import type { Lesson } from "@/types";
+import { useZrmCourse } from "@/lib/hooks/useZrmCourse";
 
 /** The end-of-lesson quiz opens only after this fraction of the video has played. */
 const END_QUIZ_FRACTION = 0.99;
@@ -1602,6 +1603,11 @@ export default function CourseDetailPage({
   const { uiStrings, config } = useSiteConfig();
   const qc = useQueryClient();
   const { data: course, isLoading, error: courseError, isFetching: courseFetching } = useCourse(courseId);
+  // The ZRM workshop course has no lessons: its days live on its course page.
+  const { data: zrmCourse } = useZrmCourse();
+  useEffect(() => {
+    if (zrmCourse?.courseId && zrmCourse.courseId === courseId) router.replace(`/courses/${courseId}`);
+  }, [zrmCourse?.courseId, courseId, router]);
   // Completing a lesson invalidates the course query; until that refetch lands, every
   // later lesson in the cached copy still has locked: true and no video URL.
   const courseFetchingRef = useRef(false);

@@ -128,6 +128,12 @@ export const ZRM_DDL: readonly string[] = [
     hero_image_url TEXT,
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  // The paid course that sells the workshop (₹499 "Zero Rupee Marketing"). Its
+  // /courses/:id page shows the workshop; buying it unlocks the days.
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS course_id UUID`,
+  // 'home' = account created by the /home sign-in: Courses and Community only
+  // until it becomes a platform member (lib/homeMember.ts isCourseOnlyMember).
+  `ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_source VARCHAR(20)`,
 ];
 
 // WhatsApp copies of a group's scheduled messages (jobs/whatsappGroupCopy.ts).

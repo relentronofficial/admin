@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { HomeGate } from "@/components/home/HomeGate";
 
-// The new home page. Reachable only at /home: nothing links here, it sits outside
-// (platform) so it has no Navbar or SubscriptionGate, and its sign-in (/api/home)
-// is for this page alone.
+// /home is a login page: mobile number + code, the questions, then /courses.
+// It sits outside (platform), so it has no Navbar or SubscriptionGate. Its
+// sign-in (/api/home) also starts the member session; a new person gets an
+// account that sees Courses and Community only. The ZRM workshop that used to
+// live here is now the ZRM course's page (/courses/:id).
 export const metadata: Metadata = {
-  title: "Home",
+  title: "Login",
   robots: { index: false, follow: false },
 };
 
