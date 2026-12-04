@@ -378,7 +378,7 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
     request.server.prisma.$queryRawUnsafe<any[]>(
       `SELECT ts.id, ts.task_id AS "taskId", ts.member_id AS "memberId",
               ts.response_value AS "responseValue", ts.proof_url AS "proofUrl",
-              ts.proof_type AS "proofType", ts.status::text AS status, ts.feedback,
+              ts.proof_type AS "proofType", ts.proof_items AS "proofItems", ts.status::text AS status, ts.feedback,
               ts.day_number AS "dayNumber", ts.created_at AS "submittedAt",
               ts.updated_at AS "updatedAt", ts.reviewed_at AS "reviewedAt",
               r.full_name AS "reviewerName",

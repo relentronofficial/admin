@@ -10,6 +10,7 @@ import { resourceUrlError } from '../../lib/resourceUrl.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { validateCoursePrice } from '../../lib/coursePriceValidation.js';
 import { planEpisodeOrder, sectionPositions, parseEpisodePosition, type OrderChange } from '../../lib/episodeOrdering.js';
+import { storedProofItems } from '../../lib/taskProofItems.js';
 
 // Any course/episode edit can change what the home sections and the /courses
 // catalog render (thumbnail, title, price, publish state, episode count and
@@ -1517,7 +1518,16 @@ export async function listEpisodeTaskSubmissionsHandler(req: FastifyRequest, rep
     },
     orderBy: { createdAt: 'desc' },
   });
-  return reply.send({ success: true, data: submissions, error: null });
+  // proof_items is a raw-SQL column: every file and link the member attached.
+  const ids = submissions.map((s) => s.id);
+  const itemRows = ids.length
+    ? await req.server.prisma.$queryRawUnsafe<Array<{ id: string; proof_items: unknown }>>(
+        `SELECT id::text, proof_items FROM task_submissions WHERE id = ANY($1::uuid[])`, ids,
+      )
+    : [];
+  const itemsById = new Map(itemRows.map((r) => [r.id, r.proof_items]));
+  const data = submissions.map((s) => ({ ...s, proofItems: storedProofItems(itemsById.get(s.id), s.proofUrl, s.proofType) }));
+  return reply.send({ success: true, data, error: null });
 }
 
 export async function reviewEpisodeTaskSubmissionHandler(req: FastifyRequest, reply: FastifyReply) {

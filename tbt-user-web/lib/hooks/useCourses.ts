@@ -3,6 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { coursesService, type ListCoursesParams } from "@/lib/api/services/courses.service";
 import { invalidateCoinBalance } from "./useCoins";
+import { DIRECT_UPLOAD_ABOVE_BYTES, safeFileName, type ProofItem } from "@/lib/taskProofItems";
 export type { EpisodeResource, EpisodeTask, EpisodeTaskSubmission, TaskCompletionMode, TaskSubmissionStatus, StreakPointsSummary, StreakPointsHistoryEntry, EpisodeTimerSession, EpisodeLifelineState, CourseLifelineState, RazorpayOrderResult, CoinOrderResult } from "@/lib/api/services/courses.service";
 
 export const useCourses = (params: ListCoursesParams = {}) =>
@@ -364,7 +365,7 @@ export const useEpisodeTasks = (episodeId: string | null | undefined) =>
 export const useSubmitEpisodeTask = (episodeId: string | null | undefined) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { taskId: string; responseValue?: string; proofUrl?: string; proofType?: string }) =>
+    mutationFn: (body: { taskId: string; responseValue?: string; proofUrl?: string; proofType?: string; proofItems?: ProofItem[] }) =>
       coursesService.submitEpisodeTask(episodeId!, body.taskId, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["episode-tasks", episodeId] });
@@ -386,17 +387,30 @@ export const useMyStreakPoints = () =>
     staleTime: 30 * 1000,
   });
 
+/**
+ * Uploads one task proof file and returns it as a proof item. Files up to 25 MB
+ * go through the API (images are converted to WebP there); bigger files go
+ * straight to storage with a signed URL, since the API takes at most 32 MB.
+ */
 export const useUploadEpisodeTaskProof = (episodeId: string | null | undefined) => {
-  return async (file: File, taskId: string): Promise<string> => {
-    // Route through the backend upload endpoint to avoid CORS issues with direct R2 PUT.
-    const params = new URLSearchParams({
-      pathPrefix: `task-proofs/${episodeId}/${taskId}`,
-      filename: file.name,
-    }).toString();
-    const res = await coursesService.uploadTaskProofFile(params, file);
-    const publicUrl = (res as any)?.data?.publicUrl ?? (res as any)?.publicUrl;
-    if (!publicUrl) throw new Error('Upload failed: no public URL returned');
-    return publicUrl;
+  return async (file: File, taskId: string): Promise<ProofItem> => {
+    const pathPrefix = `task-proofs/${episodeId}/${taskId}`;
+    const filename = safeFileName(file.name);
+    const contentType = file.type || "application/octet-stream";
+    let publicUrl: string | undefined;
+    if (file.size <= DIRECT_UPLOAD_ABOVE_BYTES) {
+      const params = new URLSearchParams({ pathPrefix, filename }).toString();
+      const res = await coursesService.uploadTaskProofFile(params, file);
+      publicUrl = (res as any)?.data?.publicUrl ?? (res as any)?.publicUrl;
+    } else {
+      const res = await coursesService.presignTaskProofFile({ filename, contentType, pathPrefix });
+      const signed = (res as any)?.data ?? res;
+      const put = await fetch(signed.uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": contentType } });
+      if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+      publicUrl = signed.publicUrl;
+    }
+    if (!publicUrl) throw new Error("Upload failed: no public URL returned");
+    return { kind: "file", url: publicUrl, name: file.name, mimeType: contentType, size: file.size };
   };
 };
 

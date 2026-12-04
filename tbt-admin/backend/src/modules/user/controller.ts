@@ -108,6 +108,7 @@ import { buildDemoOverlay, isMentorshipDemoRequest, markDemo } from '../../lib/m
 import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { handleLifelineWebhookEvent } from './lifelinePurchase.js';
 import { loadProgramVideoProgress } from '../../lib/programVideoProgress.js';
+import { normalizeProofItems, storedProofItems } from '../../lib/taskProofItems.js';
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -5186,6 +5187,7 @@ export async function getUserEpisodeTasksHandler(request: FastifyRequest, reply:
             ts.response_value AS "submissionResponseValue",
             ts.proof_url AS "submissionProofUrl",
             ts.proof_type AS "submissionProofType",
+            ts.proof_items AS "submissionProofItems",
             ts.created_at AS "submissionCreatedAt",
             ts.updated_at AS "submissionUpdatedAt"
      FROM tasks t
@@ -5212,6 +5214,8 @@ export async function getUserEpisodeTasksHandler(request: FastifyRequest, reply:
       responseValue: t.submissionResponseValue,
       proofUrl: t.submissionProofUrl,
       proofType: t.submissionProofType,
+      // Every file and link the member attached (older submissions: their single proofUrl).
+      proofItems: storedProofItems(t.submissionProofItems, t.submissionProofUrl, t.submissionProofType),
       createdAt: t.submissionCreatedAt,
       updatedAt: t.submissionUpdatedAt,
     } : null,
@@ -5225,10 +5229,15 @@ export async function getUserEpisodeTasksHandler(request: FastifyRequest, reply:
 // via reviewEpisodeTaskSubmissionHandler (courses/controller.ts).
 export async function submitUserEpisodeTaskHandler(request: FastifyRequest, reply: FastifyReply) {
   const { id: episodeId, taskId } = request.params as { id: string; taskId: string };
-  const { responseValue, proofUrl, proofType } = request.body as {
-    responseValue?: string; proofUrl?: string; proofType?: string;
+  const { responseValue, proofUrl: rawProofUrl, proofType, proofItems: rawProofItems } = (request.body ?? {}) as {
+    responseValue?: string; proofUrl?: string; proofType?: string; proofItems?: unknown;
   };
   const memberId = request.memberId!;
+  // Any number of files and links (lib/taskProofItems.ts). Older clients send one proofUrl.
+  const normalized = normalizeProofItems(rawProofItems);
+  if (!normalized.ok) return fail(reply, 400, normalized.message);
+  const proofItems = normalized.items;
+  const proofUrl = proofItems.length ? proofItems[0].url : rawProofUrl;
 
   const ep = await (request.server.prisma as any).courseEpisode.findUnique({
     where: { id: episodeId },
@@ -5256,7 +5265,7 @@ export async function submitUserEpisodeTaskHandler(request: FastifyRequest, repl
     where: { memberId, taskId, batchId: null, dayNumber: null },
   });
 
-  const hasContent = !!(responseValue && responseValue.trim()) || !!(proofUrl && proofUrl.trim());
+  const hasContent = !!(responseValue && responseValue.trim()) || !!(proofUrl && proofUrl.trim()) || proofItems.length > 0;
   if (resolvedProofType !== 'watch' && !hasContent) return fail(reply, 400, 'Submission is empty');
 
   // Members may edit and resubmit at any time, approved tasks included. Points can't be
@@ -5289,6 +5298,13 @@ export async function submitUserEpisodeTaskHandler(request: FastifyRequest, repl
           reviewedAt: completionMode === 'SELF_ASSESSMENT' ? now : null,
         },
       });
+
+  // proof_items is a raw-SQL column (not in the Prisma model). A submission with a
+  // single legacy proofUrl clears it, so an older list never outlives a new proof.
+  await request.server.prisma.$executeRawUnsafe(
+    `UPDATE task_submissions SET proof_items = $2::jsonb WHERE id = $1::uuid`,
+    submission.id, proofItems.length ? JSON.stringify(proofItems) : null,
+  );
 
   if (completionMode === 'SELF_ASSESSMENT') {
     // Dedup guard — this referenceId is unique per submission row, so even if

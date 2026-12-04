@@ -622,6 +622,10 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
           ADD COLUMN IF NOT EXISTS timer_started_at TIMESTAMPTZ,
           ADD COLUMN IF NOT EXISTS submitted_after_expiry BOOLEAN NOT NULL DEFAULT FALSE
       `),
+      // Lesson task proofs: any number of uploaded files and links
+      // ([{ kind, url, name, mimeType, size }], lib/taskProofItems.ts). proof_url
+      // keeps the first item's URL for older readers.
+      prisma.$executeRawUnsafe(`ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS proof_items JSONB`),
       // CREATE TABLE statements (idempotent)
       // Lifeline audit trail — each row records one lifeline spend with task context.
       // Separate from tbt_activity_log (coin balance) so admins can query:
