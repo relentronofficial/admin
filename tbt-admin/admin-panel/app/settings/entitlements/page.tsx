@@ -54,7 +54,7 @@ const CALL_CATEGORY_LABELS: Record<string, string> = {
   tech_support:    "Tech Calls",
   content_support: "Content Calls",
   ad_support:      "Marketing Calls",
-  one_to_one:      "Mentor 1-On-1",
+  one_to_one:      "Account Manager Calls",
   group_call:      "Live Group Q&A",
 };
 

@@ -103,7 +103,7 @@ describe("SupportCallPanel — slot booking", () => {
     ["⚙ Tech Calls", "tech_support"],
     ["▶ Content Calls", "content_support"],
     ["📢 Marketing Calls", "ad_support"],
-    ["♟ Mentor 1-On-1", "one_to_one"],
+    ["🤝 Account Manager Calls", "one_to_one"],
     ["👥 Live Group Q&A", "group_call"],
   ])("%s loads its own category", (label, category) => {
     renderPanel(label, category);
@@ -263,7 +263,7 @@ describe("SupportCallPanel — slot booking", () => {
 
   it("a 0/0 category cannot be booked", () => {
     state.calls.data = view(SESSIONS, { allocated: 0, used: 0, reserved: 0, remaining: 0 });
-    renderPanel("♟ Mentor 1-On-1", "one_to_one");
+    renderPanel("🤝 Account Manager Calls", "one_to_one");
     expect(screen.getAllByText("Not included in your plan").length).toBeGreaterThan(0);
     expect((dayButton(22) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: /Confirm Booking/ })).toBeNull();
@@ -271,7 +271,7 @@ describe("SupportCallPanel — slot booking", () => {
 
   it("a 0/0 category says 'not included' even when no slots are open", () => {
     state.calls.data = view([], { allocated: 0, used: 0, reserved: 0, remaining: 0 });
-    renderPanel("♟ Mentor 1-On-1", "one_to_one");
+    renderPanel("🤝 Account Manager Calls", "one_to_one");
     expect(screen.getByText("This call type isn't included in your plan.")).toBeTruthy();
     expect(screen.queryByText("No available slots right now. Please check again later.")).toBeNull();
   });
@@ -440,6 +440,24 @@ describe("SupportCallPanel — account manager", () => {
   const managerList = () => screen.getByRole("radiogroup", { name: "Choose who you want to talk to" });
   const pickManager = (name: string) =>
     fireEvent.click(within(managerList()).getAllByRole("radio").find((b) => b.textContent?.includes(name))!);
+
+  it("Account Manager Calls ask the member to choose their Account Manager", () => {
+    state.calls.data = view([
+      session({ id: "dinesh-1", hostAdminId: "a-dinesh", hostName: "Dinesh", hostRoleLabel: "Account Manager", startsAt: "2026-10-22T10:30:00Z" }),
+      session({ id: "karthik-1", hostAdminId: "a-karthik", hostName: "Karthik", hostRoleLabel: "Account Manager", startsAt: "2026-10-23T05:30:00Z" }),
+    ]);
+    renderPanel("🤝 Account Manager Calls", "one_to_one");
+    const list = screen.getByRole("radiogroup", { name: "Choose your Account Manager" });
+    expect(screen.getByText("1. Choose your Account Manager")).toBeTruthy();
+    expect(within(list).getAllByRole("radio").map((b) => b.textContent)).toEqual([
+      expect.stringContaining("Dinesh"),
+      expect.stringContaining("Karthik"),
+    ]);
+    expect(screen.getByText("Pick your Account Manager to see their free slots.")).toBeTruthy();
+    expect(screen.queryByRole("grid", { name: "Choose a date" })).toBeNull();
+    fireEvent.click(within(list).getAllByRole("radio")[1]);
+    expect(screen.getByRole("grid", { name: "Choose a date" })).toBeTruthy();
+  });
 
   it("lists the admins hosting slots and shows no calendar until one is picked", () => {
     state.calls.data = view(TWO_HOSTS);

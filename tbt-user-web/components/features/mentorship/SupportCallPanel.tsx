@@ -215,13 +215,15 @@ function AccountManagerPicker({
   managers,
   selectedKey,
   onSelect,
+  ariaLabel,
 }: {
   managers: AccountManager[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  ariaLabel: string;
 }) {
   return (
-    <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Choose who you want to talk to">
+    <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label={ariaLabel}>
       {managers.map((m) => {
         const selected = m.key === selectedKey;
         return (
@@ -857,6 +859,9 @@ export default function SupportCallPanel({
         : null;
   const activeManager = managers.find((m) => m.key === activeManagerKey) ?? null;
   const askManager = !notIncluded && managers.length > 0;
+  // Account Manager Calls: the member books with the Account Manager they pick.
+  const isAccountManagerCall = category === "one_to_one";
+  const pickerTitle = isAccountManagerCall ? "Choose your Account Manager" : "Choose who you want to talk to";
   const managerSessions = useMemo(
     () => (data?.sessions ?? []).filter((s) => activeManagerKey != null && hostKey(s) === activeManagerKey),
     [data?.sessions, activeManagerKey],
@@ -1026,10 +1031,12 @@ export default function SupportCallPanel({
                 <>
                   {askManager && (
                     <section className="space-y-2" data-testid="account-manager-step">
-                      <SectionTitle icon={<Users size={13} />}>1. Choose who you want to talk to</SectionTitle>
-                      <AccountManagerPicker managers={managers} selectedKey={activeManagerKey} onSelect={chooseManager} />
+                      <SectionTitle icon={<Users size={13} />}>1. {pickerTitle}</SectionTitle>
+                      <AccountManagerPicker managers={managers} selectedKey={activeManagerKey} onSelect={chooseManager} ariaLabel={pickerTitle} />
                       {!activeManager && (
-                        <p className="text-[11px]" style={{ color: MUTED }}>Pick a person to see the slots assigned to them.</p>
+                        <p className="text-[11px]" style={{ color: MUTED }}>
+                          {isAccountManagerCall ? "Pick your Account Manager to see their free slots." : "Pick a person to see the slots assigned to them."}
+                        </p>
                       )}
                     </section>
                   )}

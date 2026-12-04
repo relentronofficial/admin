@@ -377,6 +377,27 @@ export function isSupportCallHostRole(role: string | null | undefined): boolean 
   return !!role && (SUPPORT_CALL_HOST_ROLES as readonly string[]).includes(role);
 }
 
+/**
+ * Account Manager Calls (category `one_to_one`) are hosted by Account Managers
+ * only: members pick their Account Manager and book that person's slots.
+ * Every other category can be hosted by any support-call host role.
+ */
+export const ACCOUNT_MANAGER_CALL_CATEGORY = 'one_to_one';
+export const ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE = 'Only Account Managers can publish Account Manager Calls.';
+
+export function canHostCategory(role: string | null | undefined, category: string): boolean {
+  return category !== ACCOUNT_MANAGER_CALL_CATEGORY || role === 'account_manager';
+}
+
+/**
+ * Whether a member is offered a slot: Account Manager Calls only with an
+ * Account Manager. A slot the member already booked always stays visible, so
+ * they can still join or cancel it.
+ */
+export function memberSeesSlot(slot: { category: string; hostRole?: string | null }, hasMyBooking: boolean): boolean {
+  return hasMyBooking || canHostCategory(slot.hostRole ?? null, slot.category);
+}
+
 /** Label members and admins see next to the assigned person's name. */
 export function hostRoleLabel(role: string | null | undefined): string | null {
   switch (role) {
@@ -442,7 +463,7 @@ export function isFullAccessRole(role: string | null | undefined): boolean {
 
 /**
  * A support call is "1:1" when its session has exactly one seat — whatever the
- * category (a 1-seat Sales or Tech call is just as private as Mentor 1-On-1).
+ * category (a 1-seat Sales or Tech call is just as private as an Account Manager Call).
  * Same rule as the admin Support Calls page's "1:1 only" filter and badge
  * (`session.capacity === 1`), so notifications and the admin list agree.
  */

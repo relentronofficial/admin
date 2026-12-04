@@ -38,9 +38,19 @@ export const SUPPORT_CALL_CATEGORIES: { id: SupportCallCategory; label: string; 
   { id: "tech_support", label: "Tech Calls", icon: "⚙" },
   { id: "content_support", label: "Content Calls", icon: "▶" },
   { id: "ad_support", label: "Marketing Calls", icon: "📢" },
-  { id: "one_to_one", label: "Mentor 1-On-1", icon: "♟" },
+  { id: "one_to_one", label: "Account Manager Calls", icon: "🤝" },
   { id: "group_call", label: "Live Group Q&A", icon: "👥" },
 ];
+/**
+ * Call types the signed-in person may publish. Account Manager Calls are
+ * hosted by Account Managers only (the server refuses anyone else); `keep`
+ * keeps a slot's current type listed when editing it.
+ */
+export function publishableCategories(role: string | null | undefined, keep?: SupportCallCategory) {
+  return SUPPORT_CALL_CATEGORIES.filter((c) => c.id !== "one_to_one" || role === "account_manager" || c.id === keep);
+}
+export const ACCOUNT_MANAGER_ONLY_HINT = "Account Manager Calls can only be published by Account Managers.";
+
 export const CATEGORY_LABEL = Object.fromEntries(
   SUPPORT_CALL_CATEGORIES.map((c) => [c.id, `${c.icon} ${c.label}`]),
 ) as Record<string, string>;
@@ -165,9 +175,12 @@ export function PublishAvailabilityModal({
   const [time, setTime] = useState("10:00");
   const [staged, setStaged] = useState<Staged>({});
   const [error, setError] = useState<string | null>(null);
+  const { data: me } = useMe();
+  const isAccountManager = me?.role === "account_manager";
+  const categories = publishableCategories(me?.role);
   const [details, setDetails] = useState({
     category: "one_to_one" as SupportCallCategory,
-    title: "Mentor 1-On-1",
+    title: "Account Manager Calls",
     titleTouched: false,
     description: "",
     hostAdminId: "",
@@ -177,6 +190,11 @@ export function PublishAvailabilityModal({
   });
   const set = <K extends keyof typeof details>(k: K, v: (typeof details)[K]) => setDetails((d) => ({ ...d, [k]: v }));
   const isOneToOne = details.category === "one_to_one";
+  // Only Account Managers publish Account Manager Calls: everyone else starts on Sales Calls.
+  useEffect(() => {
+    if (!me || isAccountManager || details.category !== "one_to_one") return;
+    setDetails((d) => ({ ...d, category: "sales_support", capacity: d.capacity, title: d.titleTouched ? d.title : "Sales Calls" }));
+  }, [me, isAccountManager, details.category]);
 
   // What is already published this month, so the admin can see the date before adding to it.
   const range = monthRange(month);
@@ -397,8 +415,9 @@ export function PublishAvailabilityModal({
                     }));
                   }}
                 >
-                  {SUPPORT_CALL_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
                 </select>
+                {me && !isAccountManager && <p className="text-[11px] text-[#606060] mt-1">{ACCOUNT_MANAGER_ONLY_HINT}</p>}
               </div>
               <div>
                 <label className={LABEL} htmlFor="pa-title">Title shown to members</label>
@@ -419,7 +438,7 @@ export function PublishAvailabilityModal({
                 <label className={LABEL} htmlFor="pa-seats">Seats per slot</label>
                 <input id="pa-seats" type="number" min={1} max={500} className={INPUT} value={isOneToOne ? 1 : details.capacity}
                   disabled={isOneToOne} onChange={(e) => set("capacity", Number(e.target.value))} />
-                {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Mentor 1-On-1 slots always have exactly 1 seat.</p>}
+                {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Account Manager Calls always have exactly 1 seat.</p>}
               </div>
               <AssigneeField value="" onChange={() => {}} />
               <div className="sm:col-span-2">

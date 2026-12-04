@@ -68,6 +68,8 @@ import { hostRoleLabel,
   joinState,
   sessionEndsAt,
   quotaBucketFor,
+  canHostCategory,
+  memberSeesSlot,
 } from '../../lib/supportCallLogic.js';
 import {
   COIN_CALL_SPEND_SOURCE,
@@ -7541,7 +7543,9 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
   const purchaseAvailable = coinPurchaseAvailable();
 
   const inAppAudio = isSupportCallAudioConfigured(env);
-  const sessions = sessionRows.map((r) => {
+  const sessions = sessionRows
+    .filter((r) => memberSeesSlot(mapSession(r), !!r.my_booking_id))
+    .map((r) => {
     const s = mapSession(r);
     const myBooking = r.my_booking_id
       ? {
@@ -7619,6 +7623,9 @@ export async function bookSupportCallHandler(request: FastifyRequest, reply: Fas
       if (!rows[0]) return { error: { status: 404, code: 'not_found', message: 'Session not found' } };
       const s = mapSession(rows[0]);
       if (!isSupportCallCategory(s.category)) return { error: { status: 404, code: 'not_found', message: 'Session not found' } };
+      if (!canHostCategory(s.hostRole, s.category)) {
+        return { error: { status: 409, code: 'not_bookable', message: 'This slot is not with an Account Manager. Please pick an Account Manager and one of their slots.' } };
+      }
       if (!slotTimeMatches(body.expectedStartsAt, s.startsAt)) {
         return { error: { status: 409, code: 'slot_changed', message: 'The time of this slot was just changed. Please pick a time again.' } };
       }
@@ -7693,7 +7700,7 @@ export async function bookSupportCallHandler(request: FastifyRequest, reply: Fas
           select: { firstName: true, lastName: true },
         });
         const memberName = `${m?.firstName ?? ''} ${m?.lastName ?? ''}`.trim() || 'Member';
-        const callType = sess.category === 'one_to_one' ? '1:1' : 'group';
+        const callType = sess.category === 'one_to_one' ? 'Account Manager' : 'group';
         const paidNote = coinsSpent > 0 ? ` (unlocked with ${coinsSpent} TBT coins)` : '';
         const notifPayload = {
           sessionId,

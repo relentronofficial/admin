@@ -81,7 +81,7 @@ export const APP_GUIDE = `# APP GUIDE
 - Your mentorship dashboard: progress, the module you're learning now and your next lesson (modules and topics unlock one after another — "Complete the previous module to unlock"), tier access, leaderboard and daily time spent.
 - "Your Revenue Stats": enter your weekly revenue and orders; the charts show your weekly revenue and order trajectory and the Revenue Generated total.
 - Social media growth: connect Instagram to auto-sync your stats weekly, or "Sync now".
-- "Expert Support Calls": book calls with experts — Sales, Tech, Content, Marketing, Mentor 1-on-1 and Group Q&A — using the call quota of your plan. Pick a published time slot to book. The Join button works from 10 minutes before the call. You can cancel a booking before the cut-off and the call goes back to your quota. "Not included in your plan" means your plan has no calls of that type.
+- "Expert Support Calls": book calls with experts — Sales, Tech, Content, Marketing, Account Manager Calls (pick your Account Manager) and Group Q&A — using the call quota of your plan. Pick a published time slot to book. The Join button works from 10 minutes before the call. You can cancel a booking before the cut-off and the call goes back to your quota. "Not included in your plan" means your plan has no calls of that type.
 
 ## Profile (/profile)
 - Personal details (edit and "Save Changes"), "Your Mentorship Benefits" (your support-call quotas and credits), "Buy Extra Credits" (request extra calls; the team reviews the payment and activates it), Streak Points, Notification Preferences, Active Devices, the Business Psychometric Assessment, and Sign Out.

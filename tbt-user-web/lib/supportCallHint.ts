@@ -33,6 +33,6 @@ export const SUPPORT_CALL_TYPES: Array<{ category: SupportCallCategory; label: s
   { category: "tech_support", label: "⚙ Tech Calls" },
   { category: "content_support", label: "▶ Content Calls" },
   { category: "ad_support", label: "📢 Marketing Calls" },
-  { category: "one_to_one", label: "♟ Mentor 1-On-1" },
+  { category: "one_to_one", label: "🤝 Account Manager Calls" },
   { category: "group_call", label: "👥 Live Group Q&A" },
 ];

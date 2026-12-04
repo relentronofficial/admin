@@ -397,7 +397,7 @@ function MentorshipTab({ range }: { range: InsightsRange }) {
 
 const CATEGORY_LABELS: Record<string, string> = {
   sales_support: "Sales", tech_support: "Tech", content_support: "Content", ad_support: "Marketing / Ads",
-  one_to_one: "Mentor 1-on-1", group_call: "Group Q&A",
+  one_to_one: "Account Manager Calls", group_call: "Group Q&A",
 };
 const categoryColumns: Column<any>[] = [
   { key: "category", label: "Category", render: (r) => CATEGORY_LABELS[r.category] ?? r.category, csv: (r) => CATEGORY_LABELS[r.category] ?? r.category },
