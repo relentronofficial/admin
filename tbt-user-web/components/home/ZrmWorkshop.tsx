@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarPlus, Check, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Video } from "lucide-react";
-import { homeService, type HomeProfile, type ZrmDay, type ZrmView } from "@/lib/api/services/home.service";
+import type { ZrmDay, ZrmView } from "@/lib/api/services/home.service";
 import { accent, BTN, dayDate, FOCUS, H2, icsHref, ist, JOIN_EARLY_MS, time, until } from "./zrmUi";
 import { ZrmBonus, ZrmComingSoonDays, ZrmFaq, ZrmJourney, ZrmMentor, ZrmNextUp, ZrmOutcomes, ZrmPrep, ZrmSupport } from "./ZrmSections";
 
-// The ZRM (Zero Rupee Marketing) 3-day workshop: what a signed-in /home person sees.
-// The server decides each day's state and only sends the links that state allows.
+// The ZRM (Zero Rupee Marketing) 3-day workshop, shown on its course page
+// (/courses/:id of the ₹499 ZRM course). The server decides each day's state and
+// only sends the links that state allows. Before the course is bought the view is
+// a preview (`hasAccess: false`): titles and dates only, every day locked, and a
+// Pay button (the `purchase` prop) instead of the "up next" card.
 
 function Player({ src, title }: { src: string; title: string }) {
   return (
@@ -35,6 +38,8 @@ const STATUS: Record<ZrmDay["state"], string> = {
 
 interface DayProps {
   runTitle: string;
+  /** Not bought yet: every day is locked behind the payment. */
+  unpaid: boolean;
   day: ZrmDay;
   now: number;
   busy: boolean;
@@ -42,7 +47,7 @@ interface DayProps {
   onAnswer: (attended: boolean) => void;
 }
 
-function DayCard({ runTitle, day, now, busy, error, onAnswer }: DayProps) {
+function DayCard({ runTitle, unpaid, day, now, busy, error, onAnswer }: DayProps) {
   const [changing, setChanging] = useState(false);
   const n = day.dayNumber;
   const completed = day.state === "done" || day.state === "recording_pending";
@@ -79,7 +84,9 @@ function DayCard({ runTitle, day, now, busy, error, onAnswer }: DayProps) {
 
       <div className="mt-5">
         {day.state === "locked" && (
-          <p className="text-[16px] text-white/75">{`Opens after you finish Day ${n - 1}.`}</p>
+          <p className="text-[16px] text-white/75">
+            {unpaid ? "Opens once you join the workshop." : `Opens after you finish Day ${n - 1}.`}
+          </p>
         )}
 
         {day.state === "upcoming" && (
@@ -206,13 +213,57 @@ function DayCard({ runTitle, day, now, busy, error, onAnswer }: DayProps) {
   );
 }
 
-interface Props {
-  profile: HomeProfile;
+/** The workshop as the server sends it; `hasAccess: false` is the preview before paying. */
+export type ZrmWorkshopView = ZrmView & { hasAccess?: boolean };
+
+export interface ZrmPurchase {
+  /** The course price in rupees, e.g. 499. */
+  price: number | null;
+  buying: boolean;
+  onBuy: () => void;
 }
 
-/** The page below the /home header (HomeGate draws it). */
-export function ZrmHome({ profile }: Props) {
-  const [view, setView] = useState<ZrmView | null>(null);
+interface Props {
+  /** For the greeting; none: no greeting. */
+  firstName?: string;
+  load: () => Promise<ZrmWorkshopView>;
+  answer: (dayNumber: number, attended: boolean) => Promise<ZrmWorkshopView>;
+  /** How to buy the workshop, shown while the view is a preview. */
+  purchase?: ZrmPurchase;
+  /** Change it to load the view again (e.g. right after a payment). */
+  reloadKey?: unknown;
+}
+
+function BuyCard({ purchase }: { purchase: ZrmPurchase }) {
+  const price = purchase.price ? `₹${purchase.price.toLocaleString("en-IN")}` : null;
+  return (
+    <div
+      className="rounded-2xl border border-white/15 p-5 sm:p-6 w-full"
+      style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--color-accent, #c70000) 30%, #000) 0%, #0b0b0b 100%)" }}
+    >
+      <p className="flex items-center gap-2 text-[14px] font-bold uppercase tracking-widest text-white/80">
+        <Lock size={16} aria-hidden /> Join the workshop
+      </p>
+      {price && <p className="mt-3 text-[44px] font-black leading-none">{price}</p>}
+      <p className="mt-3 text-[16px] leading-relaxed text-white/80">
+        All 3 live days on Zoom, the recordings, the day tasks, and bonus videos for live attendees.
+      </p>
+      <button
+        type="button"
+        onClick={purchase.onBuy}
+        disabled={purchase.buying}
+        className={`${BTN} mt-5 w-full hover:brightness-110 disabled:opacity-60`}
+        style={accent}
+      >
+        {purchase.buying ? "Opening payment…" : price ? `Pay ${price} and join` : "Join the workshop"}
+      </button>
+    </div>
+  );
+}
+
+/** The workshop page body: hero, the 3 days, and the sections around them. */
+export function ZrmWorkshop({ firstName, load: fetchView, answer: sendAnswer, purchase, reloadKey }: Props) {
+  const [view, setView] = useState<ZrmWorkshopView | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
   const [offset, setOffset] = useState(0); // server clock − this device's clock
   const [now, setNow] = useState(() => Date.now());
@@ -220,7 +271,7 @@ export function ZrmHome({ profile }: Props) {
   const [answerError, setAnswerError] = useState<{ day: number; text: string } | null>(null);
   const scrolled = useRef(false);
 
-  const take = useCallback((v: ZrmView) => {
+  const take = useCallback((v: ZrmWorkshopView) => {
     const off = new Date(v.serverNow).getTime() - Date.now();
     setOffset(off);
     setNow(Date.now() + off);
@@ -230,14 +281,15 @@ export function ZrmHome({ profile }: Props) {
   const load = useCallback(
     (quiet = false) => {
       if (!quiet) setState("loading");
-      homeService.zrm().then(
+      fetchView().then(
         (v) => { take(v); setState("ready"); },
         () => { if (!quiet) setState("failed"); },
       );
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [take],
   );
-  useEffect(() => load(), [load]);
+  useEffect(() => load(), [load, reloadKey]);
 
   // Tick the clock; reload when a day reaches its join window or its end, and when the tab comes back.
   useEffect(() => {
@@ -269,7 +321,7 @@ export function ZrmHome({ profile }: Props) {
     setBusyDay(dayNumber);
     setAnswerError(null);
     try {
-      take(await homeService.answerZrm(dayNumber, attended));
+      take(await sendAnswer(dayNumber, attended));
     } catch (e) {
       setAnswerError({ day: dayNumber, text: `Your answer was not saved. ${(e as Error).message}` });
     } finally {
@@ -277,8 +329,8 @@ export function ZrmHome({ profile }: Props) {
     }
   };
 
-  const firstName = profile.fullName.split(" ")[0];
   const run = view?.run ?? null;
+  const unpaid = view?.hasAccess === false;
   const days = view?.days ?? [];
   const first = days[0]?.startsAt;
   const last = days[days.length - 1]?.endsAt;
@@ -289,7 +341,7 @@ export function ZrmHome({ profile }: Props) {
       <div>
         <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 pb-12 lg:pt-12 lg:pb-16 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
           <div className="min-w-0">
-            <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>
+            {firstName && <p className="text-[18px] text-white/80 break-words">{`Vanakkam, ${firstName}`}</p>}
             {run && <p className="mt-4 text-[14px] font-bold uppercase tracking-widest text-white/70 break-words">{run.title}</p>}
             <h1 className="mt-2 text-[38px] sm:text-[52px] lg:text-[60px] leading-[1.05] font-black text-balance break-words">
               Kaasu <span style={{ color: "var(--color-accent, #c70000)" }}>Selavu Pannama Marketing</span> Panna Mudiyuma?
@@ -314,11 +366,15 @@ export function ZrmHome({ profile }: Props) {
               </ul>
             )}
           </div>
-          {run && state === "ready" && (
+          {state === "ready" && unpaid && purchase ? (
+            <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
+              <BuyCard purchase={purchase} />
+            </div>
+          ) : run && state === "ready" && !unpaid ? (
             <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
               <ZrmNextUp runTitle={run.title} days={days} offset={offset} />
             </div>
-          )}
+          ) : null}
         </section>
 
         {state === "loading" && (
@@ -337,15 +393,16 @@ export function ZrmHome({ profile }: Props) {
           <section id="your-days" className="scroll-mt-4 border-t border-white/10 bg-white/[0.04]">
             <div className="mx-auto max-w-6xl px-4 sm:px-6 py-14 lg:py-20">
               <div className="flex items-end justify-between gap-4 flex-wrap">
-                <h2 className={H2}>Your 3 days</h2>
-                <p className="text-[15px] font-bold text-white/80">{`${doneCount} of 3 days completed`}</p>
+                <h2 className={H2}>{unpaid ? "The 3 live days" : "Your 3 days"}</h2>
+                {!unpaid && <p className="text-[15px] font-bold text-white/80">{`${doneCount} of 3 days completed`}</p>}
               </div>
-              <ZrmJourney days={days} />
+              {!unpaid && <ZrmJourney days={days} />}
               <ol className="mt-10 grid gap-5">
                 {days.map((d) => (
                   <DayCard
                     key={d.dayNumber}
                     runTitle={run.title}
+                    unpaid={unpaid}
                     day={d}
                     now={now}
                     busy={busyDay === d.dayNumber}
@@ -362,19 +419,20 @@ export function ZrmHome({ profile }: Props) {
 
         {state === "ready" && (
           <>
-            {!days.some((d) => d.state === "done" || d.state === "recording_pending") && <ZrmPrep />}
+            {!unpaid && !days.some((d) => d.state === "done" || d.state === "recording_pending") && <ZrmPrep />}
             <ZrmOutcomes />
             <ZrmBonus unlocked={days.some((d) => d.verified && d.bonusVideos.length > 0)} />
             <ZrmMentor />
+            {unpaid && purchase && (
+              <section className="mx-auto max-w-xl px-4 sm:px-6 py-14">
+                <BuyCard purchase={purchase} />
+              </section>
+            )}
             <ZrmFaq />
             <ZrmSupport />
           </>
         )}
       </div>
-
-      <footer className="mx-auto max-w-6xl px-4 sm:px-6 py-10 text-[14px] text-white/65">
-        © {new Date().getFullYear()} Tamil Business Tribe
-      </footer>
     </>
   );
 }

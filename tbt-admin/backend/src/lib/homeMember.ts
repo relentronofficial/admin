@@ -21,3 +21,16 @@ export function isPlatformMember(m: HomeMemberFacts | null | undefined): boolean
   if (m.status !== 'pending') return false;
   return !!m.onboardingSubmittedAt || SUBMITTED_STATES.includes(m.verificationStatus ?? '');
 }
+
+/**
+ * A member account the /home sign-in created (members.signup_source = 'home')
+ * sees Courses and Community only: no Mentorship or the rest of the platform.
+ * Once it becomes a platform member (submits onboarding or an admin approves
+ * it) it is a full member like any other.
+ */
+export function isCourseOnlyMember(
+  m: (HomeMemberFacts & { signupSource?: string | null }) | null | undefined,
+): boolean {
+  if (!m || m.signupSource !== 'home') return false;
+  return !isPlatformMember(m);
+}

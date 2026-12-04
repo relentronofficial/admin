@@ -241,6 +241,9 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
       return;
     }
     if (isExempt || !me) return;
+    // Accounts made by the /home sign-in are pending but browse Courses and
+    // Community freely (NavAccessGuard keeps them there); no onboarding redirect.
+    if ((me as any).courseOnly) return;
     if ((me as any).status === "pending") {
       // pending + awaiting_kyc → must reach the self-onboarding wizard.
       // All other pending states (under_review, changes_requested, etc.) stay
@@ -266,6 +269,8 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
   // and isError=true before the useEffect redirect fires — without this guard
   // children flash briefly for unauthenticated visitors.
   if (isLoading || isError) return <PageLoader />;
+
+  if ((me as any)?.courseOnly) return <>{children}</>;
 
   // Pending users: page content visible, but every click opens the pending popup —
   // except awaiting_kyc (redirected above) and the onboarding wizard itself.

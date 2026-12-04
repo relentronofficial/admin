@@ -154,3 +154,26 @@ export const useMarkZrmAttendance = () =>
       apiClient.put(`${BASE}/days/${dayId}/attendance`, { phones, verified }),
     [["zrm", "attendance"]],
   );
+
+// The course that sells the workshop (₹499 "Zero Rupee Marketing"). Its member
+// page (/courses/:id) shows the workshop; buying it unlocks the 3 days.
+export interface ZrmSettings {
+  courseId: string | null;
+  course: { id: string; title: string; price: string | number | null } | null;
+}
+
+const SETTINGS_KEY = ["zrm", "settings"];
+
+export const useZrmSettings = () =>
+  useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: async () => ((await apiClient.get(`${BASE}/settings`)) as unknown as { data: ZrmSettings }).data,
+  });
+
+export const useSaveZrmSettings = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (courseId: string | null) => apiClient.put(`${BASE}/settings`, { courseId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
+  });
+};

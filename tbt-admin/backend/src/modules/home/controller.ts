@@ -185,13 +185,93 @@ export async function verifyCodeHandler(req: FastifyRequest, reply: FastifyReply
     hash(token), phone, SESSION_DAYS,
   );
   setCookie(reply, token, SESSION_DAYS * 86_400);
-  // A member is also signed in to the platform (Mentorship, Courses, …) with the
-  // usual member session. A regular /home user never gets one.
-  if (person.isMember) {
-    const member = await memberByPhone(req.server.prisma, phone);
-    if (member) await startMemberSessionFromHome(req.server, req, reply, member.id);
+  // Everyone is also signed in to the platform with the usual member session.
+  // Someone without an account gets one once the questions are answered
+  // (ensureMemberSession); it opens Courses and Community only.
+  const memberSession = await ensureMemberSession(req, reply, phone);
+  return ok(reply, { ...person, memberSession });
+}
+
+/** Splits "First Middle Last" into the member's first and last name. */
+function splitName(full: string): { firstName: string; lastName: string | null } {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return { firstName: 'Member', lastName: null };
+  return { firstName: parts[0].slice(0, 100), lastName: parts.slice(1).join(' ').slice(0, 100) || null };
+}
+
+const newMemberCode = () => `TBT-${Math.floor(1000 + Math.random() * 9000)}`;
+const clashOn = (err: any, field: string) => {
+  if (err?.code !== 'P2002') return false;
+  const t = err?.meta?.target;
+  const names: string[] = Array.isArray(t) ? t.map(String) : t ? [String(t)] : [];
+  return names.some((n) => n === field || n.includes(field));
+};
+
+/**
+ * Creates the member account for a /home person who has none, from their
+ * answers (name, email, state, city). The account is `pending` like a
+ * self-signup and marked signup_source = 'home', so it sees Courses and
+ * Community only (lib/homeMember.ts isCourseOnlyMember). Null until the
+ * questions are answered.
+ */
+async function createHomeMember(f: FastifyInstance, phone: string): Promise<{ id: string } | null> {
+  const prisma = f.prisma as any;
+  const saved = (await prisma.$queryRawUnsafe(
+    `SELECT full_name, email, state, city FROM home_signups WHERE phone_e164 = $1 AND survey_at IS NOT NULL`,
+    phone,
+  ))[0];
+  if (!saved) return null;
+  const { firstName, lastName } = splitName(saved.full_name ?? '');
+  // Email is unique across members; someone else's address must not block the account
+  // (a .invalid address never receives mail).
+  const placeholder = `${phone.replace(/\D/g, '')}@home-signup.tbt.invalid`;
+  let email: string = (saved.email ?? '').trim().toLowerCase() || placeholder;
+  let created: { id: string } | null = null;
+  for (let attempt = 1; !created; attempt++) {
+    try {
+      created = await prisma.member.create({
+        data: {
+          memberId: newMemberCode(), firstName, lastName, email, phone,
+          state: saved.state || null, city: saved.city || null,
+          status: 'pending', membershipPlan: 'free',
+        },
+        select: { id: true },
+      });
+    } catch (err: any) {
+      if (attempt >= 6) throw err;
+      if (clashOn(err, 'email') && email !== placeholder) { email = placeholder; continue; }
+      if (clashOn(err, 'member_id') || clashOn(err, 'memberId')) continue;
+      if (clashOn(err, 'phone')) return memberByPhone(f.prisma, phone); // created meanwhile
+      throw err;
+    }
   }
-  return ok(reply, person);
+  await prisma.$executeRawUnsafe(`UPDATE members SET signup_source = 'home' WHERE id = $1::uuid`, created.id);
+  await prisma.$executeRawUnsafe(
+    `UPDATE home_signups SET member_id = $2::uuid, updated_at = NOW() WHERE phone_e164 = $1`, phone, created.id,
+  );
+  f.log.info({ memberId: created.id }, 'home sign-in: member account created (courses only)');
+  return created;
+}
+
+/**
+ * Starts the member session for this /home phone, creating the account first
+ * when there is none. False when there is no account yet (questions not
+ * answered) or it is blocked.
+ */
+async function ensureMemberSession(req: FastifyRequest, reply: FastifyReply, phone: string): Promise<boolean> {
+  let member: { id: string; status?: string } | null = await memberByPhone(req.server.prisma, phone);
+  if (member?.status && BLOCKED_STATUSES.includes(member.status)) return false;
+  if (!member) member = await createHomeMember(req.server, phone);
+  if (!member) return false;
+  await startMemberSessionFromHome(req.server, req, reply, member.id);
+  return true;
+}
+
+// POST /api/home/enter: the member session for someone already signed in on /home.
+export async function enterHandler(req: FastifyRequest, reply: FastifyReply) {
+  const person = await requirePerson(req, reply);
+  if (!person) return reply;
+  return ok(reply, { memberSession: await ensureMemberSession(req, reply, person.phone) });
 }
 
 // GET /api/home/me: data is null when nobody is signed in (not an error).
@@ -227,7 +307,8 @@ export async function saveProfileHandler(req: FastifyRequest, reply: FastifyRepl
   const survey = cleanSurvey(body.survey);
   if (!survey) return fail(reply, 400, 'Please answer the questions marked as required.');
   await saveSignup(req.server.prisma, person.phone, about.data, survey, cleanUtm(body.utm), person.memberId);
-  return ok(reply, await loadPerson(req.server.prisma, person.phone));
+  const memberSession = await ensureMemberSession(req, reply, person.phone);
+  return ok(reply, { ...(await loadPerson(req.server.prisma, person.phone)), memberSession });
 }
 
 // PUT /api/home/path

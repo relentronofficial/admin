@@ -11,6 +11,10 @@ import {
 import { useMe } from "@/lib/hooks/useUser";
 import { toast } from "react-hot-toast";
 import { BrandFooter } from "@/components/layout/BrandFooter";
+import { useQueryClient } from "@tanstack/react-query";
+import { ZrmWorkshop } from "@/components/home/ZrmWorkshop";
+import { zrmCourseService } from "@/lib/api/services/zrmCourse.service";
+import { useZrmCourse, zrmCourseKey } from "@/lib/hooks/useZrmCourse";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -1207,6 +1211,12 @@ export default function CoursePurchasePage({ params }: { params: Promise<{ cours
   const [buyingBundle, setBuyingBundle] = useState(false);
   const [buyingAllAccess, setBuyingAllAccess] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
+  // The course that sells the ZRM workshop shows the workshop instead of the
+  // course landing page; buying it unlocks the 3 days right here.
+  const queryClient = useQueryClient();
+  const zrm = useZrmCourse();
+  const isZrm = !!zrm.data?.courseId && zrm.data.courseId === courseId;
+  const [zrmReload, setZrmReload] = useState(0);
 
   useEffect(() => {
     if (!course) return;
@@ -1254,6 +1264,14 @@ export default function CoursePurchasePage({ params }: { params: Promise<{ cours
               `Payment of ${paid} successful! Check your WhatsApp for confirmation. Ref: ${response.razorpay_payment_id}`,
               { duration: 8000 }
             );
+            if (isZrm) {
+              // Stay here: the workshop's days open on this page.
+              void queryClient.invalidateQueries({ queryKey: zrmCourseKey });
+              void queryClient.invalidateQueries({ queryKey: ["courses"] });
+              setZrmReload((n) => n + 1);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+              return;
+            }
             router.push(`/learning/${courseId}`);
           } catch {
             toast.error(
@@ -1398,7 +1416,7 @@ export default function CoursePurchasePage({ params }: { params: Promise<{ cours
     }
   };
 
-  if (isLoading) {
+  if (isLoading || zrm.isLoading) {
     return (
       <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <Loader2 size={32} className="animate-spin" style={{ color: "var(--color-accent)" }} />
@@ -1419,6 +1437,31 @@ export default function CoursePurchasePage({ params }: { params: Promise<{ cours
   }
 
   const c = course as any;
+
+  if (isZrm) {
+    const price = c.price != null && Number(c.price) > 0 ? Number(c.price) : null;
+    return (
+      <>
+        {/* The workshop page is always dark, full width, like /home was. */}
+        <div
+          className="dark bg-black text-white [color-scheme:dark]"
+          style={{ marginLeft: "calc(50% - 50vw)", marginRight: "calc(50% - 50vw)", width: "100vw", marginTop: "-1.5rem" }}
+        >
+          <ZrmWorkshop
+            firstName={(meData as any)?.firstName || undefined}
+            load={zrmCourseService.get}
+            answer={zrmCourseService.answer}
+            purchase={price && isRazorpayEnabled(c) ? { price, buying, onBuy: handleBuy } : undefined}
+            reloadKey={zrmReload}
+          />
+        </div>
+        <div style={{ marginTop: "1.5rem" }}>
+          <BrandFooter />
+        </div>
+      </>
+    );
+  }
+
   const related = [...(c.upsellCourses ?? []), ...(c.crossSellCourses ?? [])].filter(
     (x: any, i: number, arr: any[]) => arr.findIndex((y: any) => y.id === x.id) === i
   );

@@ -11,9 +11,10 @@ import {
   Card, EmptyState, ErrorState, FilterTabs, LoadingRow, Pager, WorkspaceHeader,
 } from "@/components/my-workspace/WorkspaceUi";
 import { useCreateBunnyVideo } from "@/lib/hooks/useAdmin";
+import { useListVodCourses } from "@/lib/hooks/useTbt";
 import {
   useAddZrmBonus, useDeleteZrmBonus, useDeleteZrmRun, useMarkZrmAttendance, useReorderZrmBonus, useSaveZrmRun,
-  useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns,
+  useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
   type ZrmBonusVideo, type ZrmDay, type ZrmRun, type ZrmRunInput,
 } from "@/lib/hooks/useZrm";
 
@@ -654,6 +655,45 @@ function AttendanceTab() {
   );
 }
 
+// ── The course that sells the workshop ───────────────────────────────────────
+
+function CourseLinkCard() {
+  const { data: settings, isLoading } = useZrmSettings();
+  const { data: coursesRes, isLoading: coursesLoading } = useListVodCourses({ limit: 200 });
+  const save = useSaveZrmSettings();
+  const courses: Array<{ id: string; title: string; price?: string | number | null }> = (coursesRes as any)?.data ?? [];
+  const [choice, setChoice] = useState<string>("");
+  useEffect(() => { setChoice(settings?.courseId ?? ""); }, [settings?.courseId]);
+  const dirty = (settings?.courseId ?? "") !== choice;
+  const price = (p: unknown) => (p != null && Number(p) > 0 ? ` — ₹${Number(p).toLocaleString("en-IN")}` : " — free");
+
+  return (
+    <Card className="mb-5 p-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[240px]">
+          <label htmlFor="zrm-course" className={labelCls}>Course that sells this workshop</label>
+          <select id="zrm-course" className={inputCls} value={choice} disabled={isLoading || coursesLoading}
+            onChange={(e) => setChoice(e.target.value)}>
+            <option value="">None (workshop not for sale)</option>
+            {courses.map((c) => <option key={c.id} value={c.id}>{c.title}{price(c.price)}</option>)}
+          </select>
+        </div>
+        <button type="button" className={btnCls} disabled={!dirty || save.isPending}
+          onClick={async () => {
+            try { await save.mutateAsync(choice || null); toast.success("Saved"); } catch (e) { toast.error(errMessage(e)); }
+          }}>
+          {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Save
+        </button>
+      </div>
+      <p className="mt-2 text-[12px] text-[#a0a0a0]">
+        Members who open this course see the live workshop below. Before paying they see the days and dates, locked;
+        after paying the course price (e.g. ₹499) the Zoom links, recordings and bonus videos open. Create the course in
+        Courses first (set its price and turn on Razorpay), then choose it here.
+      </p>
+    </Card>
+  );
+}
+
 export default function ZrmWorkshopPage() {
   const [tab, setTab] = useState<"runs" | "attendance">("runs");
   return (
@@ -661,8 +701,9 @@ export default function ZrmWorkshopPage() {
       <WorkspaceHeader
         icon={Video}
         title="ZRM Workshop"
-        subtitle="The 3-day Zero Rupee Marketing workshop on /home: dates, Zoom links, recordings, bonus videos and attendance."
+        subtitle="The 3-day Zero Rupee Marketing workshop, sold as a course: dates, Zoom links, recordings, bonus videos and attendance."
       />
+      <CourseLinkCard />
       <div className="mb-5">
         <FilterTabs
           options={[{ key: "runs", label: "Workshop & videos" }, { key: "attendance", label: "Attendance" }]}

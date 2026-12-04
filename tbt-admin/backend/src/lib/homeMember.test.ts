@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlatformMember } from './homeMember.js';
+import { isCourseOnlyMember, isPlatformMember } from './homeMember.js';
 
 describe('isPlatformMember', () => {
   it('counts approved members, also older ones who never submitted the form', () => {
@@ -16,5 +16,21 @@ describe('isPlatformMember', () => {
     expect(isPlatformMember({ status: 'pending', verificationStatus: 'rejected' })).toBe(false);
     expect(isPlatformMember(null)).toBe(false);
     expect(isPlatformMember({ status: 'suspended', verificationStatus: 'verified' })).toBe(false);
+  });
+});
+
+describe('isCourseOnlyMember', () => {
+  const fresh = { status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null };
+  it('is true for an account the /home sign-in created that is not yet a platform member', () => {
+    expect(isCourseOnlyMember({ ...fresh, signupSource: 'home' })).toBe(true);
+  });
+  it('is false once that account is approved or submits onboarding', () => {
+    expect(isCourseOnlyMember({ ...fresh, status: 'active', signupSource: 'home' })).toBe(false);
+    expect(isCourseOnlyMember({ ...fresh, verificationStatus: 'under_review', signupSource: 'home' })).toBe(false);
+  });
+  it('is false for every other account, and for nobody', () => {
+    expect(isCourseOnlyMember({ ...fresh, signupSource: null })).toBe(false);
+    expect(isCourseOnlyMember({ ...fresh })).toBe(false);
+    expect(isCourseOnlyMember(null)).toBe(false);
   });
 });

@@ -1,45 +1,69 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { homeService, type HomePerson } from "@/lib/api/services/home.service";
 import { HomeHeader } from "./HomeHeader";
 import { HomeSignIn } from "./HomeSignIn";
-import { ZrmHome } from "./ZrmHome";
+
+/** Where everyone goes once signed in: the course list (the ZRM workshop is one of the courses). */
+export const AFTER_SIGN_IN = "/courses";
 
 /**
- * /home: the header, then the sign-in or the workshop. Signing in with a member's number also starts their
- * member session (done by the server), so the header then offers Mentorship and
- * Courses; anyone else gets Home only.
+ * /home is the login page: mobile number, code, then the questions. Once they
+ * are answered the person also has a member session (a new person gets an
+ * account that sees Courses and Community only) and is sent to /courses.
  */
 export function HomeGate() {
-  const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
+  const router = useRouter();
+  const [state, setState] = useState<"loading" | "failed" | "ready" | "leaving">("loading");
   const [person, setPerson] = useState<HomePerson | null>(null);
-  const [signOutError, setSignOutError] = useState("");
+  const [error, setError] = useState("");
+
+  const leave = useCallback(() => {
+    setState("leaving");
+    router.replace(AFTER_SIGN_IN);
+  }, [router]);
+
+  /** Signed in with the questions answered: start the member session if needed, then go. */
+  const enter = useCallback(
+    async (p: HomePerson) => {
+      setPerson(p);
+      setError("");
+      if (!p.profile) {
+        setState("ready");
+        return;
+      }
+      try {
+        const started = p.memberSession ?? (await homeService.enter()).memberSession;
+        if (started) return leave();
+        setError("We could not open your account. Please contact support.");
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      setState("ready");
+    },
+    [leave],
+  );
 
   const load = useCallback(() => {
     setState("loading");
     homeService.me().then(
-      (p) => {
-        setPerson(p);
-        setState("ready");
-      },
+      (p) => (p ? enter(p) : (setPerson(null), setState("ready"))),
       () => setState("failed"),
     );
-  }, []);
+  }, [enter]);
   useEffect(load, [load]);
 
-  const enter = (p: HomePerson) => {
-    setPerson(p);
-    if (p.profile) window.scrollTo(0, 0);
-  };
   const signOut = async () => {
-    setSignOutError("");
+    setError("");
     try {
       await homeService.logout();
       setPerson(null);
+      setState("ready");
       window.scrollTo(0, 0);
     } catch (e) {
-      setSignOutError((e as Error).message);
+      setError(`You are still signed in. ${(e as Error).message}`);
     }
   };
 
@@ -48,43 +72,51 @@ export function HomeGate() {
     box?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     box?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
   };
-  const signedInAs = state !== "ready" || !person ? null : person.isMember ? "member" : "user";
 
   return (
     // Always dark: the logo and the shared phone field are drawn for dark only.
     <div className="dark min-h-screen bg-black text-white [color-scheme:dark]">
-      <HomeHeader signedInAs={signedInAs} onLogin={goToSignIn} onSignOut={signOut} />
-      {signOutError && (
+      <HomeHeader signedIn={!!person} onLogin={goToSignIn} onSignOut={signOut} />
+      {error && (
         <p role="alert" className="px-4 py-2 text-center text-[14px] bg-red-950 text-red-100">
-          {`You are still signed in. ${signOutError}`}
+          {error}
         </p>
       )}
       <main>
-      {state === "loading" ? (
-        <p role="status" className="pt-[40vh] text-center text-[15px] text-white/70">
-          Loading…
-        </p>
-      ) : state === "failed" ? (
-        <div className="pt-[36vh] px-4 text-center">
-          <p role="alert" className="text-[16px]">
-            This page could not load.
+        {state === "loading" || state === "leaving" ? (
+          <p role="status" className="pt-[40vh] text-center text-[15px] text-white/70">
+            {state === "leaving" ? "Opening your courses…" : "Loading…"}
           </p>
-          <button
-            type="button"
-            onClick={load}
-            className="mt-4 min-h-12 px-6 rounded-lg text-[16px] font-bold"
-            style={{ background: "var(--color-accent, #c70000)" }}
-          >
-            Try again
-          </button>
-        </div>
-      ) : person?.profile ? (
-        <ZrmHome profile={person.profile} />
-      ) : (
-        <section id="sign-in" aria-label="Login" className="scroll-mt-4">
-          <HomeSignIn known={person} onPerson={enter} onSignOut={signOut} />
-        </section>
-      )}
+        ) : state === "failed" ? (
+          <div className="pt-[36vh] px-4 text-center">
+            <p role="alert" className="text-[16px]">
+              This page could not load.
+            </p>
+            <button
+              type="button"
+              onClick={load}
+              className="mt-4 min-h-12 px-6 rounded-lg text-[16px] font-bold"
+              style={{ background: "var(--color-accent, #c70000)" }}
+            >
+              Try again
+            </button>
+          </div>
+        ) : person?.profile ? (
+          <div className="pt-[30vh] px-4 text-center">
+            <button
+              type="button"
+              onClick={() => enter(person)}
+              className="min-h-12 px-6 rounded-lg text-[16px] font-bold"
+              style={{ background: "var(--color-accent, #c70000)" }}
+            >
+              Go to my courses
+            </button>
+          </div>
+        ) : (
+          <section id="sign-in" aria-label="Login" className="scroll-mt-4">
+            <HomeSignIn known={person} onPerson={enter} onSignOut={signOut} />
+          </section>
+        )}
       </main>
     </div>
   );

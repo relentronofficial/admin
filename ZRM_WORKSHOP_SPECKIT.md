@@ -243,3 +243,14 @@ Order: ZRM-01 → 02 → 03/04/05 → 09/10 (so admins can enter data) → 06/07
 - Each day has an admin-written **task list** of any length (up to 30): `zrm_days.tasks JSONB NOT NULL DEFAULT '[]'`, items `{ title, detail }`. Added by an idempotent `ALTER TABLE … ADD COLUMN IF NOT EXISTS` in `ZRM_DDL`.
 - Admin edits it in the day's section of the run editor (add, remove, move up or down); it is saved with the run (`PUT /api/home/admin/zrm/runs/:id`). Empty rows are dropped; a row with details but no title is refused (`days.N.tasks.J`).
 - Members see the list **under the recording** once they answer **Yes** (or an admin marks them Attended). "No" does not get the list. It is read-only: no checkboxes, no submission. The server sends `tasks: []` to anyone who should not see it (`tasksVisible` in `lib/zrmLogic.ts`).
+
+---
+
+## 9. Sold as a course; /home becomes the login page (2026-12-04)
+
+- **/home is a login page.** Mobile number → code → the questions (unchanged), then `/courses`. The workshop is no longer shown on /home (`HomeGate.tsx`).
+- **Everyone who signs in on /home gets a member session.** A phone with no member account gets one once the questions are answered: `status='pending'`, `membership_plan='free'`, `members.signup_source='home'` (`createHomeMember` in `modules/home/controller.ts`; an email already used by another account falls back to `<digits>@home-signup.tbt.invalid`). `POST /api/home/enter` starts the member session for someone already signed in on /home.
+- **Course-only members.** `isCourseOnlyMember` (`lib/homeMember.ts`): `signup_source='home'` and not yet a platform member. `/api/user/me` returns `courseOnly`. User-web shows them Courses + Community only (`lib/utils/courseOnly.ts`; Navbar, NavAccessGuard → `/courses`; SubscriptionGate skips the pending/onboarding gate). Once they submit onboarding or an admin approves them they are full members.
+- **The ZRM course.** Admin → ZRM Workshop → "Course that sells this workshop" (`zrm_settings.course_id`, `GET/PUT /api/home/admin/zrm/settings`). That course's `/courses/:id` page renders the workshop (`components/home/ZrmWorkshop.tsx`) instead of the course landing page; `/learning/:id` redirects there.
+- **Paying unlocks it.** `GET /api/home/member/zrm` (member session) returns `{ courseId, hasAccess, run, days }`. Without valid `CourseAccess` to the ZRM course every day is `locked` and no link, recording, task or bonus is sent (`zrmPreview`). The normal course Razorpay checkout grants access; the page then reloads the view in place. `POST /api/home/member/zrm/days/:n/answer` needs access (403 `NOT_PURCHASED`). Progress is keyed by the member's phone in E.164, so it is the same as /home progress.
+- **Known gap.** The Attendance tab lists `home_signups` rows, so a buyer who never signed in on /home (logged in at /login) does not appear there yet.

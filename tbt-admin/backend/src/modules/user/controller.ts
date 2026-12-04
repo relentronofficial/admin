@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LINK_RESOURCE_TYPE, linkButtonLabel } from '../../lib/resourceUrl.js';
+import { isCourseOnlyMember } from '../../lib/homeMember.js';
 import { env } from '../../config/env.js';
 import { generateBunnyToken } from '../../lib/bunnyToken.js';
 import { bunnyCdnOrigin } from '../../lib/bunny.js';
@@ -370,6 +371,15 @@ export async function getMeHandler(request: FastifyRequest, reply: FastifyReply)
 
   if (!member) return fail(reply, 404, 'Member not found');
 
+  // Accounts made by the /home sign-in see Courses and Community only (lib/homeMember.ts).
+  const signupSource = await request.server.prisma
+    .$queryRawUnsafe<Array<{ signup_source: string | null }>>(
+      `SELECT signup_source FROM members WHERE id = $1::uuid`, request.memberId,
+    )
+    .then((r) => r[0]?.signup_source ?? null)
+    .catch(() => null);
+  const courseOnly = isCourseOnlyMember({ ...(member as any), signupSource });
+
   // Profile shows the same streak as the navbar and Dashboard (loadStreakSummary).
   const streak = await loadStreakSummary(request.server.prisma, redis, request.memberId!).catch(() => null);
 
@@ -490,6 +500,7 @@ export async function getMeHandler(request: FastifyRequest, reply: FastifyReply)
       ? (member as any).onboardingSubmittedAt.toISOString()
       : null,
     onboardingReviewNote: (member as any).onboardingReviewNote ?? null,
+    courseOnly,
     totalPoints: member.totalPoints,
     currentStreak: streak?.currentStreak ?? member.currentStreak,
     healthScore: member.healthScore,
