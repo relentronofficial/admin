@@ -1,4 +1,5 @@
 import apiClient from "../client";
+import type { ProofItem } from "@/lib/taskProofItems";
 import type { ApiResponse, Course, CourseEnrollment, Lesson, LessonProgress } from "@/types";
 
 export interface ListCoursesParams {
@@ -86,8 +87,12 @@ export const coursesService = {
   getEpisodeTasks: (episodeId: string) =>
     apiClient.get<never, ApiResponse<EpisodeTask[]>>(`/api/user/episodes/${episodeId}/tasks`),
 
-  submitEpisodeTask: (episodeId: string, taskId: string, body: { responseValue?: string; proofUrl?: string; proofType?: string }) =>
+  submitEpisodeTask: (episodeId: string, taskId: string, body: { responseValue?: string; proofUrl?: string; proofType?: string; proofItems?: ProofItem[] }) =>
     apiClient.post<never, ApiResponse<EpisodeTaskSubmissionResult>>(`/api/user/episodes/${episodeId}/tasks/${taskId}/submit`, body),
+
+  /** Direct-to-storage upload URL, for files too large for the API (32 MB request limit). */
+  presignTaskProofFile: (body: { filename: string; contentType: string; pathPrefix: string }) =>
+    apiClient.post<never, ApiResponse<{ uploadUrl: string; publicUrl: string }>>("/api/upload/presigned-url", body),
 
   uploadTaskProofFile: (queryParams: string, file: File) =>
     apiClient.post<never, ApiResponse<{ publicUrl: string }>>(`/api/upload/image?${queryParams}`, file, {
@@ -244,6 +249,8 @@ export interface EpisodeTaskSubmission {
   responseValue?: string | null;
   proofUrl?: string | null;
   proofType?: string | null;
+  /** Every file and link attached (older submissions: just proofUrl). */
+  proofItems?: ProofItem[] | null;
   createdAt?: string;
   updatedAt?: string;
 }

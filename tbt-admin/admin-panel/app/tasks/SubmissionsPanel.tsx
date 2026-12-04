@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock,
@@ -481,13 +482,10 @@ function SubmissionRow({
                 <p className="text-[13px] text-[#d0d0d0] leading-relaxed whitespace-pre-wrap break-words">{sub.responseValue}</p>
               </div>
             )}
-            {sub.proofUrl && (
-              <a
-                href={sub.proofUrl} target="_blank" rel="noreferrer"
-                className="flex items-center gap-2 px-4 py-2.5 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-[12px] text-[#3b82f6] hover:text-blue-300 hover:border-blue-800 transition-all w-fit"
-              >
-                <Link size={13} /> View proof file / link
-              </a>
+            {proofItemsOf(sub).length > 0 && (
+              <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg p-4">
+                <TaskProofItems items={proofItemsOf(sub)} />
+              </div>
             )}
             {!sub.responseValue && !sub.proofUrl && <p className="text-[12px] text-[#555] italic">No proof submitted</p>}
           </div>

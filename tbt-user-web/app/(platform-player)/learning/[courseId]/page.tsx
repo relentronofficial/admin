@@ -20,6 +20,8 @@ import { PageLoader } from "@/components/common/LoadingSpinner";
 import { EpisodeResourcesSection } from "@/components/features/course/EpisodeResourcesSection";
 import { EpisodeSideContent } from "@/components/features/course/EpisodeSideContent";
 import { EpisodeCustomForm } from "@/components/features/course/EpisodeCustomForm";
+import { ProofItemsEditor, ProofItemsList, draftsFrom, readyItems, type ProofDraft } from "@/components/features/course/TaskProofItems";
+import { submissionProofItems } from "@/lib/taskProofItems";
 import { useRegisterMedia, useSuppressAds } from "@/lib/ads/useRegisterMedia";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -1154,10 +1156,11 @@ function EpisodeTaskItem({
 }) {
   const submitTask = useSubmitEpisodeTask(episodeId);
   const uploadProof = useUploadEpisodeTaskProof(episodeId);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [textValue, setTextValue] = useState(task.submission?.responseValue ?? "");
-  const [urlValue, setUrlValue] = useState(task.submission?.proofUrl ?? "");
-  const [uploading, setUploading] = useState(false);
+  // Any number of files and links (photos, videos, PDFs, documents… and URLs).
+  const savedItems = submissionProofItems(task.submission);
+  const [drafts, setDrafts] = useState<ProofDraft[]>(() => draftsFrom(savedItems));
+  const uploading = drafts.some((d) => d.status === "uploading");
   // Tracks whether this task item has paused the video — ensures we only resume
   // if we were the one to pause, and avoids calling pause more than once.
   const didPauseRef = useRef(false);
@@ -1173,7 +1176,6 @@ function EpisodeTaskItem({
   useEffect(() => { if (needsChanges) setEditing(true); }, [needsChanges]);
   const isEditable = editing;
   const hasSubmission = !!task.submission;
-  const submittedHref = safeTaskLink(task.submission?.proofUrl);
 
   const finishSubmit = () => {
     setEditing(false);
@@ -1185,7 +1187,7 @@ function EpisodeTaskItem({
 
   const cancelEdit = () => {
     setTextValue(task.submission?.responseValue ?? "");
-    setUrlValue(task.submission?.proofUrl ?? "");
+    setDrafts(draftsFrom(savedItems));
     finishSubmit();
   };
 
@@ -1196,28 +1198,17 @@ function EpisodeTaskItem({
     }
   };
 
-  const handleFileSelect = async (file: File) => {
-    setUploading(true);
-    try {
-      const publicUrl = await uploadProof(file, task.id);
-      await submitTask.mutateAsync({ taskId: task.id, proofUrl: publicUrl, proofType });
-      toast.success(hasSubmission ? "File replaced and resubmitted" : "Task submitted");
-      finishSubmit();
-    } catch {
-      toast.error("Upload failed — please try again");
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const handleSubmit = async () => {
+    const items = readyItems(drafts);
+    if (uploading) { toast.error("Please wait for your files to finish uploading"); return; }
+    if (drafts.some((d) => d.status === "error")) { toast.error("Some files failed to upload — retry or remove them"); return; }
     if (proofType === "text" && !textValue.trim()) { toast.error("Please describe what you did"); return; }
-    if ((proofType === "link" || proofType === "video") && !urlValue.trim()) { toast.error("Please paste a URL"); return; }
+    if (proofType !== "text" && proofType !== "watch" && items.length === 0) { toast.error("Add at least one file or link"); return; }
     try {
       await submitTask.mutateAsync({
         taskId: task.id,
         responseValue: proofType === "text" ? textValue.trim() : undefined,
-        proofUrl: (proofType === "link" || proofType === "video") ? urlValue.trim() : undefined,
+        proofItems: proofType === "watch" ? undefined : items,
         proofType,
       });
       toast.success(hasSubmission
@@ -1231,13 +1222,6 @@ function EpisodeTaskItem({
 
   return (
     <div className="px-4 py-3">
-      <input
-        type="file"
-        accept={proofType === "image" ? "image/*" : "image/*,application/pdf,.zip,.doc,.docx"}
-        className="hidden"
-        ref={fileInputRef}
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); e.target.value = ""; }}
-      />
       <div className="flex items-start gap-3">
         <span
           className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white mt-0.5"
@@ -1321,19 +1305,7 @@ function EpisodeTaskItem({
               {task.submission?.responseValue && (
                 <p className="text-xs whitespace-pre-wrap break-words line-clamp-4" style={{ color: "var(--color-text-normal)" }}>{task.submission.responseValue}</p>
               )}
-              {submittedHref && (
-                proofType === "image" ? (
-                  <a href={submittedHref} target="_blank" rel="noopener noreferrer" className="block w-fit">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={submittedHref} alt="Your uploaded image" className="max-h-28 max-w-full rounded-md object-contain" />
-                  </a>
-                ) : (
-                  <a href={submittedHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs max-w-full" style={{ color: "var(--color-accent)" }}>
-                    <ExternalLink size={12} className="shrink-0" />
-                    <span className="truncate">{proofType === "file" ? "View uploaded file" : submittedHref}</span>
-                  </a>
-                )
-              )}
+              {savedItems.length > 0 && <ProofItemsList items={savedItems} />}
               <button
                 onClick={() => { pauseOnce(); setEditing(true); }}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
@@ -1351,12 +1323,6 @@ function EpisodeTaskItem({
                   Resubmitting sends this task back for review. Points you already earned are kept.
                 </p>
               )}
-              {hasSubmission && submittedHref && (proofType === "image" || proofType === "file") && (
-                <a href={submittedHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs max-w-full" style={{ color: "var(--color-accent)" }}>
-                  <ExternalLink size={12} className="shrink-0" />
-                  <span className="truncate">Current file</span>
-                </a>
-              )}
               {proofType === "text" && (
                 <textarea
                   value={textValue}
@@ -1368,43 +1334,27 @@ function EpisodeTaskItem({
                   style={{ background: "var(--color-surface-xs)", color: "var(--color-text-normal)", border: "1px solid var(--color-border-card)" }}
                 />
               )}
-              {(proofType === "link" || proofType === "video") && (
-                <input
-                  type="url"
-                  value={urlValue}
-                  onChange={(e) => setUrlValue(e.target.value)}
-                  onFocus={pauseOnce}
-                  placeholder={proofType === "video" ? "Paste your video URL…" : "Paste your link URL…"}
-                  className="w-full rounded-lg px-3 py-2 text-xs outline-none"
-                  style={{ background: "var(--color-surface-xs)", color: "var(--color-text-normal)", border: "1px solid var(--color-border-card)" }}
+              {proofType !== "watch" && (
+                <ProofItemsEditor
+                  drafts={drafts}
+                  setDrafts={setDrafts}
+                  upload={(file) => uploadProof(file, task.id)}
+                  onInteract={pauseOnce}
+                  disabled={submitTask.isPending}
                 />
               )}
               <div className="flex items-center gap-2">
-                {(proofType === "image" || proofType === "file") ? (
-                  <button
-                    onClick={() => { pauseOnce(); fileInputRef.current?.click(); }}
-                    disabled={uploading}
-                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-80 disabled:opacity-60"
-                    style={{ background: "var(--color-accent)" }}
-                  >
-                    {uploading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} className="rotate-180" />}
-                    {uploading ? "Uploading…" : status
-                      ? (task.completionMode === "SELF_ASSESSMENT" ? "Replace file" : "Replace file & Resubmit")
-                      : (task.completionMode === "SELF_ASSESSMENT" ? "Upload & Complete" : "Upload & Submit")}
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => { pauseOnce(); handleSubmit(); }}
-                    disabled={submitTask.isPending}
-                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-80 disabled:opacity-60"
-                    style={{ background: "var(--color-accent)" }}
-                  >
-                    {submitTask.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                    {status
-                      ? (task.completionMode === "SELF_ASSESSMENT" ? "Update" : "Resubmit")
-                      : (task.completionMode === "SELF_ASSESSMENT" ? "Mark Complete" : "Submit for Review")}
-                  </button>
-                )}
+                <button
+                  onClick={() => { pauseOnce(); handleSubmit(); }}
+                  disabled={submitTask.isPending || uploading}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-80 disabled:opacity-60"
+                  style={{ background: "var(--color-accent)" }}
+                >
+                  {submitTask.isPending || uploading ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                  {uploading ? "Uploading…" : status
+                    ? (task.completionMode === "SELF_ASSESSMENT" ? "Update" : "Resubmit")
+                    : (task.completionMode === "SELF_ASSESSMENT" ? "Mark Complete" : "Submit for Review")}
+                </button>
                 {hasSubmission && (
                   <button
                     onClick={cancelEdit}

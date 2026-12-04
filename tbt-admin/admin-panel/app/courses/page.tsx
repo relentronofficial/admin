@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { useState, useEffect, useRef, Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
@@ -3637,11 +3638,7 @@ function TaskSubmissionsPanel({ episodeId, taskId }: { episodeId: string; taskId
             </div>
           </div>
           {sub.responseValue && <p className="text-[11px] text-[#a0a0a0] bg-[#141414] rounded p-2 italic">"{sub.responseValue}"</p>}
-          {sub.proofUrl && (
-            <a href={sub.proofUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] text-cyan-400 hover:text-cyan-300 underline">
-              <Link2 size={10} /> View proof
-            </a>
-          )}
+          <TaskProofItems items={proofItemsOf(sub)} compact />
           {sub.feedback && <p className="text-[10px] text-[#777] italic">Note: "{sub.feedback}"</p>}
           {sub.status === "pending" && (
             rejectingId === sub.id ? (
