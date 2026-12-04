@@ -197,15 +197,15 @@ export function PublishAvailabilityModal({
   const cells = monthGrid(month);
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[110] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="publish-availability-title"
-        className="bg-[#141414] border border-[#2a2a2a] rounded-xl w-full max-w-4xl max-h-[95vh] flex flex-col"
+        className="bg-[#141414] border border-[#2a2a2a] rounded-t-2xl sm:rounded-xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[95vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#1f1f1f]">
+        <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#1f1f1f]">
           <div>
             <h2 id="publish-availability-title" className="font-rajdhani text-lg font-bold uppercase tracking-wide text-[#f0f0f0]">
               Assign Slots
@@ -215,8 +215,8 @@ export function PublishAvailabilityModal({
           <button onClick={onClose} className="text-[#606060] hover:text-white" aria-label="Close"><X size={18} /></button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Date picker */}
             <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-4">
               <p className={LABEL}><CalendarDays size={12} className="inline mr-1 -mt-0.5" /> 1. Choose a date</p>
@@ -401,7 +401,7 @@ export function PublishAvailabilityModal({
           </div>
         </div>
 
-        <div className="px-5 sm:px-6 py-4 border-t border-[#1f1f1f] space-y-3">
+        <div className="shrink-0 px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-[#1f1f1f] space-y-3">
           {stagedCount > 0 && (
             <div className="text-[12px] text-[#a0a0a0]">
               <span className="font-bold text-[#f0f0f0]">Ready to publish:</span>{" "}
@@ -411,14 +411,14 @@ export function PublishAvailabilityModal({
           {error && (
             <p role="alert" className="text-[12px] rounded-md px-3 py-2 bg-[rgba(239,68,68,0.12)] text-[#fca5a5]">{error}</p>
           )}
-          <div className="flex justify-end gap-3">
-            <button onClick={onClose} className="px-5 py-2.5 text-[13px] font-bold uppercase tracking-wider text-[#888] hover:text-white">
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-3">
+            <button onClick={onClose} className="px-5 py-2.5 rounded-lg bg-[#1f1f1f] sm:bg-transparent text-[13px] font-bold uppercase tracking-wider text-[#888] hover:text-white">
               Cancel
             </button>
             <button
               onClick={submit}
               disabled={publish.isPending || stagedCount === 0}
-              className="bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-lg text-[13px] font-bold uppercase tracking-wider flex items-center gap-2"
+              className="bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-lg text-[13px] font-bold uppercase tracking-wider flex items-center justify-center gap-2"
             >
               {publish.isPending && <Loader2 size={14} className="animate-spin" />}
               Save {stagedCount || ""} slot{stagedCount === 1 ? "" : "s"}
