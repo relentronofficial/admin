@@ -8,6 +8,7 @@ import { useAuth } from "@clerk/nextjs";
 import apiClient from "../lib/api/apiClient";
 import { initAdminSocket, getAdminSocket } from "@/lib/socket/client";
 import { HelpdeskAlarmProvider } from "@/components/support/HelpdeskAlarmProvider";
+import { IncomingCallRinger } from "@/components/support-calls/IncomingCallRinger";
 
 // Token cache — read actual exp from JWT so we never use a token past its expiry
 let _cachedToken: string | null = null;
@@ -154,6 +155,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <AuthInterceptor />
       <HelpdeskAlarmProvider />
+      <IncomingCallRinger />
       {children}
       <Toaster 
         position="top-right"

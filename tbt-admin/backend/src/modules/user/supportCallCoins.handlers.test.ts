@@ -46,6 +46,18 @@ vi.mock('razorpay', () => ({
   },
 }));
 
+// LiveKit room state for the incoming-call list: room name → participants.
+const lkRooms = vi.hoisted(() => ({ rooms: {} as Record<string, Array<{ identity: string; name: string; joinedAt: bigint }>> }));
+vi.mock('livekit-server-sdk', async (orig) => ({
+  ...(await orig<any>()),
+  RoomServiceClient: class {
+    async listParticipants(room: string) {
+      if (!lkRooms.rooms[room]) throw new Error('requested room does not exist');
+      return lkRooms.rooms[room];
+    }
+  },
+}));
+
 const user = await import('./controller.js');
 const admin = await import('../support-entitlements/controller.js');
 const credits = await import('../credits/controller.js');
@@ -177,6 +189,13 @@ async function sql(text: string, ...a: any[]): Promise<any> {
       const s = sessionOf(b.sessionId);
       return { id: b.id, status: b.status, booked_at: b.bookedAt, coin_cost: b.coinCost, title: s.title, starts_at: s.startsAt, duration_minutes: s.durationMinutes, session_status: s.status };
     });
+  }
+  if (q.includes("FROM support_call_sessions s WHERE s.status = 'scheduled' AND (s.meeting_url IS NULL")) {
+    // In-app call window: opens 10 minutes before the start, closes at the end.
+    const now = Date.now();
+    return db.sessions
+      .filter((s) => s.status === 'scheduled' && s.startsAt.getTime() - 10 * 60_000 <= now && s.startsAt.getTime() + s.durationMinutes * 60_000 >= now)
+      .map(sessionRow);
   }
   if (q.startsWith("UPDATE support_call_sessions SET status = 'cancelled'")) { sessionOf(a[0]).status = 'cancelled'; return 1; }
   // Admin availability (publish / edit / delete slots)
@@ -1175,6 +1194,23 @@ describe('in-app audio call (no meeting link)', () => {
     const c = claims(r.body.data.token);
     expect(c.sub).toBe('host:70000000-0000-4000-8000-000000000001');
     expect(c.video).toMatchObject({ room: `support-call-${S1}`, roomAdmin: true });
+  });
+
+  it('lists a call as incoming while a member waits and no host is in the room', async () => {
+    lkRooms.rooms = {};
+    const incoming = () => call(admin.listIncomingSupportCallsHandler, { clerk: 'clerk_admin' });
+    expect((await incoming()).body.data).toEqual([]); // nobody joined yet: the room does not exist
+    lkRooms.rooms[`support-call-${S1}`] = [{ identity: `member:${MEMBER}`, name: 'Test Member', joinedAt: BigInt(Math.floor(Date.now() / 1000)) }];
+    const r = await incoming();
+    expect(r.body.data).toEqual([expect.objectContaining({ sessionId: S1, title: 'Tech 1', memberNames: ['Test Member'] })]);
+    // A mentor is only rung for the slots they host.
+    expect((await call(admin.listIncomingSupportCallsHandler, { clerk: 'clerk_mentor' })).body.data).toEqual([]);
+    sessionOf(S1).hostAdminId = '70000000-0000-4000-8000-000000000002';
+    expect((await call(admin.listIncomingSupportCallsHandler, { clerk: 'clerk_mentor' })).body.data).toHaveLength(1);
+    // Once the host picks up, it stops ringing.
+    lkRooms.rooms[`support-call-${S1}`].push({ identity: 'host:70000000-0000-4000-8000-000000000002', name: 'Mentor', joinedAt: 1n });
+    expect((await incoming()).body.data).toEqual([]);
+    expect((await call(admin.listIncomingSupportCallsHandler, { clerk: 'nobody' })).status).toBe(403);
   });
 
   it('scopes the host join: a mentor only joins their own slots, and only in the window', async () => {

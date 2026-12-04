@@ -27,7 +27,15 @@ import {
 import { loadAllCallCoinCosts, mapSession, refundCallCoins, SESSION_COLUMNS } from '../../lib/supportCallData.js';
 import { getActingAdmin } from '../../lib/adminRole.js';
 import { env } from '../../config/env.js';
-import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity } from '../../lib/supportCallAudio.js';
+import {
+  getSupportCallRoomService,
+  incomingCalls,
+  isSupportCallAudioConfigured,
+  mintSupportCallAudioToken,
+  supportCallIdentity,
+  supportCallRoomName,
+  type RoomPerson,
+} from '../../lib/supportCallAudio.js';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
 
 const updateEntitlementSchema = z.object({
@@ -722,6 +730,39 @@ export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Param
     },
     error: null,
   });
+}
+
+// GET /api/support-entitlements/calls/incoming — in-app voice calls where a
+// member is waiting in the room and no host has picked up. Polled by the admin
+// panel's global ringer, so a call rings on any admin page (not only when a
+// socket event happens to arrive). Admins see every call; mentors their own.
+export async function listIncomingSupportCallsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  if (!isSupportCallAudioConfigured(env)) return reply.send({ success: true, data: [], error: null });
+  const rows = await req.server.prisma.$queryRawUnsafe<any[]>(
+    `SELECT ${SESSION_COLUMNS} FROM support_call_sessions s
+     WHERE s.status = 'scheduled'
+       AND (s.meeting_url IS NULL OR btrim(s.meeting_url) = '')
+       AND s.starts_at <= NOW() + INTERVAL '10 minutes'
+       AND s.starts_at + s.duration_minutes * INTERVAL '1 minute' >= NOW()
+     ORDER BY s.starts_at ASC
+     LIMIT 50`,
+  );
+  const sessions = rows
+    .map((r) => mapSession(r))
+    .filter((s) => canManageSupportSession(acting.role, acting.id, { hostAdminId: s.hostAdminId ?? null }))
+    .map((s) => ({ id: s.id, title: s.title, category: s.category, startsAt: s.startsAt, endsAt: sessionEndsAt(s), hostAdminId: s.hostAdminId ?? null }));
+  if (sessions.length === 0) return reply.send({ success: true, data: [], error: null });
+
+  const svc = await getSupportCallRoomService(env as any);
+  const people = new Map<string, RoomPerson[]>();
+  await Promise.all(sessions.map(async (s) => {
+    // A room that does not exist yet (nobody joined) throws: treat it as empty.
+    const list = await svc.listParticipants(supportCallRoomName(s.id)).catch(() => []);
+    people.set(s.id, list.map((p: any) => ({ identity: String(p.identity), name: p.name, joinedAt: p.joinedAt })));
+  }));
+  return reply.send({ success: true, data: incomingCalls(sessions, people), error: null });
 }
 
 // PUT /api/support-entitlements/bookings/:id/status — attended | no_show (both consume the call)

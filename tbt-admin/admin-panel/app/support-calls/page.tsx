@@ -28,7 +28,6 @@ import {
   type SupportSessionInput,
 } from "@/lib/hooks/useTbt";
 import { cn } from "@/lib/utils";
-import { getAdminSocket } from "@/lib/socket/client";
 import { AdminSupportAudioCall, type AudioCallJoin } from "@/components/support-calls/AdminSupportAudioCall";
 
 /** The in-app call opens 10 minutes before the start, like the member's Join. */
@@ -469,32 +468,7 @@ export default function SupportCallsPage() {
     }
   }, [joinAudio]);
 
-  // A member pressed "Start voice call": ring the host here.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    void getAdminSocket().then((socket) => {
-      const onWaiting = (p: { sessionId: string; memberName: string; title: string; hostAdminId: string | null }) => {
-        if (me?.role === "mentor" && p.hostAdminId !== me?.id) return;
-        toast(
-          (t) => (
-            <span className="flex items-center gap-3">
-              <span>📞 <b>{p.memberName}</b> is waiting on the call “{p.title}”</span>
-              <button
-                className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg bg-green-600 text-white"
-                onClick={() => { toast.dismiss(t.id); void startCall(p.sessionId); }}
-              >
-                Join
-              </button>
-            </span>
-          ),
-          { id: `support-call-waiting-${p.sessionId}`, duration: 60_000 },
-        );
-      };
-      socket.on("admin:support_call_waiting", onWaiting);
-      off = () => socket.off("admin:support_call_waiting", onWaiting);
-    }).catch(() => {});
-    return () => off?.();
-  }, [me?.role, me?.id, startCall]);
+  // Incoming calls ring on every page via the global IncomingCallRinger (Providers).
   // null = closed; "" = open with today; a date = open on that IST date.
   const [publishDate, setPublishDate] = useState<string | null>(null);
   const params = useMemo(() => ({ ...(category ? { category } : {}), scope }), [category, scope]);
