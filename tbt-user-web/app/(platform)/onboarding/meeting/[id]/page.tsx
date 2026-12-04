@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Video, Calendar, ArrowLeft, Users } from "lucide-react";
 import { useMyOnboardingMeetings, useJoinOnboardingMeeting } from "@/lib/hooks/useOnboardingMeetings";
 import { OnboardingLiveMeeting } from "@/components/features/live/OnboardingLiveMeeting";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 
 // Pre-join screen: meeting details + a Join button. No LiveKit connection is
 // made until the member explicitly clicks Join *and* confirms their camera
@@ -21,6 +22,8 @@ export default function OnboardingMeetingPage() {
 
   const handleJoin = async () => {
     setError(null);
+    // Already on this call (minimized): bring it back instead of joining again.
+    if (creds) { callDock.expand(); return; }
     try {
       const res = await join.mutateAsync(params.id);
       setCreds({ token: res.data.token, wsUrl: res.data.wsUrl, title: res.data.title, startedAt: res.data.startedAt });
@@ -29,18 +32,30 @@ export default function OnboardingMeetingPage() {
     }
   };
 
-  if (creds) {
-    return (
+  // The call runs in the app-wide call dock: it continues, minimized, on other pages.
+  const callId = `onboarding-meeting:${params.id}`;
+  const dockedCall = creds && (
+    <DockedCall
+      id={callId}
+      title={creds.title || "Verification call"}
+      kind="video"
+      onBusy={() => { setCreds(null); setError("You're already on another call — end it first."); }}
+    >
       <OnboardingLiveMeeting
         meetingId={params.id}
         token={creds.token}
         wsUrl={creds.wsUrl}
         title={creds.title}
         startedAt={creds.startedAt}
-        onLeave={() => router.push("/onboarding")}
+        onLeave={() => {
+          callDock.end(callId);
+          setCreds(null);
+          // Back to onboarding — unless the member has moved on to another page meanwhile.
+          if (window.location.pathname.startsWith("/onboarding/meeting/")) router.push("/onboarding");
+        }}
       />
-    );
-  }
+    </DockedCall>
+  );
 
   if (isLoading) {
     return <div className="py-16 text-center text-sm text-muted-foreground">Loading…</div>;
@@ -49,6 +64,7 @@ export default function OnboardingMeetingPage() {
   if (!meeting) {
     return (
       <div className="max-w-lg mx-auto text-center py-16">
+        {dockedCall}
         <h1 className="text-lg font-bold text-foreground mb-2">Meeting Not Found</h1>
         <p className="text-sm text-muted-foreground mb-6">This meeting doesn&apos;t exist or you don&apos;t have access to it.</p>
         <button onClick={() => router.push("/onboarding")} className="text-sm font-medium" style={{ color: "var(--color-accent)" }}>
@@ -62,6 +78,7 @@ export default function OnboardingMeetingPage() {
 
   return (
     <div className="max-w-md mx-auto py-12 px-4 text-center">
+      {dockedCall}
       <button onClick={() => router.push("/onboarding")} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-8">
         <ArrowLeft size={13} /> Back
       </button>

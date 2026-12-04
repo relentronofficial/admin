@@ -56,6 +56,7 @@ import {
 } from "@/lib/hooks/useConfig";
 import { useMe } from "@/lib/hooks/useUser";
 import { WorkshopLiveCall } from "@/components/features/live/WorkshopLiveCall";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 import { useSiteConfig } from "@/lib/context/SiteConfigContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { getSocket } from "@/lib/socket/client";
@@ -197,6 +198,8 @@ function MainAreaCountdown({ item }: { item: WorkshopFlowItem }) {
 
   const handleJoinFromFlow = async () => {
     if (!item.liveCallId) return;
+    // Already on this call (minimized): bring it back instead of joining again.
+    if (callCreds) { callDock.expand(); return; }
     setJoinError(null);
     setLeftByChoice(false);
     try {
@@ -418,24 +421,33 @@ function MainAreaCountdown({ item }: { item: WorkshopFlowItem }) {
     </div>
   );
 
-  if (callCreds) {
-    return (
-      <div className="space-y-4">
-        <WorkshopLiveCall
-          token={callCreds.token}
-          wsUrl={callCreds.wsUrl}
-          defaultName={memberName}
-          startedAt={callCreds.startedAt ?? liveStatus?.startedAt}
-          isWebinar={callCreds.isWebinar}
-          liveCallId={item.liveCallId ?? undefined}
-          onLeave={() => setCallCreds(null)}
-          onLeaveByChoice={() => setLeftByChoice(true)}
-        />
-      </div>
-    );
-  }
-
-  return inner;
+  // The call runs in the app-wide call dock, so it continues (minimized) while
+  // the member moves to other pages; this page keeps showing its details.
+  const callId = callCreds ? `live:${callCreds.roomName}` : "";
+  return (
+    <>
+      {inner}
+      {callCreds && (
+        <DockedCall
+          id={callId}
+          title={item.title || "Live call"}
+          kind="video"
+          onBusy={() => { setCallCreds(null); toast("You're already on another call — end it first"); }}
+        >
+          <WorkshopLiveCall
+            token={callCreds.token}
+            wsUrl={callCreds.wsUrl}
+            defaultName={memberName}
+            startedAt={callCreds.startedAt ?? liveStatus?.startedAt}
+            isWebinar={callCreds.isWebinar}
+            liveCallId={item.liveCallId ?? undefined}
+            onLeave={() => { callDock.end(callId); setCallCreds(null); }}
+            onLeaveByChoice={() => setLeftByChoice(true)}
+          />
+        </DockedCall>
+      )}
+    </>
+  );
 }
 
 // ─── Main Area: Assignment (form + submitted review) ─────────────────────────
@@ -3106,6 +3118,8 @@ function LiveCallChallengeView({ challenge }: { challenge: any; onDone: () => vo
 
   const handleJoin = async () => {
     if (!challenge.liveCallId) return;
+    // Already on this call (minimized): bring it back instead of joining again.
+    if (callCreds) { callDock.expand(); return; }
     setJoinError(null);
     setLeftByChoice(false);
     try {
@@ -3151,27 +3165,31 @@ function LiveCallChallengeView({ challenge }: { challenge: any; onDone: () => vo
     </div>
   );
 
-  // Active call view
-  if (callCreds) {
-    return (
-      <div className="space-y-4 px-5 py-5">
-        <Header />
-        <WorkshopLiveCall
-          token={callCreds.token}
-          wsUrl={callCreds.wsUrl}
-          defaultName={memberName}
-          startedAt={callCreds.startedAt ?? liveStatus?.startedAt}
-          isWebinar={callCreds.isWebinar}
-          liveCallId={challenge.liveCallId ?? undefined}
-          onLeave={() => setCallCreds(null)}
-          onLeaveByChoice={() => setLeftByChoice(true)}
-        />
-      </div>
-    );
-  }
+  // Active call: runs in the app-wide call dock (keeps going, minimized, on other pages).
+  const callId = callCreds ? `live:${callCreds.roomName}` : "";
+  const dockedCall = callCreds && (
+    <DockedCall
+      id={callId}
+      title={challenge.title || "Live call"}
+      kind="video"
+      onBusy={() => { setCallCreds(null); toast("You're already on another call — end it first"); }}
+    >
+      <WorkshopLiveCall
+        token={callCreds.token}
+        wsUrl={callCreds.wsUrl}
+        defaultName={memberName}
+        startedAt={callCreds.startedAt ?? liveStatus?.startedAt}
+        isWebinar={callCreds.isWebinar}
+        liveCallId={challenge.liveCallId ?? undefined}
+        onLeave={() => { callDock.end(callId); setCallCreds(null); }}
+        onLeaveByChoice={() => setLeftByChoice(true)}
+      />
+    </DockedCall>
+  );
 
   return (
     <div className="space-y-4 px-5 py-5">
+      {dockedCall}
       <Header />
 
       {isPast ? (

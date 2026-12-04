@@ -15,6 +15,7 @@ import { useMe } from "@/lib/hooks/useAdmin";
 import { useIncomingSupportCalls, useJoinSupportSessionAudio, type IncomingSupportCall } from "@/lib/hooks/useTbt";
 import { AdminSupportAudioCall, type AudioCallJoin } from "./AdminSupportAudioCall";
 import { loadDevicePrefs } from "./CallDevices";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 
 const CALL_ROLES = new Set(["admin", "super_admin", "mentor"]);
 
@@ -182,16 +183,25 @@ export function IncomingCallRinger() {
         </div>
       )}
       {active && (
-        <AdminSupportAudioCall
+        // Runs in the call dock: it can be minimized while the admin works in other pages.
+        <DockedCall
+          id={`support-session:${active.sessionId}`}
           title={active.title}
-          peerName={callerLabel(active)}
-          start={() => joinCall(active)}
-          skipCheck={!!loadDevicePrefs().checked}
-          onClose={() => {
-            setActive(null);
-            void qc.invalidateQueries({ queryKey: ["support-calls-incoming"] });
-          }}
-        />
+          kind="audio"
+          onBusy={() => { setActive(null); toast("You're already on another call — end it first"); }}
+        >
+          <AdminSupportAudioCall
+            title={active.title}
+            peerName={callerLabel(active)}
+            start={() => joinCall(active)}
+            skipCheck={!!loadDevicePrefs().checked}
+            onClose={() => {
+              callDock.end(`support-session:${active.sessionId}`);
+              setActive(null);
+              void qc.invalidateQueries({ queryKey: ["support-calls-incoming"] });
+            }}
+          />
+        </DockedCall>
       )}
     </>
   );

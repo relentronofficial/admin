@@ -8,6 +8,8 @@ import { MessageSquare, Users, PhoneOff, X } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { ParticipantListPanel } from "./ParticipantListPanel";
 import { useLeaveOnboardingMeeting } from "@/lib/hooks/useOnboardingMeetings";
+import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { MiniCallStage } from "@/components/calls/MiniCallStage";
 
 /**
  * Member-facing Virtual Self Onboarding verification call. A new, lean
@@ -53,10 +55,12 @@ export function OnboardingLiveMeeting({ meetingId, token, wsUrl, title, startedA
   const [panel, setPanel] = useState<"chat" | "participants" | null>(null);
   const leaveMeeting = useLeaveOnboardingMeeting();
 
+  // Minimizable while live (the call dock locks page scroll while it is full screen).
+  const win = useCallWindow();
+  const minimized = win.minimized && stage === "live";
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+    if (stage !== "live") win.expand();
+  }, [stage, win]);
 
   const handleDisconnected = (reason?: DisconnectReason) => {
     void leaveMeeting.mutateAsync(meetingId).catch(() => {});
@@ -97,7 +101,7 @@ export function OnboardingLiveMeeting({ meetingId, token, wsUrl, title, startedA
   }
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black flex flex-col">
+    <CallWindow label="Verification call" className="bg-black flex flex-col" style={{ background: "#000" }} status={<DurationTicker startedAt={startedAt} />}>
       <LiveKitRoom
         serverUrl={wsUrl}
         token={token}
@@ -106,8 +110,11 @@ export function OnboardingLiveMeeting({ meetingId, token, wsUrl, title, startedA
         video={choices?.videoEnabled ?? true}
         onDisconnected={handleDisconnected}
         data-lk-theme="default"
-        className="flex-1 flex flex-col min-h-0"
+        className={minimized ? "flex flex-col" : "flex-1 flex flex-col min-h-0"}
       >
+        {minimized && <MiniCallStage onHangUp={() => void handleLeaveClick()} />}
+        {/* The full view stays mounted while minimized, so the chat is kept. */}
+        <div className="flex-1 flex flex-col min-h-0" style={minimized ? { display: "none" } : undefined}>
         <div className="h-14 flex items-center justify-between px-4 border-b border-[#1e1e1e] bg-[#111] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="text-sm font-semibold text-white truncate">{title}</span>
@@ -120,6 +127,7 @@ export function OnboardingLiveMeeting({ meetingId, token, wsUrl, title, startedA
             <button onClick={() => setPanel(panel === "participants" ? null : "participants")} className="w-9 h-9 flex items-center justify-center rounded-lg text-[#a0a0a0] hover:bg-[#1a1a1a]">
               <Users size={16} />
             </button>
+            <MinimizeCallButton className="w-9 h-9 flex items-center justify-center rounded-lg text-[#a0a0a0] hover:bg-[#1a1a1a]" style={{}} />
             <button onClick={handleLeaveClick} className="px-3 h-9 flex items-center gap-1.5 text-xs font-semibold rounded-lg bg-[#7f1d1d] hover:bg-[#991b1b] text-white">
               <PhoneOff size={13} /> Leave
             </button>
@@ -136,13 +144,14 @@ export function OnboardingLiveMeeting({ meetingId, token, wsUrl, title, startedA
             </div>
           )}
         </div>
+        </div>
       </LiveKitRoom>
-      {panel && (
+      {panel && !minimized && (
         <div className="sm:hidden fixed inset-0 z-[10000] bg-black/90 flex flex-col">
           <button onClick={() => setPanel(null)} className="self-end m-3 text-white"><X size={20} /></button>
           <div className="flex-1">{panel === "chat" ? <ChatPanel onClose={() => setPanel(null)} /> : <ParticipantListPanel onClose={() => setPanel(null)} />}</div>
         </div>
       )}
-    </div>
+    </CallWindow>
   );
 }

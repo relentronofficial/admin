@@ -56,6 +56,8 @@ import {
   useOnboardingMeetingStatus,
 } from "@/lib/hooks/useOnboardingMeetings";
 import { AdminOnboardingMeetingRoom } from "@/components/AdminOnboardingMeetingRoom";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
+import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 
@@ -1489,6 +1491,8 @@ export default function OnboardingPage() {
   const [detailMeetingId, setDetailMeetingId] = useState<string | null>(null);
 
   const handleOpenRoom = (creds: any, title: string) => {
+    // Already in this meeting (minimized): bring it back.
+    if (callDock.getSnapshot().entry?.id === `onboarding-meeting:${creds.meetingId}`) { callDock.expand(); return; }
     setHostCallCreds({ ...creds, title });
   };
 
@@ -1527,15 +1531,23 @@ export default function OnboardingPage() {
         )}
       </div>
 
+      {/* Runs in the call dock: it keeps going, minimized, on other admin pages. */}
       {hostCallCreds && (
+        <DockedCall
+          id={`onboarding-meeting:${hostCallCreds.meetingId}`}
+          title={hostCallCreds.title || "Verification call"}
+          kind="video"
+          onBusy={() => { setHostCallCreds(null); toast("You're already on another call — end it first"); }}
+        >
         <AdminOnboardingMeetingRoom
           token={hostCallCreds.token}
           wsUrl={hostCallCreds.wsUrl}
           meetingId={hostCallCreds.meetingId}
           meetingTitle={hostCallCreds.title}
           startedAt={hostCallCreds.startedAt}
-          onLeave={() => setHostCallCreds(null)}
+          onLeave={() => { callDock.end(`onboarding-meeting:${hostCallCreds.meetingId}`); setHostCallCreds(null); }}
         />
+        </DockedCall>
       )}
       {detailMeetingId && <MeetingDetailModal id={detailMeetingId} onClose={() => setDetailMeetingId(null)} />}
     </DashboardLayout>

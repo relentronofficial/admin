@@ -29,6 +29,7 @@ import {
 } from "@/lib/hooks/useTbt";
 import { cn } from "@/lib/utils";
 import { AdminSupportAudioCall, type AudioCallJoin } from "@/components/support-calls/AdminSupportAudioCall";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 import { CallHistoryTab } from "@/components/support-calls/CallHistoryTab";
 
 /** The in-app call opens 10 minutes before the start, like the member's Join. */
@@ -451,7 +452,11 @@ export default function SupportCallsPage() {
 
   // The host's microphone check opens first; the session is joined (token
   // minted, call-history leg opened) only when they tap Join.
-  const startCall = useCallback((sessionId: string, title: string) => setAudioCall({ sessionId, title }), []);
+  const startCall = useCallback((sessionId: string, title: string) => {
+    // Already on this call (minimized): bring it back.
+    if (callDock.getSnapshot().entry?.id === `support-session:${sessionId}`) { callDock.expand(); return; }
+    setAudioCall({ sessionId, title });
+  }, []);
   const joinCall = useCallback(async (sessionId: string): Promise<AudioCallJoin> => {
     const r = await joinAudio.mutateAsync(sessionId);
     const names = r.memberNames.filter(Boolean);
@@ -727,12 +732,20 @@ export default function SupportCallsPage() {
       )}
       {viewing && <BookingsModal session={viewing} onClose={() => setViewing(null)} />}
       {audioCall && (
-        <AdminSupportAudioCall
+        // Runs in the call dock: it keeps going, minimized, on other admin pages.
+        <DockedCall
+          id={`support-session:${audioCall.sessionId}`}
           title={audioCall.title}
-          peerName={null}
-          start={() => joinCall(audioCall.sessionId)}
-          onClose={() => setAudioCall(null)}
-        />
+          kind="audio"
+          onBusy={() => { setAudioCall(null); toast("You're already on another call — end it first"); }}
+        >
+          <AdminSupportAudioCall
+            title={audioCall.title}
+            peerName={null}
+            start={() => joinCall(audioCall.sessionId)}
+            onClose={() => { callDock.end(`support-session:${audioCall.sessionId}`); setAudioCall(null); }}
+          />
+        </DockedCall>
       )}
       {publishDate !== null && (
         <PublishAvailabilityModal

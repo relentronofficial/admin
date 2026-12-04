@@ -11,6 +11,8 @@ import {
 } from "@livekit/components-react";
 import "@livekit/components-styles";
 import { MessageSquare, Users, PhoneOff, X, Send, Mic, MicOff, Video, VideoOff, UserX } from "lucide-react";
+import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { MiniCallStage } from "@/components/calls/MiniCallStage";
 import {
   useEndOnboardingMeeting,
   useGetOnboardingMeeting,
@@ -216,10 +218,12 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
     return map;
   }, [meeting]);
 
+  // Minimizable while live (the call dock locks page scroll while it is full screen).
+  const win = useCallWindow();
+  const minimized = win.minimized && stage === "live";
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+    if (stage !== "live") win.expand();
+  }, [stage, win]);
 
   const handleEnd = async () => {
     if (!window.confirm("End this meeting for everyone? This cannot be undone.")) return;
@@ -266,7 +270,7 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
   }
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-[#0a0a0a] flex flex-col">
+    <CallWindow label="Verification call (host)" className="bg-[#0a0a0a] flex flex-col" style={{ background: "#0a0a0a" }} status={<DurationTicker startedAt={startedAt} />}>
       <LiveKitRoom
         serverUrl={wsUrl}
         token={token}
@@ -275,8 +279,11 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
         video={choices?.videoEnabled ?? true}
         onDisconnected={onLeave}
         data-lk-theme="default"
-        className="flex-1 flex flex-col min-h-0"
+        className={minimized ? "flex flex-col" : "flex-1 flex flex-col min-h-0"}
       >
+        {/* Minimized, the red button leaves the room (the meeting itself carries on); End Meeting is in the full view. */}
+        {minimized && <MiniCallStage onHangUp={onLeave} />}
+        <div className="flex-1 flex flex-col min-h-0" style={minimized ? { display: "none" } : undefined}>
         <div className="h-14 flex items-center justify-between px-4 border-b border-[#1e1e1e] bg-[#111]">
           <div className="flex items-center gap-3 min-w-0">
             <span className="text-sm font-bold text-[#f0f0f0] truncate">{meetingTitle || "Onboarding Verification Call"}</span>
@@ -290,6 +297,7 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
             <button onClick={() => setPanel(panel === "participants" ? null : "participants")} className="w-9 h-9 flex items-center justify-center rounded-lg text-[#a0a0a0] hover:bg-[#1a1a1a]">
               <Users size={16} />
             </button>
+            <MinimizeCallButton className="w-9 h-9 flex items-center justify-center rounded-lg text-[#a0a0a0] hover:bg-[#1a1a1a]" style={{}} />
             <button onClick={handleEnd} disabled={endMeeting.isPending} className="px-3 h-9 flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest rounded-lg bg-[#7f1d1d] hover:bg-[#991b1b] text-white disabled:opacity-40">
               <PhoneOff size={13} /> End Meeting
             </button>
@@ -310,7 +318,8 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
             </div>
           )}
         </div>
+        </div>
       </LiveKitRoom>
-    </div>
+    </CallWindow>
   );
 }

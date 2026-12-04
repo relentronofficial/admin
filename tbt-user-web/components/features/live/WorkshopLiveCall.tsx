@@ -25,6 +25,8 @@ import { CaptionStrip } from "./CaptionStrip";
 import { PollPanel } from "./PollPanel";
 import { WaitingRoomOverlay } from "./WaitingRoomOverlay";
 import { BackgroundSettingsModal } from "./BackgroundSettingsModal";
+import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { MiniCallStage } from "@/components/calls/MiniCallStage";
 
 interface WorkshopLiveCallProps {
   token: string;
@@ -323,11 +325,13 @@ export function WorkshopLiveCall({
     }
   }, [liveCallId, isHandRaised, defaultName]);
 
-  // Lock body scroll for the duration of the overlay
+  // Minimizable while live (the call dock locks page scroll while it is full screen).
+  const win = useCallWindow();
+  const minimized = win.minimized && stage === "live";
+  // The call ended or needs the device check: that screen is always full size.
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+    if (stage !== "live") win.expand();
+  }, [stage, win]);
 
   const handleLeave = useCallback(() => {
     leftByChoiceRef.current = true;
@@ -410,15 +414,17 @@ export function WorkshopLiveCall({
 
   // ── Live ──────────────────────────────────────────────────────────────────────
   return (
-    <div
-      className="fixed inset-0 z-[9999] flex flex-col"
+    <CallWindow
+      label={isWebinar ? "Live webinar" : "Live call"}
+      className="flex flex-col"
       style={{ background: "#0a0a0a" }}
-      data-lk-theme="default"
+      lkTheme
+      status={<span style={{ color: "#f87171" }}>● LIVE</span>}
     >
       {/* Top bar — outside LiveKitRoom, no LiveKit hooks */}
       <div
         className="shrink-0 flex items-center gap-2 px-4"
-        style={{ height: 52, background: "#111111", borderBottom: "1px solid #1e1e1e" }}
+        style={{ height: 52, background: "#111111", borderBottom: "1px solid #1e1e1e", display: minimized ? "none" : undefined }}
       >
         {/* Left: status badges */}
         <span
@@ -507,6 +513,11 @@ export function WorkshopLiveCall({
           <Smile size={13} style={{ color: showReactions ? "#dc2626" : "#a0a0a0" }} />
         </button>
 
+        <MinimizeCallButton
+          className="p-2 rounded-lg transition-colors"
+          style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "#a0a0a0" }}
+        />
+
         <button
           onClick={handleLeave}
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold ml-1"
@@ -517,7 +528,7 @@ export function WorkshopLiveCall({
       </div>
 
       {/* Body — LiveKitRoom fills remaining height */}
-      <div className="flex-1 relative min-h-0">
+      <div className={minimized ? "relative" : "flex-1 relative min-h-0"}>
         <LiveKitRoom
           serverUrl={activeWsUrl}
           token={activeToken}
@@ -525,9 +536,12 @@ export function WorkshopLiveCall({
           audio={userChoices.audioEnabled}
           video={userChoices.videoEnabled}
           onDisconnected={handleDisconnected}
-          style={{ height: "100%", width: "100%" }}
+          style={{ height: minimized ? "auto" : "100%", width: "100%" }}
         >
           <RoomSyncLayer onRecording={handleRecording} />
+          {minimized && <MiniCallStage onHangUp={handleLeave} camera={!isWebinar} />}
+          {/* The full view stays mounted while minimized, so chat, polls and panels are kept. */}
+          <div className="relative h-full w-full" style={minimized ? { display: "none" } : undefined}>
           <VideoConference />
           <WaitingForHostOverlay />
           <CaptionStrip />
@@ -564,9 +578,10 @@ export function WorkshopLiveCall({
           )}
 
           {showBgSettings && <BackgroundSettingsModal onClose={() => setShowBgSettings(false)} />}
+          </div>
         </LiveKitRoom>
       </div>
-    </div>
+    </CallWindow>
   );
 }
 

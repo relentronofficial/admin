@@ -226,6 +226,9 @@ describe("SupportCallPanel — slot booking", () => {
       session({ id: "live", startsAt: "2026-10-20T04:25:00Z", myBooking: { id: "b2", status: "booked", canCancel: false, canJoin: true, joinMessage: null, callMode: "audio" } }),
     ]);
     renderPanel();
+    // The call runs in the app-wide call dock (mounted in Providers).
+    const { CallDockHost } = await import("@/components/calls/CallDock");
+    render(<CallDockHost />);
     fireEvent.click(screen.getByRole("button", { name: /Start voice call/ }));
     const call = await screen.findByRole("dialog", { name: "Voice call" });
     expect(call.getAttribute("data-title")).toBeTruthy();

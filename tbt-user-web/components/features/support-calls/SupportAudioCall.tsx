@@ -4,8 +4,9 @@
 // link, audio only, full screen. Both sides join the session's LiveKit room;
 // the member sees "Ringing…" until the host picks up, then a call timer.
 // Before connecting, a microphone check lets them pick mic + speaker.
+// Once connected the call can be minimized to a small floating window and
+// keeps going while the member uses the rest of the app (see CallDock).
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -18,6 +19,7 @@ import {
 } from "@livekit/components-react";
 import { ConnectionState, type Participant } from "livekit-client";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
 import { toast } from "react-hot-toast";
 import { supportCallsService } from "@/lib/api/services/supportCalls.service";
 import {
@@ -149,9 +151,52 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
     onHangUp();
   };
 
+  // Minimized: a compact strip; the call (timers, missed-call alert) runs on unchanged.
+  const { minimized } = useCallWindow();
+  if (minimized) {
+    return (
+      <div className="flex items-center gap-3 px-3 py-3 text-white" data-testid="mini-call">
+        <span
+          className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full text-sm font-semibold"
+          style={{ background: "#128c7e", boxShadow: peer ? "0 0 0 2px rgba(37,211,102,0.55)" : undefined }}
+          aria-hidden
+        >
+          {initials(peer ? peerName : join.peerName || "TBT")}
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold truncate">{peer ? `${peerName}${others}` : join.peerName || "TBT Team"}</p>
+          <p className="text-[11px] text-white/75 font-mono truncate" aria-live="polite" data-testid="call-status">
+            {!isMicrophoneEnabled && connected ? "Muted · " : ""}{status}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
+          disabled={!connected}
+          aria-label={isMicrophoneEnabled ? "Mute" : "Unmute"}
+          aria-pressed={!isMicrophoneEnabled}
+          className="flex items-center justify-center w-9 h-9 shrink-0 rounded-full disabled:opacity-40"
+          style={{ background: isMicrophoneEnabled ? "rgba(255,255,255,0.14)" : "#ffffff" }}
+        >
+          {isMicrophoneEnabled ? <Mic size={16} /> : <MicOff size={16} color="#062a25" />}
+        </button>
+        <button
+          type="button"
+          onClick={hangUp}
+          aria-label="End call"
+          className="flex items-center justify-center w-9 h-9 shrink-0 rounded-full"
+          style={{ background: "#e53935" }}
+        >
+          <PhoneOff size={16} />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-center justify-between h-full w-full px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-white">
       <div className="relative w-full flex flex-col items-center text-center gap-1">
+        <div className="absolute left-0 top-0"><MinimizeCallButton style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }} className="flex items-center justify-center w-9 h-9 rounded-full" /></div>
         <div className="absolute right-0 top-0"><InCallDeviceMenu /></div>
         <p className="text-[11px] uppercase tracking-widest text-white/60">🔒 TBT voice call</p>
         <p className="text-xs text-white/70 max-w-[70%] truncate">{join.title}</p>
@@ -232,10 +277,10 @@ function InRoom({ call, onClose }: { call: Connected; onClose: () => void }) {
 }
 
 /**
- * Full-screen audio call: microphone check first, then the call. `start` joins
- * the booking (mints the token) only once the member taps Join, so time spent
- * on the check never counts as ringing. Rendered in a portal so it covers
- * dialogs and the app shell.
+ * Audio call: microphone check first, then the call. `start` joins the
+ * booking (mints the token) only once the member taps Join, so time spent on
+ * the check never counts as ringing. Full screen; once connected it can be
+ * minimized to a floating window (render it inside <DockedCall>).
  */
 export function SupportAudioCall({
   title,
@@ -248,16 +293,8 @@ export function SupportAudioCall({
   start: () => Promise<AudioCallJoin>;
   onClose: () => void;
 }) {
-  const [mounted, setMounted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [call, setCall] = useState<Connected | null>(null);
-  useEffect(() => {
-    setMounted(true);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, []);
-  if (!mounted) return null;
 
   const onJoin = async (prefs: CallDevicePrefs, micOn: boolean) => {
     if (busy) return;
@@ -271,14 +308,13 @@ export function SupportAudioCall({
     }
   };
 
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Voice call" className="fixed inset-0 z-[10000] overflow-y-auto" style={{ background: BG }}>
+  return (
+    <CallWindow label="Voice call" canMinimize={!!call} className="overflow-y-auto" fullZIndex={10000} style={{ background: BG }}>
       {call ? (
         <InRoom call={call} onClose={onClose} />
       ) : (
         <PreCallCheck title={title} peerName={peerName} busy={busy} onJoin={onJoin} onCancel={onClose} />
       )}
-    </div>,
-    document.body,
+    </CallWindow>
   );
 }
