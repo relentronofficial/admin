@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarPlus, Check, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Video } from "lucide-react";
 import type { ZrmDay, ZrmView } from "@/lib/api/services/home.service";
-import { accent, BTN, dayDate, FOCUS, H2, icsHref, ist, JOIN_EARLY_MS, time, until } from "./zrmUi";
+import { accent, BTN, countdownParts, dayDate, FOCUS, H2, icsHref, ist, JOIN_EARLY_MS, nextSession, time, until } from "./zrmUi";
 import { ZrmBonus, ZrmComingSoonDays, ZrmFaq, ZrmJourney, ZrmMentor, ZrmNextUp, ZrmOutcomes, ZrmPrep, ZrmSupport } from "./ZrmSections";
 
 // The ZRM (Zero Rupee Marketing) 3-day workshop, shown on its course page
@@ -234,7 +234,46 @@ interface Props {
   reloadKey?: unknown;
 }
 
-function BuyCard({ purchase }: { purchase: ZrmPurchase }) {
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Ticks every second (on server time: `offset` = server clock − device clock) towards
+ * the next day's start, or that day's end while it is live. When a session passes it
+ * moves on to the next one by itself; after the last day it shows nothing.
+ */
+export function ZrmCountdown({ days, offset }: { days: ZrmDay[]; offset: number }) {
+  const [now, setNow] = useState(() => Date.now() + offset);
+  useEffect(() => {
+    setNow(Date.now() + offset);
+    const id = setInterval(() => setNow(Date.now() + offset), 1000);
+    return () => clearInterval(id);
+  }, [offset]);
+
+  const next = nextSession(days, now);
+  if (!next) return null;
+  const left = next.target - now;
+  const p = countdownParts(left);
+  const label = next.live ? `Day ${next.dayNumber} is live now` : `Day ${next.dayNumber} starts in`;
+  const units: [number, string][] = [[p.days, "Days"], [p.hours, "Hrs"], [p.minutes, "Min"], [p.seconds, "Sec"]];
+  return (
+    <div className="mt-4" role="timer" aria-label={next.live ? `${label}, ends in ${until(left)}` : `${label} ${until(left)}`}>
+      <p className="flex items-center gap-2 text-[14px] font-bold uppercase tracking-widest text-white/80" aria-hidden>
+        {next.live && <span className="h-2 w-2 rounded-full animate-pulse" style={accent} />}
+        {next.live ? `${label} · ends in` : label}
+      </p>
+      <div className="mt-2 grid grid-cols-4 gap-2" aria-hidden>
+        {units.map(([n, u]) => (
+          <div key={u} className="rounded-lg border border-white/15 bg-black/40 py-2 text-center">
+            <p className="text-[26px] font-black leading-none tabular-nums">{pad2(n)}</p>
+            <p className="mt-1 text-[12px] font-bold uppercase tracking-widest text-white/60">{u}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BuyCard({ purchase, days, offset }: { purchase: ZrmPurchase; days: ZrmDay[]; offset: number }) {
   const price = purchase.price ? `₹${purchase.price.toLocaleString("en-IN")}` : null;
   return (
     <div
@@ -248,6 +287,7 @@ function BuyCard({ purchase }: { purchase: ZrmPurchase }) {
       <p className="mt-3 text-[16px] leading-relaxed text-white/80">
         All 3 live days on Zoom, the recordings, the day tasks, and bonus videos for live attendees.
       </p>
+      <ZrmCountdown days={days} offset={offset} />
       <button
         type="button"
         onClick={purchase.onBuy}
@@ -368,7 +408,7 @@ export function ZrmWorkshop({ firstName, load: fetchView, answer: sendAnswer, pu
           </div>
           {state === "ready" && unpaid && purchase ? (
             <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
-              <BuyCard purchase={purchase} />
+              <BuyCard purchase={purchase} days={days} offset={offset} />
             </div>
           ) : run && state === "ready" && !unpaid ? (
             <div className="min-w-0 w-full lg:max-w-[460px] lg:justify-self-end">
@@ -425,7 +465,7 @@ export function ZrmWorkshop({ firstName, load: fetchView, answer: sendAnswer, pu
             <ZrmMentor />
             {unpaid && purchase && (
               <section className="mx-auto max-w-xl px-4 sm:px-6 py-14">
-                <BuyCard purchase={purchase} />
+                <BuyCard purchase={purchase} days={days} offset={offset} />
               </section>
             )}
             <ZrmFaq />
