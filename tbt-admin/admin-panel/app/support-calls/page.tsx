@@ -130,18 +130,18 @@ function SessionFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[110] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div
-        className="bg-[#141414] border border-[#2a2a2a] rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto"
+        className="bg-[#141414] border border-[#2a2a2a] rounded-t-2xl sm:rounded-xl w-full max-w-xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#1f1f1f]">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#1f1f1f]">
           <h2 className="font-rajdhani text-lg font-bold uppercase tracking-wide text-[#f0f0f0]">
             {initial ? "Edit Session" : "New Support Session"}
           </h2>
           <button onClick={onClose} className="text-[#606060] hover:text-white" aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
           <div>
             <label className={LABEL}>Category</label>
             <select
@@ -225,14 +225,14 @@ function SessionFormModal({
             </p>
           </div>
         </div>
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-[#1f1f1f]">
-          <button onClick={onClose} className="px-5 py-2.5 text-[13px] font-bold uppercase tracking-wider text-[#888] hover:text-white">
+        <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-3 px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-[#1f1f1f]">
+          <button onClick={onClose} className="px-5 py-2.5 rounded-lg bg-[#1f1f1f] sm:bg-transparent text-[13px] font-bold uppercase tracking-wider text-[#888] hover:text-white">
             Cancel
           </button>
           <button
             onClick={submit}
             disabled={busy}
-            className="bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-lg text-[13px] font-bold uppercase tracking-wider flex items-center gap-2"
+            className="bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-lg text-[13px] font-bold uppercase tracking-wider flex items-center justify-center gap-2"
           >
             {busy && <Loader2 size={14} className="animate-spin" />}
             {initial ? "Save" : "Publish"}
@@ -258,19 +258,19 @@ function BookingsModal({ session, onClose }: { session: SupportSession; onClose:
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[110] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div
-        className="bg-[#141414] border border-[#2a2a2a] rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="bg-[#141414] border border-[#2a2a2a] rounded-t-2xl sm:rounded-xl w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-[#1f1f1f]">
-          <div>
-            <h2 className="font-rajdhani text-lg font-bold uppercase tracking-wide text-[#f0f0f0]">{session.title}</h2>
+        <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#1f1f1f]">
+          <div className="min-w-0">
+            <h2 className="font-rajdhani text-lg font-bold uppercase tracking-wide text-[#f0f0f0] break-words">{session.title}</h2>
             <p className="text-[12px] text-[#888]">{CATEGORY_LABEL[session.category]} · {fmtIst(session.startsAt)}</p>
           </div>
           <button onClick={onClose} className="text-[#606060] hover:text-white" aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="p-6 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {!started && (
             <p className="text-[12px] text-[#888]">Attendance can be marked once the call has started. Attended and no-show both use one of the member&apos;s calls.</p>
           )}
@@ -289,9 +289,9 @@ function BookingsModal({ session, onClose }: { session: SupportSession; onClose:
                 <div key={b.id} className="flex items-center justify-between gap-3 flex-wrap bg-[#181818] border border-[#2a2a2a] rounded-lg px-4 py-3">
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-[#f0f0f0] truncate">{b.memberName || "Member"}</div>
-                    <div className="text-[11px] text-[#888]">{[b.phone, b.email].filter(Boolean).join(" · ")}</div>
+                    <div className="text-[11px] text-[#888] break-all">{[b.phone, b.email].filter(Boolean).join(" · ")}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {b.coinCost != null && (
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-full text-[#eab308] bg-[rgba(234,179,8,0.15)]">
                         {b.coinCost} coins{b.status === "cancelled" ? " · refunded" : ""}
