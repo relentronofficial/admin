@@ -77,6 +77,39 @@ export function datesWithOpenSlots(byDate: Map<string, SupportCallSession[]>, no
     .sort();
 }
 
+// ── Account managers ────────────────────────────────────────────────────────
+// Each published slot belongs to the admin hosting it. The member first picks
+// their account manager, then sees only that admin's slots on the calendar.
+
+export interface AccountManager {
+  key: string;
+  name: string;
+  /** Slots of theirs a member could still pick (ignores the member's own quota). */
+  openSlots: number;
+}
+
+/** Stable key for a slot's host: the admin id, else the host name, else the TBT team. */
+export function hostKey(session: Pick<SupportCallSession, "hostAdminId" | "hostName">): string {
+  if (session.hostAdminId) return `admin:${session.hostAdminId}`;
+  const name = session.hostName?.trim();
+  return name ? `name:${name.toLowerCase()}` : "team";
+}
+
+/** The admins hosting the given slots — the ones with open slots first, then by name. */
+export function accountManagers(sessions: SupportCallSession[], nowMs: number): AccountManager[] {
+  const anyone = { notIncluded: false, canBookMore: true };
+  const map = new Map<string, AccountManager>();
+  for (const s of sessions) {
+    const key = hostKey(s);
+    const entry = map.get(key) ?? { key, name: s.hostName?.trim() || "TBT Team", openSlots: 0 };
+    if (slotState(s, nowMs, anyone) === "available") entry.openSlots += 1;
+    map.set(key, entry);
+  }
+  return [...map.values()].sort(
+    (a, b) => Number(b.openSlots > 0) - Number(a.openSlots > 0) || a.name.localeCompare(b.name),
+  );
+}
+
 export interface MonthCell {
   key: string; // YYYY-MM-DD
   day: number;

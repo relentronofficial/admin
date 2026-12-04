@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  accountManagers,
   datesWithOpenSlots,
   dayState,
   formatSlotRange,
   groupByDate,
+  hostKey,
   istDateKey,
   monthGrid,
   shiftMonth,
@@ -103,5 +105,35 @@ describe("calendar grid", () => {
   it("moves across year boundaries", () => {
     expect(shiftMonth(2026, 11, 1)).toEqual({ year: 2027, monthIndex: 0 });
     expect(shiftMonth(2026, 0, -1)).toEqual({ year: 2025, monthIndex: 11 });
+  });
+});
+
+describe("account managers", () => {
+  it("keys a slot by its host admin, then host name, then the TBT team", () => {
+    expect(hostKey({ hostAdminId: "a1", hostName: "Priya" })).toBe("admin:a1");
+    expect(hostKey({ hostAdminId: null, hostName: " Priya " })).toBe("name:priya");
+    expect(hostKey({ hostAdminId: null, hostName: null })).toBe("team");
+  });
+
+  it("lists each host once with their open slots, hosts with open slots first", () => {
+    const list = accountManagers(
+      [
+        session({ id: "1", hostAdminId: "a1", hostName: "Priya" }),
+        session({ id: "2", hostAdminId: "a1", hostName: "Priya", startsAt: "2026-10-23T10:30:00Z" }),
+        session({ id: "3", hostAdminId: "a2", hostName: "Arun", seatsLeft: 0 }),
+        session({ id: "4", hostAdminId: null, hostName: null }),
+      ],
+      NOW,
+    );
+    expect(list).toEqual([
+      { key: "admin:a1", name: "Priya", openSlots: 2 },
+      { key: "team", name: "TBT Team", openSlots: 1 },
+      { key: "admin:a2", name: "Arun", openSlots: 0 },
+    ]);
+  });
+
+  it("does not count slots that have already started", () => {
+    const list = accountManagers([session({ hostAdminId: "a1", hostName: "Priya", startsAt: "2026-10-20T04:00:00Z" })], NOW);
+    expect(list[0].openSlots).toBe(0);
   });
 });

@@ -24,8 +24,9 @@ import { useCountUp, formatINR, growthPct } from "@/lib/hooks/useCountUp";
 import { toast } from "react-hot-toast";
 import Link from "next/link";
 import SupportCallPanel from "./SupportCallPanel";
+import { callCardHint, type SupportCallCard } from "@/lib/supportCallHint";
 import WeeklyActivityGraph from "@/components/features/batch/WeeklyActivityGraph";
-import type { SupportCallCategory, SupportCallsSummary } from "@/lib/api/services/supportCalls.service";
+import type { SupportCallCategory } from "@/lib/api/services/supportCalls.service";
 import { WinsModal } from "@/components/features/community/WinsModal";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -238,31 +239,7 @@ function JourneyTile({
   );
 }
 
-type CallCard = SupportCallsSummary["categories"][number];
-
-/** The card's next step, exactly as the server decided it. */
-function callCardHint(card: CallCard | undefined): { text: string; color: string; locked: boolean } | null {
-  if (!card) return null;
-  switch (card.action) {
-    case "book":
-      return { text: `${card.quota.remaining} free · Book Call`, color: "#22c55e", locked: false };
-    case "unlock_with_coins":
-      return { text: `${card.coinCost} coins · Unlock Extra Call`, color: "#eab308", locked: false };
-    case "purchase_coins":
-      return { text: `Buy Coins to Unlock`, color: "#eab308", locked: false };
-    default:
-      if (card.lockedReason === "not_included") {
-        // Not in plan at all — tile is non-interactive.
-        return { text: "Not in your plan", color: "#93939b", locked: true };
-      }
-      // quota_exhausted — still clickable so user can open the coin purchase panel.
-      return {
-        text: card.coinCost != null ? `${card.coinCost} coins · Extra Call` : "Limit reached · Tap for options",
-        color: "#eab308",
-        locked: false,
-      };
-  }
-}
+type CallCard = SupportCallCard;
 
 function SupportCallTile({ label, used: quotaUsed, total: quotaTotal, card, onClick }: { label: string; used: number; total: number; card?: CallCard; onClick: () => void }) {
   // Counts and the next-step hint come from the same server response when it's loaded, so they never disagree.

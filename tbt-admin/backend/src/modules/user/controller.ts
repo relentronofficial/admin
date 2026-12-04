@@ -7552,6 +7552,8 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
       id: s.id,
       title: s.title,
       description: s.description,
+      // The admin hosting the slot: members pick their account manager by it.
+      hostAdminId: s.hostAdminId,
       hostName: s.hostName,
       startsAt: s.startsAt.toISOString(),
       durationMinutes: s.durationMinutes,

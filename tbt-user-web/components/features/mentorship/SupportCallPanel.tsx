@@ -30,17 +30,20 @@ import type {
   SupportCallSession,
 } from "@/lib/api/services/supportCalls.service";
 import {
+  accountManagers,
   datesWithOpenSlots,
   dayState,
   formatDateLong,
   formatMonth,
   formatSlotRange,
   groupByDate,
+  hostKey,
   istDateKey,
   monthGrid,
   monthOf,
   shiftMonth,
   slotState,
+  type AccountManager,
   type SlotState,
 } from "@/lib/supportCallSlots";
 
@@ -198,6 +201,59 @@ function BookingCalendar({
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: "var(--color-accent)" }} /> Selected</span>
         <span>All times IST</span>
       </div>
+    </div>
+  );
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "T";
+}
+
+/** Step 1: the admins hosting this call type. Picking one shows only their free slots. */
+function AccountManagerPicker({
+  managers,
+  selectedKey,
+  onSelect,
+}: {
+  managers: AccountManager[];
+  selectedKey: string | null;
+  onSelect: (key: string) => void;
+}) {
+  return (
+    <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Select your account manager">
+      {managers.map((m) => {
+        const selected = m.key === selectedKey;
+        return (
+          <button
+            key={m.key}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onSelect(m.key)}
+            data-manager-key={m.key}
+            className="flex items-center gap-3 text-left rounded-[10px] px-3 py-2.5 transition-colors"
+            style={{
+              background: selected ? "color-mix(in srgb, var(--color-accent) 22%, #242428)" : CARD,
+              border: `1px solid ${selected ? "var(--color-accent)" : "transparent"}`,
+            }}
+          >
+            <span
+              className="shrink-0 w-9 h-9 rounded-full grid place-items-center text-xs font-bold"
+              style={{ background: selected ? "var(--color-accent)" : CHIP, color: selected ? "#fff" : SOFT }}
+              aria-hidden="true"
+            >
+              {initials(m.name)}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold truncate" style={{ color: TEXT }}>{m.name}</span>
+              <span className="block text-[11px]" style={{ color: m.openSlots > 0 ? GREEN : MUTED }}>
+                {m.openSlots > 0 ? `${m.openSlots} free slot${m.openSlots === 1 ? "" : "s"}` : "No free slots right now"}
+              </span>
+            </span>
+            {selected && <Check size={15} className="ml-auto shrink-0" style={{ color: "var(--color-accent)" }} aria-hidden="true" />}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -759,7 +815,23 @@ export default function SupportCallPanel({
     () => ({ notIncluded, canBookMore: !!quota && (quota.remaining > 0 || coinPath) }),
     [quota, notIncluded, coinPath],
   );
-  const byDate = useMemo(() => groupByDate(data?.sessions ?? []), [data?.sessions]);
+  // Step 1: the account manager (the admin hosting the slots). Only their slots
+  // reach the calendar. With a single host there is nothing to choose, so they're picked.
+  const managers = useMemo(() => accountManagers(data?.sessions ?? [], nowMs), [data?.sessions, nowMs]);
+  const [managerKey, setManagerKey] = useState<string | null>(null);
+  const activeManagerKey =
+    managerKey && managers.some((m) => m.key === managerKey)
+      ? managerKey
+      : managers.length === 1
+        ? managers[0].key
+        : null;
+  const activeManager = managers.find((m) => m.key === activeManagerKey) ?? null;
+  const askManager = !notIncluded && managers.length > 0;
+  const managerSessions = useMemo(
+    () => (data?.sessions ?? []).filter((s) => activeManagerKey != null && hostKey(s) === activeManagerKey),
+    [data?.sessions, activeManagerKey],
+  );
+  const byDate = useMemo(() => groupByDate(askManager ? managerSessions : data?.sessions ?? []), [askManager, managerSessions, data?.sessions]);
   const openDates = useMemo(() => datesWithOpenSlots(byDate, nowMs), [byDate, nowMs]);
   const myBookings = useMemo(() => (data?.sessions ?? []).filter((s) => s.myBooking), [data?.sessions]);
   const todayKey = istDateKey(nowMs);
@@ -789,7 +861,17 @@ export default function SupportCallPanel({
 
   if (!mounted) return null;
 
-  const nothingPublished = !!data && openDates.length === 0;
+  const nothingPublished = !!data && (askManager ? managers.every((m) => m.openSlots === 0) : openDates.length === 0);
+  const managerHasNoSlots = askManager && !!activeManager && activeManager.openSlots === 0;
+  const chooseManager = (key: string) => {
+    if (key === activeManagerKey) return;
+    pickedRef.current = false;
+    setManagerKey(key);
+    setSelectedDate(null);
+    setSelectedSlotId(null);
+    setJustBooked(null);
+  };
+  const step = (n: number) => (askManager ? n + 1 : n);
   const unlocked = quota?.unlocked ?? 0;
 
   return createPortal(
@@ -912,10 +994,20 @@ export default function SupportCallPanel({
               ) : (
                 // ── Normal booking flow (calls available or plan doesn't include this type).
                 <>
+                  {askManager && (
+                    <section className="space-y-2" data-testid="account-manager-step">
+                      <SectionTitle icon={<Users size={13} />}>1. Select your account manager</SectionTitle>
+                      <AccountManagerPicker managers={managers} selectedKey={activeManagerKey} onSelect={chooseManager} />
+                      {!activeManager && (
+                        <p className="text-[11px]" style={{ color: MUTED }}>Pick an account manager to see their free slots.</p>
+                      )}
+                    </section>
+                  )}
+                  {(!askManager || activeManager) && (
                   <section className="space-y-2">
                     <div className="grid sm:grid-cols-2 gap-3 items-start">
                       <div className="space-y-2">
-                        <SectionTitle icon={<CalendarDays size={13} />}>1. Choose a date</SectionTitle>
+                        <SectionTitle icon={<CalendarDays size={13} />}>{step(1)}. Choose a date</SectionTitle>
                         <BookingCalendar
                           byDate={byDate}
                           nowMs={nowMs}
@@ -931,12 +1023,17 @@ export default function SupportCallPanel({
                       </div>
                       <div className="space-y-2">
                         <SectionTitle icon={<Clock size={13} />}>
-                          2. Choose a time{selectedDate ? ` · ${formatShortDate(`${selectedDate}T12:00:00+05:30`)}` : ""}
+                          {step(2)}. Choose a time{selectedDate ? ` · ${formatShortDate(`${selectedDate}T12:00:00+05:30`)}` : ""}
                         </SectionTitle>
                         {member.notIncluded ? (
                           <div className="rounded-[10px] p-4" style={{ background: CARD }}>
                             <p className="text-xs font-semibold" style={{ color: TEXT }}>This call type isn&apos;t included in your plan.</p>
                             <p className="text-[11px] mt-1" style={{ color: MUTED }}>Your plan doesn&apos;t include this call type, so its slots can&apos;t be booked.</p>
+                          </div>
+                        ) : managerHasNoSlots && !nothingPublished ? (
+                          <div className="rounded-[10px] p-4" style={{ background: CARD }} role="status">
+                            <p className="text-xs font-semibold" style={{ color: TEXT }}>{activeManager!.name} has no free slots right now.</p>
+                            <p className="text-[11px] mt-1" style={{ color: MUTED }}>Choose another account manager above, or check again later.</p>
                           </div>
                         ) : nothingPublished ? (
                           <div className="rounded-[10px] p-4" style={{ background: CARD }}>
@@ -972,9 +1069,10 @@ export default function SupportCallPanel({
                       </div>
                     </div>
                   </section>
+                  )}
                   {selectedSlot && selectedDate && (
                     <section className="space-y-2">
-                      <SectionTitle icon={<Check size={13} />}>3. Confirm</SectionTitle>
+                      <SectionTitle icon={<Check size={13} />}>{step(3)}. Confirm</SectionTitle>
                       <ConfirmCard
                         key={selectedSlot.id}
                         session={selectedSlot}
