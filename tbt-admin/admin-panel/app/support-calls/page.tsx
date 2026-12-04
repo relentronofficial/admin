@@ -107,7 +107,6 @@ function SessionFormModal({
     if (busy) return;
     if (!form.title.trim()) return toast.error("Title is required");
     if (!form.startsAt) return toast.error("Start date and time are required");
-    if (canPickHost && !form.hostAdminId) return toast.error("Choose who this slot is assigned to");
     const data: SupportSessionInput = {
       category: form.category,
       title: form.title.trim(),
@@ -117,8 +116,8 @@ function SessionFormModal({
       ...(!initial || Number(form.durationMinutes) !== initial.durationMinutes ? { durationMinutes: Number(form.durationMinutes) } : {}),
       capacity: isOneToOne ? 1 : Number(form.capacity),
       meetingUrl: form.meetingUrl.trim() || null,
-      // Only send the assignee when it changed (a booked slot keeps its person).
-      ...(canPickHost && form.hostAdminId && form.hostAdminId !== (initial?.hostAdminId ?? "") ? { hostAdminId: form.hostAdminId } : {}),
+      // A slot keeps its person; the only change is an Admin taking an old unassigned slot for themselves.
+      ...(initial && !initial.hostAdminId && form.hostAdminId ? { hostAdminId: form.hostAdminId } : {}),
     };
     try {
       if (initial) await update.mutateAsync({ id: initial.id, data });
@@ -175,11 +174,10 @@ function SessionFormModal({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <AssigneeField
-              id="sf-host"
-              canPickHost={canPickHost}
               value={form.hostAdminId}
               onChange={(v) => set("hostAdminId", v)}
-              lockedReason={initial && initial.activeBookings > 0 ? "Members booked this slot with this person. Cancel it and publish a new slot to change who hosts." : null}
+              claimable={canPickHost && !!initial && !initial.hostAdminId}
+              lockedReason={initial && !initial.hostAdminId && initial.activeBookings > 0 ? "Members already booked this slot. Cancel it and publish a new slot of your own instead." : null}
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -287,7 +285,7 @@ function BookingsModal({ session, onClose }: { session: SupportSession; onClose:
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ color: badge.color, background: badge.bg }}>
                       {badge.label}
                     </span>
-                    {b.status === "booked" && started && (
+                    {b.status === "booked" && started && session.canManage !== false && (
                       <>
                         <button
                           disabled={mark.isPending}
@@ -622,6 +620,8 @@ export default function SupportCallsPage() {
                 {filteredSessions.map((s) => {
               const cancelled = s.status === "cancelled";
               const upcoming = new Date(s.startsAt).getTime() > Date.now();
+              // Only the slot's own person manages it; everyone else sees it read-only.
+              const mine = s.canManage !== false;
               const isOneToOne = s.capacity === 1;
               return (
                 <div key={s.id} className={cn("bg-[#181818] border border-[#2a2a2a] rounded-xl p-5", cancelled && "opacity-60")}>
@@ -653,7 +653,12 @@ export default function SupportCallsPage() {
                         </p>
                       ) : (
                         <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: "#f59e0b", background: "rgba(245,158,11,0.12)" }} data-testid="slot-assignee">
-                          <UserX size={13} /> Not assigned{s.hostName ? ` (shown as “${s.hostName}”)` : ""} — edit to assign a person
+                          <UserX size={13} /> Not assigned{s.hostName ? ` (shown as “${s.hostName}”)` : ""} — edit to assign it to yourself
+                        </p>
+                      )}
+                      {!mine && (
+                        <p className="text-[11px] text-[#808080]" data-testid="slot-readonly">
+                          View only — only {s.hostName || "the assigned person"} can manage this slot.
                         </p>
                       )}
                       {s.description && <p className="text-[12px] text-[#a0a0a0] line-clamp-2">{s.description}</p>}
@@ -664,7 +669,7 @@ export default function SupportCallsPage() {
                         <div className="text-[10px] uppercase tracking-widest text-[#606060] font-rajdhani">booked</div>
                       </div>
                       <div className="flex flex-col gap-1.5">
-                        {!s.hasMeetingUrl && callWindowOpen(s, nowMs) && (
+                        {mine && !s.hasMeetingUrl && callWindowOpen(s, nowMs) && (
                           <button
                             onClick={() => startCall(s.id, s.title)}
                             disabled={joinAudio.isPending}
@@ -676,17 +681,17 @@ export default function SupportCallsPage() {
                         <button onClick={() => setViewing(s)} className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#a0a0a0] hover:text-white">
                           <Users size={13} /> Bookings
                         </button>
-                        {!cancelled && upcoming && (
+                        {mine && !cancelled && upcoming && (
                           <button onClick={() => setEditing(s)} className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#a0a0a0] hover:text-white">
                             <Edit2 size={13} /> Edit
                           </button>
                         )}
-                        {!cancelled && s.slotStatus !== "completed" && (
+                        {mine && !cancelled && s.slotStatus !== "completed" && (
                           <button onClick={() => doCancel(s)} disabled={cancel.isPending} className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#ef4444] hover:text-red-400 disabled:opacity-50">
                             <Ban size={13} /> Cancel
                           </button>
                         )}
-                        {s.canDelete && (
+                        {mine && s.canDelete && (
                           <button onClick={() => doDelete(s)} disabled={remove.isPending} className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#ef4444] hover:text-red-400 disabled:opacity-50">
                             <Trash2 size={13} /> Remove
                           </button>

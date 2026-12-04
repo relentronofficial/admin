@@ -388,40 +388,52 @@ export function hostRoleLabel(role: string | null | undefined): string | null {
   }
 }
 
-/** super_admin/admin manage every session; mentors and account managers only the slots assigned to them. */
+/**
+ * Who may CHANGE a slot (edit, cancel, delete, mark attendance, answer or
+ * record its call): only the person it is assigned to — Admins and Super
+ * Admins included. Nobody manages or takes over someone else's slot. The one
+ * exception is an old slot assigned to nobody: an Admin / Super Admin may
+ * manage it (and assign it to themselves). Without `session`, says whether the
+ * role may use Support Calls at all.
+ */
 export function canManageSupportSession(
   role: string | null | undefined,
   adminId: string | null | undefined,
   session?: { hostAdminId?: string | null },
 ): boolean {
-  if (!role) return false;
-  if (FULL_ACCESS_ROLES.has(role)) return true;
-  if (!OWN_SLOT_ROLES.has(role) || !adminId) return false;
-  return session === undefined ? true : session.hostAdminId === adminId;
+  if (!isSupportCallHostRole(role) || !adminId) return false;
+  if (session === undefined) return true;
+  if (session.hostAdminId) return session.hostAdminId === adminId;
+  return FULL_ACCESS_ROLES.has(role!);
 }
 
 /**
- * Who a slot is assigned to. Mentors and account managers always get their own
- * slots; an admin assigns any eligible person and, when they pick nobody, the
- * slot is theirs. `candidate` is the chosen person as loaded from the DB.
+ * Who may SEE a slot (session list, its bookings, call history, recordings):
+ * Admins and Super Admins see every slot, read-only unless it is theirs;
+ * Mentors and Account Managers see only their own.
+ */
+export function canViewSupportSession(
+  role: string | null | undefined,
+  adminId: string | null | undefined,
+  session: { hostAdminId?: string | null },
+): boolean {
+  if (!isSupportCallHostRole(role) || !adminId) return false;
+  return FULL_ACCESS_ROLES.has(role!) || session.hostAdminId === adminId;
+}
+
+/**
+ * Who a slot is assigned to: always the person publishing it. Nobody publishes
+ * slots for someone else — each person assigns their own slots.
  */
 export function resolveSlotAssignee(input: {
-  acting: { id: string; role: string; fullName: string; status?: string | null };
+  acting: { id: string; role: string; fullName: string };
   requestedHostId: string | null | undefined;
-  candidate: { id: string; role: string; fullName: string; status?: string | null } | null;
 }): { ok: true; hostAdminId: string; hostName: string } | { ok: false; status: number; message: string } {
-  const { acting, requestedHostId, candidate } = input;
-  if (!isFullAccessRole(acting.role) || !requestedHostId || requestedHostId === acting.id) {
-    return { ok: true, hostAdminId: acting.id, hostName: acting.fullName };
+  const { acting, requestedHostId } = input;
+  if (requestedHostId && requestedHostId !== acting.id) {
+    return { ok: false, status: 403, message: 'You can only publish slots for yourself. Each person assigns their own slots.' };
   }
-  if (!candidate) return { ok: false, status: 400, message: 'The person this slot is assigned to was not found.' };
-  if (!isSupportCallHostRole(candidate.role)) {
-    return { ok: false, status: 400, message: 'Slots can only be assigned to an Admin, Account Manager or Mentor.' };
-  }
-  if (candidate.status && candidate.status !== 'active') {
-    return { ok: false, status: 400, message: `${candidate.fullName} is not an active account.` };
-  }
-  return { ok: true, hostAdminId: candidate.id, hostName: candidate.fullName };
+  return { ok: true, hostAdminId: acting.id, hostName: acting.fullName };
 }
 
 export function isFullAccessRole(role: string | null | undefined): boolean {

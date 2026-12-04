@@ -9,6 +9,7 @@ import {
 import {
   SUPPORT_CALL_CATEGORIES,
   canManageSupportSession,
+  canViewSupportSession,
   canMarkAttendance,
   canChangeSlotTime,
   canDeleteSlot,
@@ -288,7 +289,7 @@ function sfail(reply: FastifyReply, status: number, error: string) {
 
 const ruleFail = (reply: FastifyReply, r: Exclude<RuleResult, { ok: true }>) => sfail(reply, r.status, r.message);
 
-function adminSessionDto(r: any, now = new Date()) {
+function adminSessionDto(r: any, now = new Date(), acting?: ActingAdmin) {
   const s = mapSession(r);
   const active = Number(r.active_count ?? 0);
   const total = Number(r.total_count ?? 0);
@@ -303,6 +304,8 @@ function adminSessionDto(r: any, now = new Date()) {
     totalBookings: total,
     slotStatus: slotStatus(s, active, now),
     canDelete: canDeleteSlot({ totalBookings: total }).ok,
+    /** The acting admin is the slot's person (or it is unassigned and they are an Admin). */
+    canManage: acting ? canManageSupportSession(acting.role, acting.id, { hostAdminId: s.hostAdminId }) : true,
   };
 }
 
@@ -411,24 +414,12 @@ export async function listSupportSessionsHandler(req: FastifyRequest, reply: Fas
     ...vals,
   );
   const now = new Date();
-  return reply.send({ success: true, data: rows.map((r) => adminSessionDto(r, now)), error: null });
+  return reply.send({ success: true, data: rows.map((r) => adminSessionDto(r, now, acting)), error: null });
 }
 
-/**
- * The person a slot is assigned to (see resolveSlotAssignee). Members see this
- * person's name and pick slots by them, so the name is always the account's
- * own name — never free text.
- */
-async function resolveHost(req: FastifyRequest, acting: ActingAdmin, hostAdminId: string | null | undefined) {
-  const wantsOther = isFullAccessRole(acting.role) && !!hostAdminId && hostAdminId !== acting.id;
-  const candidate = wantsOther
-    ? await req.server.prisma.admin.findUnique({ where: { id: hostAdminId! }, select: { id: true, fullName: true, role: true, status: true } })
-    : null;
-  return resolveSlotAssignee({
-    acting,
-    requestedHostId: hostAdminId,
-    candidate: candidate ? { id: candidate.id, fullName: candidate.fullName, role: String(candidate.role), status: candidate.status ? String(candidate.status) : null } : null,
-  });
+/** The person a slot is assigned to: always the person publishing it (see resolveSlotAssignee). */
+function resolveHost(acting: ActingAdmin, hostAdminId: string | null | undefined) {
+  return resolveSlotAssignee({ acting, requestedHostId: hostAdminId });
 }
 
 // POST /api/support-entitlements/sessions — publish one slot.
@@ -465,7 +456,7 @@ async function publishSlots(
     sfail(reply, 400, 'Mentor 1-On-1 sessions have exactly 1 seat');
     return null;
   }
-  const host = await resolveHost(req, acting, d.hostAdminId);
+  const host = resolveHost(acting, d.hostAdminId);
   if (!host.ok) {
     sfail(reply, host.status, host.message);
     return null;
@@ -509,13 +500,18 @@ async function publishSlots(
   return (result.created ?? []).map((r) => adminSessionDto(r));
 }
 
-/** Loads a session the acting admin may manage; replies 404 (also for other mentors' sessions). */
+/**
+ * Loads a session the acting admin may manage (only its assigned person) or,
+ * with `view`, see. Replies 404 for a session they may not see, 403 for one
+ * they may see but not change.
+ */
 async function loadManagedSession(
   reply: FastifyReply,
   db: { $queryRawUnsafe: (q: string, ...v: any[]) => Promise<any> },
   id: string,
   acting: ActingAdmin,
   lock = false,
+  mode: 'manage' | 'view' = 'manage',
 ) {
   if (!UUID_RE.test(id)) {
     sfail(reply, 404, 'Session not found');
@@ -530,8 +526,12 @@ async function loadManagedSession(
     `SELECT ${SESSION_ADMIN_COLUMNS} FROM support_call_sessions s WHERE s.id = $1::uuid`, id,
   )) as any[];
   const row = rows[0];
-  if (!row || !canManageSupportSession(acting.role, acting.id, { hostAdminId: row.host_admin_id })) {
+  if (!row || !canViewSupportSession(acting.role, acting.id, { hostAdminId: row.host_admin_id })) {
     sfail(reply, 404, 'Session not found');
+    return null;
+  }
+  if (mode === 'manage' && !canManageSupportSession(acting.role, acting.id, { hostAdminId: row.host_admin_id })) {
+    sfail(reply, 403, `This slot is assigned to ${row.host_name || 'someone else'}. Only they can manage it.`);
     return null;
   }
   return row;
@@ -568,15 +568,18 @@ export async function updateSupportSessionHandler(req: FastifyRequest<{ Params: 
 
     let hostAdminId: string | null = current.hostAdminId;
     let hostName: string | null = current.hostName;
-    if (isFullAccessRole(acting.role) && d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId) {
-      if (!d.hostAdminId) return sfail(reply, 400, 'Choose the person this slot is assigned to.');
-      if (current.activeBookings > 0) {
-        return sfail(reply, 409, 'Members booked this slot with its current person. Cancel it and publish a new slot for someone else.');
+    // A slot stays with its person. The only change allowed is an Admin taking
+    // an old, unassigned slot for themselves (loadManagedSession already
+    // limited unassigned slots to Admin / Super Admin).
+    if (d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId) {
+      if (current.hostAdminId || d.hostAdminId !== acting.id) {
+        return sfail(reply, 403, 'A slot stays with the person it is assigned to. Only they can manage it.');
       }
-      const host = await resolveHost(req, acting, d.hostAdminId);
-      if (!host.ok) return sfail(reply, host.status, host.message);
-      hostAdminId = host.hostAdminId;
-      hostName = host.hostName;
+      if (current.activeBookings > 0) {
+        return sfail(reply, 409, 'Members already booked this slot. Cancel it and publish a new slot instead.');
+      }
+      hostAdminId = acting.id;
+      hostName = acting.fullName;
     }
     const moved =
       next.startsAt.getTime() !== currentTime.startsAt.getTime() || next.durationMinutes !== currentTime.durationMinutes;
@@ -716,7 +719,7 @@ export async function deleteSupportSessionHandler(req: FastifyRequest<{ Params: 
 export async function listSupportSessionBookingsHandler(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
   const acting = await requireSessionManager(req, reply);
   if (!acting) return;
-  const row = await loadManagedSession(reply, req.server.prisma, req.params.id, acting);
+  const row = await loadManagedSession(reply, req.server.prisma, req.params.id, acting, false, 'view');
   if (!row) return;
   const rows = await req.server.prisma.$queryRawUnsafe<any[]>(
     `SELECT b.id, b.status, b.booked_at, b.cancelled_at, b.member_id, b.coin_cost,
@@ -860,7 +863,7 @@ export async function listCallHistoryHandler(req: FastifyRequest, reply: Fastify
   );
   const sessions = sessionRows
     .map((r) => mapSession(r))
-    .filter((s) => canManageSupportSession(acting.role, acting.id, { hostAdminId: s.hostAdminId ?? null }));
+    .filter((s) => canViewSupportSession(acting.role, acting.id, { hostAdminId: s.hostAdminId ?? null }));
   if (!sessions.length) return reply.send({ success: true, data: [], error: null });
   const ids = sessions.map((s) => s.id);
 
@@ -1006,7 +1009,7 @@ export async function getCallRecordingUrlHandler(req: FastifyRequest<{ Params: {
      JOIN support_call_sessions s ON s.id = r.session_id WHERE r.id = $1::uuid`, req.params.recId,
   );
   const r = rows[0];
-  if (!r || !canManageSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) return sfail(reply, 404, 'Recording not found');
+  if (!r || !canViewSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) return sfail(reply, 404, 'Recording not found');
   if (!r.object_key || r.status === 'failed' || r.status === 'starting') return sfail(reply, 404, 'This recording has no audio file.');
   if (!recordingsConfigured()) return sfail(reply, 503, 'Recording storage is not available right now.');
   const url = await recordingPlaybackUrl(r.object_key);
@@ -1033,8 +1036,11 @@ export async function markSupportBookingHandler(req: FastifyRequest<{ Params: { 
       req.params.id,
     );
     const r = rows[0];
-    if (!r || !canManageSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) {
+    if (!r || !canViewSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) {
       return sfail(reply, 404, 'Booking not found');
+    }
+    if (!canManageSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) {
+      return sfail(reply, 403, 'Only the person this slot is assigned to can mark attendance.');
     }
     const rule = canMarkAttendance({ bookingStatus: r.booking_status, session: mapSession(r), now: new Date() });
     if (!rule.ok) return sfail(reply, rule.status, rule.message);
