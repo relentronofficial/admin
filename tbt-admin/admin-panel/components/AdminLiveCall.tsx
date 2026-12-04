@@ -17,6 +17,7 @@ import {
   Bell, Plus, X, Send, HelpCircle, Check, EyeOff, Mic2, LayoutGrid, ArrowLeftToLine,
 } from "lucide-react";
 import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { CallMemberSidebar, OpenMemberPanelButton, callMembers } from "@/components/calls/CallMemberSidebar";
 import { MiniCallStage } from "@/components/calls/MiniCallStage";
 import { getAdminSocket } from "@/lib/socket/client";
 import toast from "react-hot-toast";
@@ -97,7 +98,7 @@ function ConfirmEndModal({ onConfirm, onCancel, isPending }: { onConfirm: () => 
 
 // ── Participants panel (must be inside LiveKitRoom) ────────────────────────────
 
-function ParticipantsPanel({ liveCallId, onClose }: { liveCallId: string; onClose: () => void }) {
+function ParticipantsPanel({ liveCallId, onClose, onOpenProfile }: { liveCallId: string; onClose: () => void; onOpenProfile: (m: { id: string; name: string }) => void }) {
   const participants = useParticipants();
   const muteParticipant = useMuteParticipant();
   const removeParticipant = useRemoveParticipant();
@@ -127,7 +128,19 @@ function ParticipantsPanel({ liveCallId, onClose }: { liveCallId: string; onClos
                 {(p.name ?? p.identity).slice(0, 1).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm truncate" style={{ color: "#f0f0f0" }}>{p.name ?? p.identity}</p>
+                {!isHost && callMembers([{ identity: p.identity, name: p.name }]).length ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile(callMembers([{ identity: p.identity, name: p.name }])[0])}
+                    className="text-sm truncate text-left hover:underline max-w-full block"
+                    style={{ color: "#f0f0f0" }}
+                    title="Show this member's details"
+                  >
+                    {p.name ?? p.identity}
+                  </button>
+                ) : (
+                  <p className="text-sm truncate" style={{ color: "#f0f0f0" }}>{p.name ?? p.identity}</p>
+                )}
                 {isHost && <span className="text-[10px] font-bold uppercase" style={{ color: "#dc2626" }}>You (Host)</span>}
                 {isPromoted && <span className="text-[10px] font-bold uppercase" style={{ color: "#f59e0b" }}>Co-host</span>}
               </div>
@@ -620,6 +633,8 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
   const [isLocked, setIsLocked] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [raisedHands, setRaisedHands] = useState<RaisedHand[]>([]);
+  // A participant picked from the People panel: their details show beside the call.
+  const [profile, setProfile] = useState<{ id: string; name: string } | null>(null);
   const handleRecording = useCallback((v: boolean) => setIsRecording(v), []);
 
   const leftByChoiceRef = useRef(false);
@@ -785,7 +800,13 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
         style={{ background: "#0a0a0a" }}
         lkTheme
         status={<span style={{ color: "#f87171" }}>{isRecording ? "● REC" : "● LIVE"}</span>}
+        miniActions={profile ? <OpenMemberPanelButton /> : undefined}
       >
+        <CallMemberSidebar
+          members={profile ? [profile] : []}
+          selectedId={profile?.id ?? null}
+          context={`call:live-host:${liveCallId}`}
+        >
         {/* Top bar — outside LiveKitRoom */}
         <div
           className="shrink-0 flex items-center gap-1.5 px-4"
@@ -905,7 +926,7 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
               >
                 {sidePanel === "chat" && <AdminChatPanel onClose={() => setSidePanel(null)} />}
                 {sidePanel === "participants" && (
-                  <ParticipantsPanel liveCallId={liveCallId} onClose={() => setSidePanel(null)} />
+                  <ParticipantsPanel liveCallId={liveCallId} onClose={() => setSidePanel(null)} onOpenProfile={setProfile} />
                 )}
                 {sidePanel === "polls" && (
                   <AdminPollPanel liveCallId={liveCallId} onClose={() => setSidePanel(null)} />
@@ -929,6 +950,7 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
             </div>
           </LiveKitRoom>
         </div>
+        </CallMemberSidebar>
       </CallWindow>
     </>
   );

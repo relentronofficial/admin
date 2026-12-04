@@ -322,9 +322,15 @@ export async function adminGetHostTokenHandler(req: FastifyRequest<{ Params: { i
     req.server.io.to('admin').emit('admin:onboarding_meeting_started', { meetingId: meeting.id });
   }
 
+  // The meeting's members, for the Member 360 panel beside the call.
+  const memberRows = await req.server.prisma.onboardingMeetingParticipant.findMany({
+    where: { meetingId: meeting.id, memberId: { not: null } },
+    select: { member: { select: { id: true, firstName: true, lastName: true } } },
+  }).catch(() => []);
+  const members = memberRows.filter((r) => r.member).map((r) => ({ id: r.member!.id, name: [r.member!.firstName, r.member!.lastName].filter(Boolean).join(' ') }));
   return reply.send({
     success: true,
-    data: { token, wsUrl: env.LIVEKIT_WS_URL, roomName: onboardingRoomName(meeting.id), startedAt, title: meeting.title },
+    data: { token, wsUrl: env.LIVEKIT_WS_URL, roomName: onboardingRoomName(meeting.id), startedAt, title: meeting.title, members },
     error: null,
   });
 }

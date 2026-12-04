@@ -4,7 +4,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { Briefcase, ChevronRight, CheckCircle2 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { useMyWorkspaceCalls, useMyWorkspaceSummary } from "@/lib/hooks/useTbt";
+import { useMyFollowUps, useMyWorkspaceCalls, useMyWorkspaceSummary, useUpdateMemberFollowUp } from "@/lib/hooks/useTbt";
 import { Card, EmptyState, ErrorState, LoadingRow, Pill, StatTile, WorkspaceHeader, humanize } from "@/components/my-workspace/WorkspaceUi";
 import { cn } from "@/lib/utils";
 
@@ -104,6 +104,8 @@ export default function MyWorkspacePage() {
             </Card>
           </div>
 
+          <FollowUpsCard />
+
           {(c.team ?? 0) > 0 && (
             <p className="mt-4 text-[12px] text-[#808080]">
               {c.team} admin{c.team === 1 ? " reports" : "s report"} to you — see <Link href="/my-workspace/team" className="text-[#f0f0f0] underline-offset-2 hover:underline">My Team</Link>.
@@ -112,5 +114,44 @@ export default function MyWorkspacePage() {
         </>
       )}
     </DashboardLayout>
+  );
+}
+
+/** Follow-ups the admin wrote down on member calls (Member 360 notes). */
+function FollowUpsCard() {
+  const { data } = useMyFollowUps();
+  const update = useUpdateMemberFollowUp();
+  const items = data ?? [];
+  if (items.length === 0) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <Card className="mt-4">
+      <div className="px-5 py-4 border-b border-[#2a2a2a]">
+        <h2 className="text-[13px] font-bold uppercase tracking-widest font-rajdhani text-[#f0f0f0]">My follow-ups ({items.length})</h2>
+      </div>
+      <ul>
+        {items.map((f) => (
+          <li key={f.id} className="px-5 py-3 border-b border-[#222] last:border-0 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => update.mutate({ id: f.id, done: true })}
+              aria-label="Mark done"
+              className="w-5 h-5 rounded border border-[#525252] hover:border-[#22c55e] flex items-center justify-center shrink-0"
+            >
+              <CheckCircle2 size={12} className="text-[#525252]" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] text-[#f0f0f0] truncate">{f.text}</p>
+              <p className="text-[11px] text-[#808080] truncate">
+                <Link href={`/members/${f.memberId}`} className="hover:underline">{f.memberName ?? "Member"}</Link>
+                {f.dueDate ? ` · due ${format(new Date(f.dueDate), "d MMM")}` : ""}
+              </p>
+            </div>
+            {f.dueDate && f.dueDate < today && <Pill tone="red">Overdue</Pill>}
+            {f.dueDate === today && <Pill tone="amber">Today</Pill>}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

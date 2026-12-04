@@ -6,7 +6,7 @@
 // The host waits for the booked member(s), then a call timer runs.
 // Once connected the call can be minimized to a floating window and keeps
 // going while the admin uses the rest of the panel (see CallDock).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useIsRecording,
   LiveKitRoom,
@@ -21,6 +21,7 @@ import {
 import { ConnectionState, type Participant } from "livekit-client";
 import { Circle, Mic, MicOff, PhoneOff, Square } from "lucide-react";
 import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { CallMemberSidebar, OpenMemberPanelButton, callMembers } from "@/components/calls/CallMemberSidebar";
 import { toast } from "react-hot-toast";
 import apiClient from "@/lib/api/apiClient";
 import {
@@ -45,6 +46,8 @@ export interface AudioCallJoin {
   legId?: string | null;
   /** Recording to private storage is available on this server. */
   canRecord?: boolean;
+  /** Booked members (id + name), for the member panel beside the call. */
+  members?: Array<{ id: string; name: string }>;
 }
 
 const BG = "linear-gradient(180deg, #0b3d36 0%, #062a25 55%, #041c19 100%)";
@@ -309,6 +312,8 @@ export function AdminSupportAudioCall({
   const [busy, setBusy] = useState(false);
   const [call, setCall] = useState<Connected | null>(null);
   const autoStarted = useRef(false);
+  // The member panel shows once the call is joined (the join names the booked members).
+  const members = useMemo(() => (call ? callMembers(call.join.members) : []), [call]);
 
   const onJoin = async (prefs: CallDevicePrefs, micOn: boolean) => {
     if (busy) return;
@@ -332,14 +337,23 @@ export function AdminSupportAudioCall({
   }, []);
 
   return (
-    <CallWindow label="Voice call" canMinimize={!!call} className="overflow-y-auto" fullZIndex={10000} style={{ background: BG }}>
-      {call ? (
-        <InRoom call={call} onClose={onClose} />
-      ) : skipCheck ? (
-        <div className="h-full flex items-center justify-center text-white/80 text-sm">Connecting…</div>
-      ) : (
-        <PreCallCheck title={title} peerName={peerName} busy={busy} onJoin={onJoin} onCancel={onClose} />
-      )}
+    <CallWindow
+      label="Voice call"
+      canMinimize={!!call}
+      className="overflow-y-auto"
+      fullZIndex={10000}
+      style={{ background: BG }}
+      miniActions={members.length ? <OpenMemberPanelButton /> : undefined}
+    >
+      <CallMemberSidebar members={members} context={`call:support-session:${call?.join.sessionId ?? ""}`} sessionId={call?.join.sessionId ?? null}>
+        {call ? (
+          <InRoom call={call} onClose={onClose} />
+        ) : skipCheck ? (
+          <div className="h-full flex items-center justify-center text-white/80 text-sm">Connecting…</div>
+        ) : (
+          <PreCallCheck title={title} peerName={peerName} busy={busy} onJoin={onJoin} onCancel={onClose} />
+        )}
+      </CallMemberSidebar>
     </CallWindow>
   );
 }

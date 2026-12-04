@@ -248,9 +248,9 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   }
 
   // Bookings
-  if (q.startsWith('SELECT m.first_name, m.last_name FROM support_call_bookings b JOIN members m')) {
+  if (q.startsWith('SELECT m.id, m.first_name, m.last_name FROM support_call_bookings b JOIN members m')) {
     return db.bookings.filter((b) => b.sessionId === a[0] && (b.status === 'booked' || b.status === 'attended'))
-      .map(() => ({ first_name: 'Test', last_name: 'Member' }));
+      .map((b) => ({ id: b.memberId, first_name: 'Test', last_name: 'Member' }));
   }
   if (q.startsWith("SELECT COUNT(*)::int AS n FROM support_call_bookings WHERE session_id = $1::uuid AND status <> 'cancelled'")) {
     return [{ n: db.bookings.filter((b) => b.sessionId === a[0] && b.status !== 'cancelled').length }];

@@ -469,6 +469,7 @@ export default function SupportCallsPage() {
       sessionId: r.sessionId,
       legId: r.legId,
       canRecord: r.canRecord,
+      members: r.members ?? [],
     };
   }, [joinAudio]);
 

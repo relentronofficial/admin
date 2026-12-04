@@ -3321,6 +3321,8 @@ export interface SupportSessionAudioJoin {
   startsAt: string;
   endsAt: string;
   memberNames: string[];
+  /** Booked members (id + name), for the member panel. */
+  members?: Array<{ id: string; name: string }>;
   legId: string | null;
   recordingId: string | null;
   canRecord: boolean;
@@ -3343,6 +3345,8 @@ export interface IncomingSupportCall {
   endsAt: string;
   hostAdminId: string | null;
   memberNames: string[];
+  /** Waiting members (id + name), for the member panel. */
+  members?: Array<{ id: string; name: string }>;
   waitingSince: string | null;
 }
 
@@ -3428,3 +3432,113 @@ export async function getSupportCallRecordingUrl(recordingId: string): Promise<s
   const res: any = await apiClient.get(`/api/support-entitlements/calls/recordings/${recordingId}/url`);
   return res?.data?.url as string;
 }
+
+// ── Member 360 (MEMBER_CALL_PROFILE_SPECKIT.md) ──────────────────────────────
+// The panel beside an admin's call screen and the Overview tab of /members/:id.
+
+export interface MemberOverviewOptions {
+  /** Where it is shown, for the view log: "page" or "call:<call id>". */
+  context?: string;
+  /** The support session being taken, so "since your last call" skips it. */
+  sessionId?: string | null;
+}
+
+export const useMemberOverview = (memberId: string | null | undefined, opts: MemberOverviewOptions = {}) =>
+  useQuery({
+    queryKey: ['member-overview', memberId, opts.sessionId ?? null],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/api/members/${memberId}/overview`, {
+        params: { context: opts.context ?? 'page', sessionId: opts.sessionId ?? undefined },
+      });
+      return res?.data ?? null;
+    },
+    enabled: !!memberId,
+    staleTime: 60_000,
+    retry: (count, err: any) => count < 1 && ![403, 404].includes(err?.status ?? err?.response?.status),
+  });
+
+/** Reload the overview, skipping the server's 60-second cache. */
+export async function fetchFreshMemberOverview(memberId: string, opts: MemberOverviewOptions = {}) {
+  const res: any = await apiClient.get(`/api/members/${memberId}/overview`, {
+    params: { context: opts.context ?? 'page', sessionId: opts.sessionId ?? undefined, fresh: '1' },
+  });
+  return res?.data ?? null;
+}
+
+export const useRevealMemberContact = (memberId: string) =>
+  useMutation({
+    mutationFn: async (context: string) => {
+      const res: any = await apiClient.post(`/api/members/${memberId}/reveal-contact`, { context });
+      return res?.data as { email: string | null; phone: string | null; alternatePhone: string | null };
+    },
+  });
+
+export interface MemberCallNote { id: string; context: string; body: string; adminId: string | null; adminName: string | null; createdAt: string; updatedAt: string }
+export interface MemberFollowUp { id: string; memberId: string; memberName: string | null; text: string; context: string | null; dueDate: string | null; doneAt: string | null; adminId: string | null; adminName: string | null; createdAt: string }
+
+export const useMemberCallNotes = (memberId: string | null | undefined) =>
+  useQuery({
+    queryKey: ['member-call-notes', memberId],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/api/members/${memberId}/call-notes`);
+      return res?.data as { notes: MemberCallNote[]; followUps: MemberFollowUp[]; myAdminId: string };
+    },
+    enabled: !!memberId,
+  });
+
+export const useSaveMemberCallNote = (memberId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { context: string; body: string }) => {
+      const res: any = await apiClient.put(`/api/members/${memberId}/call-notes`, body);
+      return res?.data as MemberCallNote;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['member-call-notes', memberId] }),
+  });
+};
+
+export const useCreateMemberFollowUp = (memberId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { text: string; dueDate?: string | null; context?: string }) => {
+      const res: any = await apiClient.post(`/api/members/${memberId}/follow-ups`, body);
+      return res?.data as MemberFollowUp;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['member-call-notes', memberId] });
+      qc.invalidateQueries({ queryKey: ['my-follow-ups'] });
+    },
+  });
+};
+
+export const useUpdateMemberFollowUp = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, done }: { id: string; done: boolean }) => {
+      const res: any = await apiClient.patch(`/api/members/follow-ups/${id}`, { done });
+      return res?.data as MemberFollowUp;
+    },
+    onSuccess: (f) => {
+      qc.invalidateQueries({ queryKey: ['member-call-notes', f?.memberId] });
+      qc.invalidateQueries({ queryKey: ['my-follow-ups'] });
+    },
+  });
+};
+
+export const useMyFollowUps = () =>
+  useQuery({
+    queryKey: ['my-follow-ups'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/members/follow-ups/mine');
+      return (res?.data ?? []) as MemberFollowUp[];
+    },
+    staleTime: 60_000,
+  });
+
+export const useMemberBrief = (memberId: string) =>
+  useMutation({
+    mutationFn: async (body: { context?: string; sessionId?: string | null }) => {
+      const res: any = await apiClient.post(`/api/members/${memberId}/brief`, body);
+      return res?.data as { brief: string; remainingToday: number };
+    },
+  });

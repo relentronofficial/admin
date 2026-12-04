@@ -207,8 +207,11 @@ export function CallWindow({
   canMinimize = true,
   fullZIndex = 9999,
   lkTheme = false,
+  miniActions,
   children,
 }: {
+  /** Extra buttons for the minimized window's drag bar (e.g. open the member panel). */
+  miniActions?: ReactNode;
   /** Sets LiveKit's default theme on the frame (for LiveKit's own components inside). */
   lkTheme?: boolean;
   label: string;
@@ -271,6 +274,7 @@ export function CallWindow({
           <GripHorizontal size={14} className="shrink-0 opacity-60" aria-hidden />
           <span className="flex-1 min-w-0 truncate text-[12px] font-semibold">{win.title || label}</span>
           {status && <span className="shrink-0 text-[10px] font-mono opacity-80">{status}</span>}
+          {miniActions}
           <button
             type="button"
             onClick={win.expand}
