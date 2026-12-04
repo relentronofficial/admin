@@ -14,6 +14,8 @@ export interface HealthInput {
   daysSinceActive: number | null;
   /** Days with activity in the last 14 days (0–14). */
   activeDaysLast14: number;
+  /** Days since the member joined; null = unknown. A newer member is scored over the days they have had. */
+  daysSinceJoined?: number | null;
   /** Days since the last lesson was completed; null = never. */
   daysSinceLesson: number | null;
   /** Enrolled in at least one course or workshop. */
@@ -38,8 +40,15 @@ export interface HealthResult {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function computeMemberHealth(h: HealthInput): HealthResult {
-  let score = Math.round((Math.max(0, Math.min(14, h.activeDaysLast14)) / 14) * 100);
+  // Scored over the last 14 days, or since joining when that is shorter.
+  const window = h.daysSinceJoined == null ? 14 : Math.max(1, Math.min(14, h.daysSinceJoined + 1));
+  const activeDays = Math.max(0, Math.min(window, h.activeDaysLast14));
+  let score = Math.round((activeDays / window) * 100);
   const reasons: { text: string; weight: number }[] = [];
+  // Low activity lowers the score; say so, so a low score never comes without a reason.
+  if (window >= 7 && activeDays / window < 0.4 && h.daysSinceActive !== null && h.daysSinceActive < 7) {
+    reasons.push({ text: `Active on only ${activeDays} of the last ${plural(window, 'day')}`, weight: 0 });
+  }
 
   if (h.daysSinceActive === null) reasons.push({ text: 'Never active on the app', weight: 40 });
   else if (h.daysSinceActive >= 7) reasons.push({ text: `Not active for ${plural(h.daysSinceActive, 'day')}`, weight: h.daysSinceActive >= 14 ? 40 : 25 });

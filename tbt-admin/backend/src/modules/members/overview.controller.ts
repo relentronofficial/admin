@@ -465,6 +465,7 @@ export async function buildMemberOverview(req: FastifyRequest, memberId: string,
   const health = computeMemberHealth({
     daysSinceActive: daysSince(header.lastActiveAt, now),
     activeDaysLast14: heat ? heat.days.slice(-14).filter((d) => d.minutes > 0).length : 0,
+    daysSinceJoined: daysSince(header.joinedAt, now),
     daysSinceLesson: daysSince(lastLessonAt, now),
     enrolled: coursesList.length > 0 || (ok(workshops) && workshops.length > 0),
     rejectedTasks30d: tk?.rejectedLast30Days ?? 0,
