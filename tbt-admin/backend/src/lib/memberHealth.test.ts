@@ -28,4 +28,14 @@ describe('computeMemberHealth', () => {
     const r = computeMemberHealth({ ...base, daysSinceActive: null, activeDaysLast14: 0, enrolled: false, daysSinceLesson: null });
     expect(r).toMatchObject({ level: 'at_risk', reasons: ['Never active on the app'] });
   });
+
+  it('a new member is scored over the days since joining', () => {
+    expect(computeMemberHealth({ ...base, activeDaysLast14: 2, daysSinceJoined: 1 })).toMatchObject({ level: 'on_track', score: 100, reasons: [] });
+  });
+
+  it('a low score always comes with a reason', () => {
+    const r = computeMemberHealth({ ...base, daysSinceActive: 1, activeDaysLast14: 2, daysSinceJoined: 60 });
+    expect(r.level).toBe('at_risk');
+    expect(r.reasons).toEqual(['Active on only 2 of the last 14 days']);
+  });
 });
