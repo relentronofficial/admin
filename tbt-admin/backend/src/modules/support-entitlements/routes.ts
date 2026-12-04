@@ -14,6 +14,7 @@ import {
   publishSupportSlotsHandler,
   listSupportSessionBookingsHandler,
   joinSupportSessionAudioHandler,
+  listIncomingSupportCallsHandler,
   markSupportBookingHandler,
   listCallCoinPricingHandler,
   updateCallCoinPricingHandler,
@@ -42,5 +43,6 @@ export async function supportEntitlementsRoutes(fastify: FastifyInstance) {
   fastify.delete('/sessions/:id', deleteSupportSessionHandler);
   fastify.get('/sessions/:id/bookings', listSupportSessionBookingsHandler);
   fastify.post('/sessions/:id/join', joinSupportSessionAudioHandler);
+  fastify.get('/calls/incoming', listIncomingSupportCallsHandler);
   fastify.put('/bookings/:id/status', markSupportBookingHandler);
 }

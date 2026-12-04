@@ -3324,3 +3324,29 @@ export const useJoinSupportSessionAudio = () =>
       return res?.data as SupportSessionAudioJoin;
     },
   });
+
+/** In-app voice calls a member is waiting on (no host in the room yet). Polled by the global ringer. */
+export interface IncomingSupportCall {
+  sessionId: string;
+  title: string;
+  category: SupportCallCategory;
+  startsAt: string;
+  endsAt: string;
+  hostAdminId: string | null;
+  memberNames: string[];
+  waitingSince: string | null;
+}
+
+export const useIncomingSupportCalls = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['support-calls-incoming'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/support-entitlements/calls/incoming');
+      return (res?.data ?? []) as IncomingSupportCall[];
+    },
+    enabled,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: true,
+    staleTime: 0,
+    retry: false,
+  });

@@ -56,3 +56,60 @@ export async function mintSupportCallAudioToken(
   });
   return { mode: 'audio', token: await at.toJwt(), wsUrl: env.LIVEKIT_WS_URL, roomName };
 }
+
+export async function getSupportCallRoomService(env: Required<LiveKitEnv>) {
+  const { RoomServiceClient } = await import('livekit-server-sdk');
+  return new RoomServiceClient(env.LIVEKIT_WS_URL.replace(/^wss?:\/\//, 'https://'), env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET);
+}
+
+export interface RoomPerson {
+  identity: string;
+  name?: string;
+  /** Unix seconds (LiveKit ParticipantInfo.joinedAt). */
+  joinedAt?: number | bigint;
+}
+
+export interface IncomingSupportCall {
+  sessionId: string;
+  title: string;
+  category: string;
+  startsAt: string;
+  endsAt: string;
+  hostAdminId: string | null;
+  memberNames: string[];
+  /** When the first member still in the room joined (ISO). */
+  waitingSince: string | null;
+}
+
+/**
+ * A call is "incoming" for the host side while at least one booked member is
+ * in the session's room and no host has picked up yet. Pure: callers pass the
+ * room members they read from LiveKit.
+ */
+export function incomingCalls(
+  sessions: Array<{ id: string; title: string; category: string; startsAt: Date; endsAt: Date; hostAdminId: string | null }>,
+  peopleBySession: Map<string, RoomPerson[]>,
+): IncomingSupportCall[] {
+  const out: IncomingSupportCall[] = [];
+  for (const s of sessions) {
+    const people = peopleBySession.get(s.id) ?? [];
+    const members = people.filter((p) => p.identity.startsWith('member:'));
+    const hostIn = people.some((p) => p.identity.startsWith('host:'));
+    if (members.length === 0 || hostIn) continue;
+    const firstJoin = members.reduce<number | null>((min, p) => {
+      const t = p.joinedAt == null ? null : Number(p.joinedAt);
+      return t && (min == null || t < min) ? t : min;
+    }, null);
+    out.push({
+      sessionId: s.id,
+      title: s.title,
+      category: s.category,
+      startsAt: s.startsAt.toISOString(),
+      endsAt: s.endsAt.toISOString(),
+      hostAdminId: s.hostAdminId,
+      memberNames: members.map((m) => m.name || 'Member'),
+      waitingSince: firstJoin ? new Date(firstJoin * 1000).toISOString() : null,
+    });
+  }
+  return out.sort((a, b) => (a.waitingSince ?? '').localeCompare(b.waitingSince ?? ''));
+}
