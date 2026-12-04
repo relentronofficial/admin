@@ -1,4 +1,5 @@
 import apiClient from "../client";
+import { apiBase } from "../base";
 import type { ApiResponse } from "@/types";
 
 /** The six Expert Support Call categories (backend support_usage types). */
@@ -71,6 +72,9 @@ export type SupportCallJoin =
       hostName: string | null;
       startsAt: string;
       endsAt: string;
+      /** Call-history leg for this join; closed when the member hangs up. */
+      legId: string | null;
+      bookingId: string;
     };
 
 export interface SupportCallHistoryItem {
@@ -152,6 +156,24 @@ export const supportCallsService = {
   join: (bookingId: string) =>
     apiClient.get<never, ApiResponse<SupportCallJoin>>(
       `/api/user/support-calls/bookings/${bookingId}/join`,
+    ),
+
+  /** The member hung up. `keepalive` lets it finish while the tab closes. */
+  endLeg: (legId: string, reason: string, keepalive = false) =>
+    keepalive
+      ? fetch(`${apiBase()}/api/user/support-calls/legs/${legId}/end`, {
+          method: "POST",
+          credentials: "include",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        }).then(() => undefined)
+      : apiClient.post(`/api/user/support-calls/legs/${legId}/end`, { reason }).then(() => undefined),
+
+  /** Rang for a minute with nobody picking up: alert the team. */
+  reportMissed: (bookingId: string) =>
+    apiClient.post<never, ApiResponse<{ alerted: boolean; alreadyAlerted?: boolean; reason?: string }>>(
+      `/api/user/support-calls/bookings/${bookingId}/missed`,
     ),
 
   buyExtra: (params: { category: SupportCallCategory; quantity: number; expectedCoinCostEach: number }) =>

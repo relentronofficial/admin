@@ -82,6 +82,8 @@ import {
   SESSION_COLUMNS,
 } from '../../lib/supportCallData.js';
 import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity } from '../../lib/supportCallAudio.js';
+import { closeLeg, maybeSendUsageAlert, openLeg, openLegs, raiseMissedCall } from '../../lib/supportCallVoice.js';
+import { canRaiseMissedCall } from '../../lib/supportCallHistory.js';
 import {
   getCourseLifelines,
   consumeCourseLifeline,
@@ -7806,6 +7808,14 @@ export async function joinSupportCallHandler(request: FastifyRequest, reply: Fas
     ttlSeconds: (sessionEndsAt(s).getTime() - now.getTime()) / 1000 + 30 * 60,
   });
 
+  // Call history: one leg per join. Never blocks the call if it fails.
+  let legId: string | null = null;
+  try {
+    legId = await openLeg(request.server.prisma as any, { sessionId: s.id, kind: 'member', personId: memberId, name: memberName });
+  } catch (err) {
+    request.log.warn({ err, sessionId: s.id }, 'support call leg open failed');
+  }
+
   // Ring the host: the admin panel shows "<member> is waiting on the call".
   try {
     request.server.io?.to('admin').emit('admin:support_call_waiting', {
@@ -7819,12 +7829,68 @@ export async function joinSupportCallHandler(request: FastifyRequest, reply: Fas
 
   return ok(reply, {
     ...audio,
+    legId,
+    bookingId: id,
     sessionId: s.id,
     title: s.title,
     hostName: s.hostName ?? null,
     startsAt: s.startsAt.toISOString(),
     endsAt: sessionEndsAt(s).toISOString(),
   });
+}
+
+// POST /api/user/support-calls/legs/:legId/end — the member hung up (call history).
+export async function endSupportCallLegHandler(request: FastifyRequest, reply: FastifyReply) {
+  const memberId = request.memberId!;
+  const { legId } = request.params as { legId: string };
+  if (!UUID_RE.test(legId)) return fail(reply, 404, 'Call not found');
+  const reason = String((request.body as any)?.reason ?? 'hangup');
+  const closed = await closeLeg(request.server.prisma as any, { legId, kind: 'member', personId: memberId, reason });
+  if (closed) void maybeSendUsageAlert(request.server);
+  return ok(reply, { closed });
+}
+
+// POST /api/user/support-calls/bookings/:id/missed — the member has rung for a
+// minute and nobody picked up: alert the team once and tell the member.
+export async function reportMissedSupportCallHandler(request: FastifyRequest, reply: FastifyReply) {
+  const memberId = request.memberId!;
+  const { id } = request.params as { id: string };
+  if (!UUID_RE.test(id)) return fail(reply, 404, 'Booking not found');
+  const db = request.server.prisma;
+
+  const rows = await db.$queryRawUnsafe<any[]>(
+    `SELECT b.status AS booking_status, ${SESSION_COLUMNS}
+     FROM support_call_bookings b JOIN support_call_sessions s ON s.id = b.session_id
+     WHERE b.id = $1::uuid AND b.member_id = $2::uuid`,
+    id, memberId,
+  );
+  if (!rows[0]) return fail(reply, 404, 'Booking not found');
+  const s = mapSession(rows[0]);
+  const now = new Date();
+  const state = joinState({ bookingStatus: rows[0].booking_status, session: s, hasMeetingUrl: false, inAppAudio: true, now });
+  if (!state.ok) return ruleFail(reply, { status: 403, code: state.reason, message: state.message });
+
+  const legs = await openLegs(db as any, s.id);
+  const mine = legs.filter((l) => l.kind === 'member' && l.person_id === memberId);
+  const memberJoinedAt = mine.length ? new Date(Math.min(...mine.map((l) => new Date(l.joined_at).getTime()))) : null;
+  const hostOnCall = legs.some((l) => l.kind === 'host');
+  if (!canRaiseMissedCall({ memberJoinedAt, hostOnCall, now })) {
+    return ok(reply, { alerted: false, reason: hostOnCall ? 'host_on_call' : 'too_early' });
+  }
+
+  const member = await db.member.findUnique({ where: { id: memberId }, select: { firstName: true, lastName: true } });
+  const memberName = [member?.firstName, member?.lastName].filter(Boolean).join(' ') || 'Member';
+  const alerted = await raiseMissedCall(request.server, {
+    sessionId: s.id,
+    memberId,
+    memberName,
+    title: s.title,
+    category: s.category,
+    startsAt: s.startsAt,
+    hostAdminId: s.hostAdminId ?? null,
+    waitedSeconds: (now.getTime() - memberJoinedAt!.getTime()) / 1000,
+  });
+  return ok(reply, { alerted: true, alreadyAlerted: !alerted });
 }
 
 // POST /api/user/support-calls/buy — pre-purchase N extra call slots with TBT coins.

@@ -3021,6 +3021,50 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       `CREATE INDEX IF NOT EXISTS idx_sccp_member ON support_call_coin_purchases(member_id)`
     ).catch(() => {});
 
+    // In-app support voice calls (2026-12-04): call history, missed-call alerts,
+    // recordings and the monthly usage alert. A "leg" is one person's time on a
+    // session's call, from joining to hanging up (lib/supportCallHistory.ts).
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS support_call_legs (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        session_id  UUID NOT NULL REFERENCES support_call_sessions(id) ON DELETE CASCADE,
+        kind        VARCHAR(10) NOT NULL CHECK (kind IN ('member', 'host')),
+        person_id   UUID NOT NULL,
+        name        VARCHAR(200),
+        joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        left_at     TIMESTAMPTZ,
+        end_reason  VARCHAR(30)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_scl_session ON support_call_legs(session_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_scl_joined ON support_call_legs(joined_at)`,
+      `CREATE TABLE IF NOT EXISTS support_call_missed (
+        id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        session_id     UUID NOT NULL REFERENCES support_call_sessions(id) ON DELETE CASCADE,
+        member_id      UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        waited_seconds INT NOT NULL DEFAULT 0,
+        alerted_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (session_id, member_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS support_call_recordings (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        session_id  UUID NOT NULL REFERENCES support_call_sessions(id) ON DELETE CASCADE,
+        egress_id   VARCHAR(100) UNIQUE,
+        object_key  TEXT NOT NULL,
+        started_by  UUID,
+        started_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        stopped_at  TIMESTAMPTZ,
+        status      VARCHAR(20) NOT NULL DEFAULT 'recording'
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_scr_session ON support_call_recordings(session_id)`,
+      `CREATE TABLE IF NOT EXISTS support_call_settings (
+        key        VARCHAR(60) PRIMARY KEY,
+        value      JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ]) {
+      await prisma.$executeRawUnsafe(sql).catch((err) => fastify.log.error({ err }, '[support-calls] voice-call DDL failed'));
+    }
+
     // ── Admin-configurable Weekly Activity Graph (2026-10-17) ───────────────
     // Per-program weeks (X axis) and milestones (Y axis), plus admin-recorded
     // member milestone achievements (the only way a revenue milestone is ever

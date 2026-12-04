@@ -84,6 +84,8 @@ interface Store {
   pricing: Record<string, number | null>;
   packages: Array<{ id: string; label: string; coins: number; price_inr: number; is_active: boolean; sort_order: number }>;
   coinOrders: Array<{ id: string; memberId: string; rzpOrderId: string; packageId: string | null; coins: number; amountPaise: number; status: string; paymentId: string | null }>;
+  legs: Array<{ id: string; sessionId: string; kind: string; personId: string; name: string; joinedAt: Date; leftAt: Date | null; endReason: string | null }>;
+  missed: Array<{ sessionId: string; memberId: string; waitedSeconds: number }>;
 }
 let db: Store;
 let failNextSpend = false;
@@ -118,6 +120,8 @@ function fresh(): Store {
     pricing: {},
     packages: [{ id: PKG, label: 'Starter', coins: 500, price_inr: 199, is_active: true, sort_order: 0 }],
     coinOrders: [],
+    legs: [],
+    missed: [],
   };
 }
 
@@ -313,6 +317,35 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   // and the event falls through to the coin / course logic — as the real database would.
   if (q.startsWith('SELECT 1 FROM lifeline_razorpay_orders WHERE order_id')) return [];
   if (q.startsWith('SELECT 1 FROM ai_credit_orders WHERE razorpay_order_id')) return []; // no AI credit orders here
+
+  // In-app voice call legs (call history) and missed-call alerts
+  if (q.startsWith("UPDATE support_call_legs SET left_at = NOW(), end_reason = 'rejoined'")) {
+    const hit = db.legs.filter((l) => l.sessionId === a[0] && l.kind === a[1] && l.personId === a[2] && !l.leftAt);
+    for (const l of hit) { l.leftAt = new Date(); l.endReason = 'rejoined'; }
+    return hit.length;
+  }
+  if (q.startsWith('INSERT INTO support_call_legs')) {
+    const l = { id: uuid(), sessionId: a[0], kind: a[1], personId: a[2], name: a[3], joinedAt: new Date(), leftAt: null, endReason: null };
+    db.legs.push(l);
+    return [{ id: l.id }];
+  }
+  if (q.startsWith('UPDATE support_call_legs SET left_at = NOW(), end_reason = $4')) {
+    const l = db.legs.find((x) => x.id === a[0] && x.kind === a[1] && x.personId === a[2] && !x.leftAt);
+    if (l) { l.leftAt = new Date(); l.endReason = a[3]; }
+    return l ? [{ id: l.id }] : [];
+  }
+  if (q.startsWith('SELECT kind, person_id, joined_at FROM support_call_legs')) {
+    return db.legs.filter((l) => l.sessionId === a[0] && !l.leftAt).map((l) => ({ kind: l.kind, person_id: l.personId, joined_at: l.joinedAt }));
+  }
+  if (q.startsWith('INSERT INTO support_call_missed')) {
+    if (db.missed.some((m) => m.sessionId === a[0] && m.memberId === a[1])) return [];
+    db.missed.push({ sessionId: a[0], memberId: a[1], waitedSeconds: a[2] });
+    return [{ id: uuid() }];
+  }
+  if (q.startsWith("SELECT id FROM support_call_recordings WHERE session_id = $1::uuid AND status = 'recording'")) return [];
+  // Usage check after a leg closes (fire-and-forget): no settings, no legs this month in the fake.
+  if (q.startsWith('SELECT l.joined_at, l.left_at, s.starts_at, s.duration_minutes FROM support_call_legs')) return [];
+  if (q.startsWith('SELECT value FROM support_call_settings')) return [];
 
   unhandled.push(q.slice(0, 120));
   return q.startsWith('SELECT') || q.includes('RETURNING') ? [] : 0;
@@ -1220,5 +1253,50 @@ describe('in-app audio call (no meeting link)', () => {
     sessionOf(S1).startsAt = new Date(Date.now() + 60 * 60_000);
     expect((await hostJoin('clerk_mentor')).status).toBe(403);
     expect((await hostJoin('nobody')).status).toBe(403);
+  });
+  it('records call legs: one per join, a re-join closes the earlier one, and only the owner can end it', async () => {
+    const b = await book(S1);
+    const first = await join(b.body.data.id);
+    expect(first.body.data.legId).toBeTruthy();
+    const second = await join(b.body.data.id);
+    expect(db.legs.filter((l) => l.kind === 'member')).toHaveLength(2);
+    expect(db.legs.find((l) => l.id === first.body.data.legId)).toMatchObject({ endReason: 'rejoined' });
+
+    const end = (legId: string, memberId = MEMBER) => call(user.endSupportCallLegHandler, { memberId, params: { legId }, body: { reason: 'hangup' } });
+    expect((await end(second.body.data.legId, OTHER)).body.data).toEqual({ closed: false });
+    expect((await end(second.body.data.legId)).body.data).toEqual({ closed: true });
+    expect((await end(second.body.data.legId)).body.data).toEqual({ closed: false }); // already closed
+
+    const host = await hostJoin('clerk_admin');
+    expect(db.legs.find((l) => l.id === host.body.data.legId)).toMatchObject({ kind: 'host', personId: '70000000-0000-4000-8000-000000000001' });
+    const hostEnd = (clerk: string) => call(admin.endHostCallLegHandler, { clerk, params: { legId: host.body.data.legId } });
+    expect((await hostEnd('clerk_mentor')).body.data).toEqual({ closed: false });
+    expect((await hostEnd('clerk_admin')).body.data).toEqual({ closed: true });
+  });
+
+  it('raises a missed call once, only after a minute of ringing with no host on the call', async () => {
+    const b = await book(S1);
+    const missed = (memberId = MEMBER) => call(user.reportMissedSupportCallHandler, { memberId, params: { id: b.body.data.id } });
+    await join(b.body.data.id);
+    expect((await missed()).body.data).toEqual({ alerted: false, reason: 'too_early' });
+
+    db.legs[0].joinedAt = new Date(Date.now() - 70_000); // rang for 70 s
+    const r = await missed();
+    expect(r.body.data).toEqual({ alerted: true, alreadyAlerted: false });
+    expect(db.missed).toEqual([expect.objectContaining({ sessionId: S1, memberId: MEMBER })]);
+    expect(roomEmits).toContainEqual(expect.objectContaining({ room: 'admin', event: 'admin:support_call_missed' }));
+    expect((await missed()).body.data).toEqual({ alerted: true, alreadyAlerted: true });
+    expect(db.missed).toHaveLength(1);
+    expect((await missed(OTHER)).status).toBe(404);
+  });
+
+  it('does not raise a missed call while a host is on the call', async () => {
+    const b = await book(S1);
+    await join(b.body.data.id);
+    db.legs[0].joinedAt = new Date(Date.now() - 70_000);
+    await hostJoin('clerk_admin');
+    const r = await call(user.reportMissedSupportCallHandler, { memberId: MEMBER, params: { id: b.body.data.id } });
+    expect(r.body.data).toEqual({ alerted: false, reason: 'host_on_call' });
+    expect(db.missed).toEqual([]);
   });
 });

@@ -25,7 +25,23 @@ vi.mock("@livekit/components-react", () => ({
   useRoomContext: () => ({ disconnect: lk.disconnect }),
 }));
 
-const { SupportAudioCall } = await import("./SupportAudioCall");
+const svc = vi.hoisted(() => ({ endLeg: vi.fn(async () => {}), reportMissed: vi.fn(async () => ({ data: { alerted: true } })) }));
+vi.mock("@/lib/api/services/supportCalls.service", () => ({ supportCallsService: svc }));
+vi.mock("./CallDevices", () => ({
+  PreCallCheck: ({ onJoin, busy }: any) => (
+    <button type="button" disabled={busy} onClick={() => onJoin({ micId: "", speakerId: "" }, true)}>Join call</button>
+  ),
+  InCallDeviceMenu: () => null,
+  ConnectionBadge: () => null,
+  RecordingNotice: () => null,
+  useOnce: (fn: (r: string) => void) => {
+    const { useRef } = require("react");
+    const done = useRef(false);
+    return (r: string) => { if (!done.current) { done.current = true; fn(r); } };
+  },
+}));
+
+const { SupportAudioCall, MISSED_CALL_AFTER_MS } = await import("./SupportAudioCall");
 
 const join = (over: Record<string, unknown> = {}) => ({
   token: "tok",
@@ -33,8 +49,20 @@ const join = (over: Record<string, unknown> = {}) => ({
   title: "Mentor 1-On-1",
   peerName: "Dinesh",
   endsAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+  legId: "leg-1",
+  bookingId: "bk-1",
   ...over,
 });
+
+/** Renders the call, passes the mic check, and waits for the room. */
+async function openCall(over: Record<string, unknown> = {}, onClose = vi.fn()) {
+  const start = vi.fn(async () => join(over));
+  render(<SupportAudioCall title="Mentor 1-On-1" peerName="Dinesh" start={start} onClose={onClose} />);
+  expect(start).not.toHaveBeenCalled(); // nothing is joined during the mic check
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Join call" })); });
+  expect(start).toHaveBeenCalledTimes(1);
+  return onClose;
+}
 
 beforeEach(() => {
   lk.state = "connected";
@@ -42,42 +70,60 @@ beforeEach(() => {
   lk.micOn = true;
   lk.setMic.mockReset();
   lk.disconnect.mockReset();
+  lk.roomProps = null;
+  svc.endLeg.mockClear();
+  svc.reportMissed.mockClear();
 });
 afterEach(cleanup);
 
 describe("SupportAudioCall", () => {
-  it("joins audio only, with no link, and rings until the host picks up", () => {
-    render(<SupportAudioCall join={join()} onClose={() => {}} />);
+  it("checks the microphone first, then joins audio only, with no link, and rings", async () => {
+    render(<SupportAudioCall title="Mentor 1-On-1" peerName="Dinesh" start={async () => join()} onClose={() => {}} />);
+    expect(lk.roomProps).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Join call" })); });
     expect(lk.roomProps).toMatchObject({ serverUrl: "wss://lk.example.test", token: "tok", audio: true, video: false, connect: true });
     expect(screen.getByRole("dialog", { name: "Voice call" })).toBeTruthy();
     expect(screen.getByTestId("call-status").textContent).toBe("Ringing… waiting for Dinesh to join");
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows the call timer once the host is on the line", () => {
+  it("shows the call timer once the host is on the line", async () => {
     lk.remotes = [{ name: "Dinesh", identity: "host:1" }];
-    render(<SupportAudioCall join={join()} onClose={() => {}} />);
+    await openCall();
     expect(screen.getByTestId("call-status").textContent).toBe("00:00");
     expect(screen.getByRole("heading").textContent).toBe("Dinesh");
   });
 
-  it("mutes, and hangs up by leaving the room", () => {
-    const onClose = vi.fn();
-    render(<SupportAudioCall join={join()} onClose={onClose} />);
+  it("mutes, and hangs up by leaving the room and closing the call-history leg once", async () => {
+    const onClose = await openCall();
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));
     expect(lk.setMic).toHaveBeenCalledWith(false);
     fireEvent.click(screen.getByRole("button", { name: "End call" }));
     expect(lk.disconnect).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
+    lk.roomProps.onDisconnected();
+    expect(svc.endLeg).toHaveBeenCalledTimes(1);
+    expect(svc.endLeg).toHaveBeenCalledWith("leg-1", "hangup", false);
   });
 
-  it("ends the call when the slot's time is over", () => {
+  it("ends the call when the slot's time is over", async () => {
     vi.useFakeTimers();
-    const onClose = vi.fn();
-    render(<SupportAudioCall join={join({ endsAt: new Date(Date.now() + 1500).toISOString() })} onClose={onClose} />);
+    const onClose = await openCall({ endsAt: new Date(Date.now() + 1500).toISOString() });
     expect(onClose).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(2000); });
+    act(() => { vi.advanceTimersByTime(2500); });
     expect(onClose).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("alerts the team after a minute of ringing, and says so", async () => {
+    vi.useFakeTimers();
+    await openCall();
+    act(() => { vi.advanceTimersByTime(MISSED_CALL_AFTER_MS - 5_000); });
+    expect(svc.reportMissed).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(7_000); });
+    vi.useRealTimers();
+    expect(svc.reportMissed).toHaveBeenCalledWith("bk-1");
+    await act(async () => {});
+    expect(screen.getByTestId("missed-call-notice")).toBeTruthy();
   });
 });

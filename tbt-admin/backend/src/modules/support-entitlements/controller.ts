@@ -37,6 +37,19 @@ import {
   type RoomPerson,
 } from '../../lib/supportCallAudio.js';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
+import {
+  closeLeg,
+  maybeSendUsageAlert,
+  monthUsage,
+  openLeg,
+  recordingObjectKey,
+  recordingPlaybackUrl,
+  recordingsConfigured,
+  saveUsageSettings,
+  startAudioEgress,
+  stopAudioEgress,
+} from '../../lib/supportCallVoice.js';
+import { summarizeCall, type CallLeg } from '../../lib/supportCallHistory.js';
 
 const updateEntitlementSchema = z.object({
   techSupportDays:  z.number().int().min(0),
@@ -718,10 +731,22 @@ export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Param
      WHERE b.session_id = $1::uuid AND b.status IN ('booked', 'attended') ORDER BY b.booked_at ASC`,
     s.id,
   );
+  let legId: string | null = null;
+  try {
+    legId = await openLeg(req.server.prisma as any, { sessionId: s.id, kind: 'host', personId: acting.id, name: acting.fullName || s.hostName || 'TBT Team' });
+  } catch (err) {
+    req.log.warn({ err, sessionId: s.id }, 'support call leg open failed');
+  }
+  const rec = await req.server.prisma.$queryRawUnsafe<any[]>(
+    `SELECT id FROM support_call_recordings WHERE session_id = $1::uuid AND status = 'recording' LIMIT 1`, s.id,
+  ).catch(() => []);
   return reply.send({
     success: true,
     data: {
       ...audio,
+      legId,
+      recordingId: rec[0]?.id ?? null,
+      canRecord: recordingsConfigured(),
       sessionId: s.id,
       title: s.title,
       startsAt: s.startsAt.toISOString(),
@@ -763,6 +788,192 @@ export async function listIncomingSupportCallsHandler(req: FastifyRequest, reply
     people.set(s.id, list.map((p: any) => ({ identity: String(p.identity), name: p.name, joinedAt: p.joinedAt })));
   }));
   return reply.send({ success: true, data: incomingCalls(sessions, people), error: null });
+}
+
+// POST /api/support-entitlements/calls/legs/:legId/end — the host hung up.
+export async function endHostCallLegHandler(req: FastifyRequest<{ Params: { legId: string } }>, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  if (!UUID_RE.test(req.params.legId)) return sfail(reply, 404, 'Call not found');
+  const reason = String((req.body as any)?.reason ?? 'hangup');
+  const closed = await closeLeg(req.server.prisma as any, { legId: req.params.legId, kind: 'host', personId: acting.id, reason });
+  if (closed) void maybeSendUsageAlert(req.server);
+  return reply.send({ success: true, data: { closed }, error: null });
+}
+
+// GET /api/support-entitlements/calls/history?from=&to= — in-app voice calls
+// (IST dates, at most 93 days): who joined, wait, talk time, missed, recordings.
+export async function listCallHistoryHandler(req: FastifyRequest, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const { from, to } = req.query as { from?: string; to?: string };
+  if (!isDateKey(from) || !isDateKey(to) || from > to) return sfail(reply, 400, 'from and to must be dates (YYYY-MM-DD), from <= to');
+  const { start, end } = istRangeBounds(from, to);
+  if (end.getTime() - start.getTime() > 93 * 86_400_000) return sfail(reply, 400, 'Pick a range of at most 93 days');
+  const db = req.server.prisma;
+
+  const sessionRows = await db.$queryRawUnsafe<any[]>(
+    `SELECT ${SESSION_COLUMNS} FROM support_call_sessions s
+     WHERE s.starts_at >= $1 AND s.starts_at < $2
+       AND (EXISTS (SELECT 1 FROM support_call_legs l WHERE l.session_id = s.id)
+            OR EXISTS (SELECT 1 FROM support_call_missed x WHERE x.session_id = s.id))
+     ORDER BY s.starts_at DESC
+     LIMIT 500`,
+    start, end,
+  );
+  const sessions = sessionRows
+    .map((r) => mapSession(r))
+    .filter((s) => canManageSupportSession(acting.role, acting.id, { hostAdminId: s.hostAdminId ?? null }));
+  if (!sessions.length) return reply.send({ success: true, data: [], error: null });
+  const ids = sessions.map((s) => s.id);
+
+  const [legRows, missedRows, recRows] = await Promise.all([
+    db.$queryRawUnsafe<any[]>(
+      `SELECT id, session_id, kind, person_id, name, joined_at, left_at FROM support_call_legs
+       WHERE session_id = ANY($1::uuid[]) ORDER BY joined_at ASC`, ids,
+    ),
+    db.$queryRawUnsafe<any[]>(
+      `SELECT session_id, member_id, waited_seconds, alerted_at FROM support_call_missed WHERE session_id = ANY($1::uuid[])`, ids,
+    ),
+    db.$queryRawUnsafe<any[]>(
+      `SELECT id, session_id, started_at, stopped_at, status FROM support_call_recordings
+       WHERE session_id = ANY($1::uuid[]) ORDER BY started_at ASC`, ids,
+    ),
+  ]);
+  const now = new Date();
+  const data = sessions.map((s) => {
+    const legs: CallLeg[] = legRows.filter((l) => l.session_id === s.id).map((l) => ({
+      id: l.id, kind: l.kind, personId: l.person_id, name: l.name,
+      joinedAt: new Date(l.joined_at), leftAt: l.left_at ? new Date(l.left_at) : null,
+    }));
+    const summary = summarizeCall(legs, { startsAt: s.startsAt, durationMinutes: s.durationMinutes }, now);
+    const missed = missedRows.filter((m) => m.session_id === s.id);
+    return {
+      sessionId: s.id,
+      title: s.title,
+      category: s.category,
+      hostName: s.hostName ?? null,
+      startsAt: s.startsAt.toISOString(),
+      endsAt: sessionEndsAt(s).toISOString(),
+      ...summary,
+      firstMemberJoinAt: summary.firstMemberJoinAt?.toISOString() ?? null,
+      answeredAt: summary.answeredAt?.toISOString() ?? null,
+      endedAt: summary.endedAt?.toISOString() ?? null,
+      missedAlertSent: missed.length > 0,
+      recordings: recRows.filter((r) => r.session_id === s.id).map((r) => ({
+        id: r.id, startedAt: r.started_at, stoppedAt: r.stopped_at, status: r.status,
+      })),
+    };
+  });
+  return reply.send({ success: true, data, error: null });
+}
+
+// GET /api/support-entitlements/calls/usage — this IST month's support-call minutes.
+export async function getCallUsageHandler(req: FastifyRequest, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const u = await monthUsage(req.server.prisma as any, new Date());
+  return reply.send({
+    success: true,
+    data: {
+      month: u.month,
+      minutes: u.minutes,
+      allowanceMinutes: u.settings.allowanceMinutes,
+      alertPercent: u.settings.alertPercent,
+      thresholdMinutes: u.thresholdMinutes,
+      alertSentThisMonth: u.lastAlertMonth === u.month,
+      canEdit: isFullAccessRole(acting.role),
+    },
+    error: null,
+  });
+}
+
+const usageSettingsSchema = z.object({
+  allowanceMinutes: z.number().int().min(1).max(100_000_000),
+  alertPercent: z.number().int().min(1).max(100),
+});
+
+// PUT /api/support-entitlements/calls/usage-settings — Admin / Super Admin only.
+export async function updateCallUsageSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  if (!isFullAccessRole(acting.role)) return sfail(reply, 403, 'Only Admin and Super Admin can change the usage alert.');
+  const parsed = usageSettingsSchema.safeParse(req.body);
+  if (!parsed.success) return sfail(reply, 400, 'Allowance must be a whole number of minutes and the alert 1–100%');
+  await saveUsageSettings(req.server.prisma as any, parsed.data);
+  void maybeSendUsageAlert(req.server);
+  return reply.send({ success: true, data: parsed.data, error: null });
+}
+
+// POST /api/support-entitlements/sessions/:id/recording/start — audio recording to private storage.
+export async function startCallRecordingHandler(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const row = await loadManagedSession(reply, req.server.prisma, req.params.id, acting);
+  if (!row) return;
+  if (!isSupportCallAudioConfigured(env) || !recordingsConfigured()) return sfail(reply, 503, 'Call recording is not available right now.');
+  const s = mapSession(row);
+  const state = hostJoinState({ session: s, now: new Date() });
+  if (!state.ok) return sfail(reply, 403, state.message);
+  const db = req.server.prisma;
+  const live = await db.$queryRawUnsafe<any[]>(
+    `SELECT id FROM support_call_recordings WHERE session_id = $1::uuid AND status = 'recording' LIMIT 1`, s.id,
+  );
+  if (live[0]) return reply.send({ success: true, data: { recordingId: live[0].id, recording: true }, error: null });
+
+  const ins = await db.$queryRawUnsafe<any[]>(
+    `INSERT INTO support_call_recordings (session_id, object_key, started_by, status)
+     VALUES ($1::uuid, '', $2::uuid, 'starting') RETURNING id`, s.id, acting.id,
+  );
+  const recId = ins[0].id as string;
+  const key = recordingObjectKey(s.id, recId);
+  try {
+    const egressId = await startAudioEgress(supportCallRoomName(s.id), key);
+    await db.$executeRawUnsafe(
+      `UPDATE support_call_recordings SET egress_id = $2, object_key = $3, status = 'recording' WHERE id = $1::uuid`,
+      recId, egressId, key,
+    );
+  } catch (err) {
+    await db.$executeRawUnsafe(`UPDATE support_call_recordings SET status = 'failed', stopped_at = NOW() WHERE id = $1::uuid`, recId);
+    req.log.warn({ err, sessionId: s.id }, 'support call recording start failed');
+    return sfail(reply, 502, 'Could not start the recording. Make sure someone is on the call and try again.');
+  }
+  return reply.send({ success: true, data: { recordingId: recId, recording: true }, error: null });
+}
+
+// POST /api/support-entitlements/sessions/:id/recording/stop
+export async function stopCallRecordingHandler(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const row = await loadManagedSession(reply, req.server.prisma, req.params.id, acting);
+  if (!row) return;
+  const db = req.server.prisma;
+  const live = await db.$queryRawUnsafe<any[]>(
+    `UPDATE support_call_recordings SET status = 'stopped', stopped_at = NOW()
+     WHERE session_id = $1::uuid AND status = 'recording' RETURNING id, egress_id`, row.id,
+  );
+  for (const r of live) {
+    // The recording also stops by itself when everyone leaves the room.
+    if (r.egress_id) await stopAudioEgress(r.egress_id).catch((err) => req.log.warn({ err }, 'egress stop failed'));
+  }
+  return reply.send({ success: true, data: { recording: false, stopped: live.length }, error: null });
+}
+
+// GET /api/support-entitlements/calls/recordings/:recId/url — 1-hour signed link to play it.
+export async function getCallRecordingUrlHandler(req: FastifyRequest<{ Params: { recId: string } }>, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  if (!UUID_RE.test(req.params.recId)) return sfail(reply, 404, 'Recording not found');
+  const rows = await req.server.prisma.$queryRawUnsafe<any[]>(
+    `SELECT r.object_key, r.status, s.host_admin_id FROM support_call_recordings r
+     JOIN support_call_sessions s ON s.id = r.session_id WHERE r.id = $1::uuid`, req.params.recId,
+  );
+  const r = rows[0];
+  if (!r || !canManageSupportSession(acting.role, acting.id, { hostAdminId: r.host_admin_id })) return sfail(reply, 404, 'Recording not found');
+  if (!r.object_key || r.status === 'failed' || r.status === 'starting') return sfail(reply, 404, 'This recording has no audio file.');
+  if (!recordingsConfigured()) return sfail(reply, 503, 'Recording storage is not available right now.');
+  const url = await recordingPlaybackUrl(r.object_key);
+  return reply.send({ success: true, data: { url, expiresInSeconds: 3600 }, error: null });
 }
 
 // PUT /api/support-entitlements/bookings/:id/status — attended | no_show (both consume the call)

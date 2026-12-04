@@ -14,6 +14,7 @@ import { getAdminSocket } from "@/lib/socket/client";
 import { useMe } from "@/lib/hooks/useAdmin";
 import { useIncomingSupportCalls, useJoinSupportSessionAudio, type IncomingSupportCall } from "@/lib/hooks/useTbt";
 import { AdminSupportAudioCall, type AudioCallJoin } from "./AdminSupportAudioCall";
+import { loadDevicePrefs } from "./CallDevices";
 
 const CALL_ROLES = new Set(["admin", "super_admin", "mentor"]);
 
@@ -74,7 +75,7 @@ export function IncomingCallRinger() {
   const { data: incoming = [] } = useIncomingSupportCalls(enabled);
   const join = useJoinSupportSessionAudio();
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
-  const [active, setActive] = useState<AudioCallJoin | null>(null);
+  const [active, setActive] = useState<IncomingSupportCall | null>(null);
   const notifiedRef = useRef<Set<string>>(new Set());
 
   // Ring sooner than the next poll when the backend says a member just started a call.
@@ -117,21 +118,22 @@ export function IncomingCallRinger() {
     }
   }, [ringing]);
 
-  const accept = useCallback(async (c: IncomingSupportCall) => {
-    if (join.isPending) return;
-    try {
-      const r = await join.mutateAsync(c.sessionId);
-      const names = r.memberNames.filter(Boolean);
-      setActive({
-        token: r.token,
-        wsUrl: r.wsUrl,
-        title: r.title,
-        peerName: names.length === 0 ? callerLabel(c) : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`,
-        endsAt: r.endsAt,
-      });
-    } catch (err: any) {
-      toast.error(err?.message || err?.error || "Could not answer the call");
-    }
+  // Accept opens the call; a browser that already passed the microphone check
+  // connects straight away (the member is waiting), otherwise the check shows first.
+  const accept = useCallback((c: IncomingSupportCall) => setActive(c), []);
+  const joinCall = useCallback(async (c: IncomingSupportCall): Promise<AudioCallJoin> => {
+    const r = await join.mutateAsync(c.sessionId);
+    const names = r.memberNames.filter(Boolean);
+    return {
+      token: r.token,
+      wsUrl: r.wsUrl,
+      title: r.title,
+      peerName: names.length === 0 ? callerLabel(c) : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`,
+      endsAt: r.endsAt,
+      sessionId: r.sessionId,
+      legId: r.legId,
+      canRecord: r.canRecord,
+    };
   }, [join]);
 
   if (!enabled) return null;
@@ -169,7 +171,7 @@ export function IncomingCallRinger() {
             </button>
             <button
               type="button"
-              onClick={() => void accept(ringing)}
+              onClick={() => accept(ringing)}
               disabled={join.isPending}
               className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: "#22c55e" }}
@@ -181,7 +183,10 @@ export function IncomingCallRinger() {
       )}
       {active && (
         <AdminSupportAudioCall
-          join={active}
+          title={active.title}
+          peerName={callerLabel(active)}
+          start={() => joinCall(active)}
+          skipCheck={!!loadDevicePrefs().checked}
           onClose={() => {
             setActive(null);
             void qc.invalidateQueries({ queryKey: ["support-calls-incoming"] });

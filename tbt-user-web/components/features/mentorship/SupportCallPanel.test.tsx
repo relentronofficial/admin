@@ -29,7 +29,12 @@ vi.mock("@/lib/hooks/useSupportCalls", () => ({
   useBuyExtraSupportCalls: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/components/features/support-calls/SupportAudioCall", () => ({
-  SupportAudioCall: ({ join }: any) => <div role="dialog" aria-label="Voice call" data-token={join.token} />,
+  // The real screen runs the mic check first and calls start() on Join.
+  SupportAudioCall: ({ title, start }: any) => (
+    <div role="dialog" aria-label="Voice call" data-title={title}>
+      <button type="button" onClick={async () => { const j = await start(); (window as any).__joined = j; }}>Join call</button>
+    </div>
+  ),
 }));
 vi.mock("@/lib/hooks/useCoins", () => ({
   useCoinPackages: () => state.packages,
@@ -223,8 +228,11 @@ describe("SupportCallPanel — slot booking", () => {
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /Start voice call/ }));
     const call = await screen.findByRole("dialog", { name: "Voice call" });
-    expect(call.getAttribute("data-token")).toBe("tok-1");
-    expect(state.join.mutateAsync).toHaveBeenCalledWith("b2");
+    expect(call.getAttribute("data-title")).toBeTruthy();
+    expect(state.join.mutateAsync).not.toHaveBeenCalled(); // nothing joins during the mic check
+    fireEvent.click(screen.getByRole("button", { name: "Join call" }));
+    await waitFor(() => expect(state.join.mutateAsync).toHaveBeenCalledWith("b2"));
+    await waitFor(() => expect((window as any).__joined).toMatchObject({ token: "tok-1", peerName: "Dinesh" }));
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
   });

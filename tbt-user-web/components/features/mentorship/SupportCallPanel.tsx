@@ -669,7 +669,7 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
   const cancel = useCancelSupportCallBooking();
   const join = useJoinSupportCall();
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [audioCall, setAudioCall] = useState<AudioCallJoin | null>(null);
+  const [audioCall, setAudioCall] = useState(false);
   const mine = session.myBooking!;
   const live = new Date(session.startsAt).getTime() <= nowMs;
   const paid = mine.coinCost ?? null;
@@ -686,8 +686,25 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
     }
   };
 
+  // In-app call: the microphone check opens first; the booking is joined
+  // (token minted, call-history leg opened) only when the member taps Join.
+  const startAudioCall = async (): Promise<AudioCallJoin> => {
+    const res = await join.mutateAsync(mine.id);
+    if (res.mode !== "audio") throw new Error("This call uses a meeting link");
+    return {
+      token: res.token,
+      wsUrl: res.wsUrl,
+      title: res.title,
+      peerName: res.hostName ?? session.hostName,
+      endsAt: res.endsAt,
+      legId: res.legId,
+      bookingId: res.bookingId,
+    };
+  };
+
   const onJoin = async () => {
     if (join.isPending) return;
+    if (mine.callMode === "audio") { setAudioCall(true); return; }
     const isAudio = mine.callMode !== "link";
     // A meeting link opens in a new tab: open it synchronously so pop-up blockers allow it.
     const tab = isAudio ? null : window.open("", "_blank");
@@ -695,7 +712,7 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
       const res = await join.mutateAsync(mine.id);
       if (res.mode === "audio") {
         tab?.close();
-        setAudioCall({ token: res.token, wsUrl: res.wsUrl, title: res.title, peerName: res.hostName ?? session.hostName, endsAt: res.endsAt });
+        setAudioCall(true);
         return;
       }
       if (tab) {
@@ -775,7 +792,9 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
           <span className="text-[11px]" style={{ color: MUTED }}>Cancellation closes 2 hours before the call.</span>
         )}
       </div>
-      {audioCall && <SupportAudioCall join={audioCall} onClose={() => setAudioCall(null)} />}
+      {audioCall && (
+        <SupportAudioCall title={session.title} peerName={session.hostName ?? null} start={startAudioCall} onClose={() => setAudioCall(false)} />
+      )}
     </div>
   );
 }
