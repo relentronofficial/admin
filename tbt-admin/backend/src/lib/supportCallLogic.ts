@@ -177,8 +177,13 @@ export type JoinState =
   | { ok: true }
   | { ok: false; reason: 'not_booked' | 'session_cancelled' | 'no_link' | 'too_early' | 'ended'; message: string; opensAt?: Date };
 
-export function joinState(input: { bookingStatus: string; session: SessionLike; hasMeetingUrl: boolean; now: Date }): JoinState {
-  const { bookingStatus, session, hasMeetingUrl, now } = input;
+/**
+ * Member join gate. `inAppAudio` is true when the built-in audio call is
+ * available (LiveKit configured): then a slot without a meeting link is still
+ * joinable — the call happens inside the app, like a WhatsApp call.
+ */
+export function joinState(input: { bookingStatus: string; session: SessionLike; hasMeetingUrl: boolean; inAppAudio?: boolean; now: Date }): JoinState {
+  const { bookingStatus, session, hasMeetingUrl, inAppAudio = false, now } = input;
   if (bookingStatus !== 'booked' && bookingStatus !== 'attended') {
     return { ok: false, reason: 'not_booked', message: 'You do not have an active booking for this session.' };
   }
@@ -188,7 +193,19 @@ export function joinState(input: { bookingStatus: string; session: SessionLike; 
   if (now.getTime() < opensAt.getTime()) {
     return { ok: false, reason: 'too_early', message: 'The join link opens 10 minutes before the call.', opensAt };
   }
-  if (!hasMeetingUrl) return { ok: false, reason: 'no_link', message: 'The host has not added the meeting link yet.' };
+  if (!hasMeetingUrl && !inAppAudio) return { ok: false, reason: 'no_link', message: 'The host has not added the meeting link yet.' };
+  return { ok: true };
+}
+
+/** Host (admin/mentor) join gate for the in-app audio call: same window as members. */
+export function hostJoinState(input: { session: SessionLike; now: Date }): JoinState {
+  const { session, now } = input;
+  if (session.status !== 'scheduled') return { ok: false, reason: 'session_cancelled', message: 'This session was cancelled.' };
+  if (now.getTime() > sessionEndsAt(session).getTime()) return { ok: false, reason: 'ended', message: 'This session has ended.' };
+  const opensAt = new Date(session.startsAt.getTime() - JOIN_OPENS_BEFORE_MS);
+  if (now.getTime() < opensAt.getTime()) {
+    return { ok: false, reason: 'too_early', message: 'The call opens 10 minutes before the start time.', opensAt };
+  }
   return { ok: true };
 }
 

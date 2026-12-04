@@ -76,9 +76,10 @@ interface Store {
 let db: Store;
 let failNextSpend = false;
 const broadcasts: Array<{ event: string; payload: any }> = [];
+const roomEmits: Array<{ room: string; event: string; payload: any }> = [];
 const fakeIo = {
   emit: (event: string, payload: any) => { broadcasts.push({ event, payload }); },
-  to: () => ({ emit: () => {} }),
+  to: (room: string) => ({ emit: (event: string, payload: any) => { roomEmits.push({ room, event, payload }); } }),
 };
 
 function fresh(): Store {
@@ -216,6 +217,10 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   }
 
   // Bookings
+  if (q.startsWith('SELECT m.first_name, m.last_name FROM support_call_bookings b JOIN members m')) {
+    return db.bookings.filter((b) => b.sessionId === a[0] && (b.status === 'booked' || b.status === 'attended'))
+      .map(() => ({ first_name: 'Test', last_name: 'Member' }));
+  }
   if (q.startsWith("SELECT COUNT(*)::int AS n FROM support_call_bookings WHERE session_id = $1::uuid AND status <> 'cancelled'")) {
     return [{ n: db.bookings.filter((b) => b.sessionId === a[0] && b.status !== 'cancelled').length }];
   }
@@ -232,7 +237,9 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   }
   if (q.includes('FROM support_call_bookings b JOIN support_call_sessions s ON s.id = b.session_id WHERE b.id = $1::uuid AND b.member_id = $2::uuid')) {
     const b = db.bookings.find((x) => x.id === a[0] && x.memberId === a[1]);
-    return b ? [{ ...sessionRow(sessionOf(b.sessionId)), id: b.id, booking_status: b.status, coin_cost: b.coinCost }] : [];
+    // Only the cancel query selects b.id; the join query's only id column is s.id.
+    const bookingId = q.startsWith('SELECT b.id') ? { id: b?.id } : {};
+    return b ? [{ ...sessionRow(sessionOf(b.sessionId)), ...bookingId, booking_status: b.status, coin_cost: b.coinCost }] : [];
   }
   if (q.startsWith("UPDATE support_call_bookings SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW() WHERE id")) {
     db.bookings.find((b) => b.id === a[0])!.status = 'cancelled';
@@ -383,6 +390,7 @@ beforeEach(() => {
   rzp.failCreate = false;
   unhandled.length = 0;
   broadcasts.length = 0;
+  roomEmits.length = 0;
 });
 
 describe('booking with free quota', () => {
@@ -1111,5 +1119,70 @@ describe('admin-published availability and the member calendar', () => {
   it('members cannot reach admin slot management', async () => {
     expect((await publish(slots([inHours(24)]), 'nobody')).status).toBe(403);
     expect(db.sessions).toHaveLength(0);
+  });
+});
+
+describe('in-app audio call (no meeting link)', () => {
+  const LK = { LIVEKIT_API_KEY: 'lk_test_key', LIVEKIT_API_SECRET: 'lk_test_secret_that_is_long_enough_32b', LIVEKIT_WS_URL: 'wss://lk.example.test' };
+  const claims = (jwt: string) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+  const join = (bookingId: string, memberId = MEMBER) => call(user.joinSupportCallHandler, { memberId, params: { id: bookingId } });
+  const hostJoin = (clerk: string, id = S1) => call(admin.joinSupportSessionAudioHandler, { clerk, params: { id } });
+
+  beforeEach(() => {
+    Object.assign(envMock.env, LK);
+    sessionOf(S1).startsAt = new Date(Date.now() + 5 * 60_000); // inside the 10-minute join window
+  });
+  afterEach(() => {
+    for (const k of Object.keys(LK)) delete envMock.env[k];
+  });
+
+  it('gives the booked member an audio-only token for the session room and rings the host', async () => {
+    const b = await book(S1);
+    const list = await call(user.listSupportCallsHandler, { memberId: MEMBER, query: { category: 'tech_support' } });
+    expect(list.body.data.sessions.find((x: any) => x.id === S1).myBooking).toMatchObject({ canJoin: true, callMode: 'audio', joinMessage: null });
+
+    const r = await join(b.body.data.id);
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({ mode: 'audio', wsUrl: LK.LIVEKIT_WS_URL, roomName: `support-call-${S1}`, sessionId: S1 });
+    expect(r.body.data.meetingUrl).toBeUndefined();
+    const c = claims(r.body.data.token);
+    expect(c.sub).toBe(`member:${MEMBER}`);
+    expect(c.video).toMatchObject({ room: `support-call-${S1}`, roomJoin: true, canSubscribe: true });
+    expect(c.video.roomAdmin).toBeFalsy();
+    expect(c.video.canPublishSources).toEqual(['microphone']);
+    expect(roomEmits).toContainEqual(expect.objectContaining({ room: 'admin', event: 'admin:support_call_waiting' }));
+  });
+
+  it('keeps the join window: too early is refused, and another member cannot use the booking', async () => {
+    sessionOf(S1).startsAt = new Date(Date.now() + 30 * 60_000);
+    const b = await book(S1);
+    expect((await join(b.body.data.id)).body.error.code).toBe('too_early');
+    sessionOf(S1).startsAt = new Date(Date.now() + 5 * 60_000);
+    expect((await join(b.body.data.id, OTHER)).status).toBe(404);
+  });
+
+  it('without LiveKit configured a slot with no link still says the link is missing', async () => {
+    for (const k of Object.keys(LK)) delete envMock.env[k];
+    const b = await book(S1);
+    expect((await join(b.body.data.id)).body.error.code).toBe('no_link');
+  });
+
+  it('lets the host join the same room as host, with the booked members listed', async () => {
+    await book(S1);
+    const r = await hostJoin('clerk_admin');
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({ mode: 'audio', roomName: `support-call-${S1}`, memberNames: ['Test Member'] });
+    const c = claims(r.body.data.token);
+    expect(c.sub).toBe('host:70000000-0000-4000-8000-000000000001');
+    expect(c.video).toMatchObject({ room: `support-call-${S1}`, roomAdmin: true });
+  });
+
+  it('scopes the host join: a mentor only joins their own slots, and only in the window', async () => {
+    expect((await hostJoin('clerk_mentor')).status).toBe(404);
+    sessionOf(S1).hostAdminId = '70000000-0000-4000-8000-000000000002';
+    expect((await hostJoin('clerk_mentor')).status).toBe(200);
+    sessionOf(S1).startsAt = new Date(Date.now() + 60 * 60_000);
+    expect((await hostJoin('clerk_mentor')).status).toBe(403);
+    expect((await hostJoin('nobody')).status).toBe(403);
   });
 });

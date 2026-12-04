@@ -3301,3 +3301,26 @@ export const useMemberActivityAnalytics = (params: MemberActivityAnalyticsParams
 
 export const fetchMemberActivityAnalytics = async (params: MemberActivityAnalyticsParams) =>
   (await apiClient.get('/api/members/analytics/members', { params })) as any;
+
+// ── In-app support-call voice call (host side) ────────────────────────────────
+// POST /api/support-entitlements/sessions/:id/join → LiveKit audio token for the
+// session's room. Only inside the join window; mentors only for their own slots.
+export interface SupportSessionAudioJoin {
+  mode: 'audio';
+  token: string;
+  wsUrl: string;
+  roomName: string;
+  sessionId: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  memberNames: string[];
+}
+
+export const useJoinSupportSessionAudio = () =>
+  useMutation({
+    mutationFn: async (sessionId: string) => {
+      const res: any = await apiClient.post(`/api/support-entitlements/sessions/${sessionId}/join`);
+      return res?.data as SupportSessionAudioJoin;
+    },
+  });

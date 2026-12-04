@@ -11,8 +11,9 @@
 // coins (Razorpay) only adds coins: it never books a call or spends them.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Loader2, Users, Video, Check, ChevronLeft, ChevronRight, CalendarDays, Clock, Coins, Lock } from "lucide-react";
+import { X, Loader2, Users, Video, Phone, Check, ChevronLeft, ChevronRight, CalendarDays, Clock, Coins, Lock } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { SupportAudioCall, type AudioCallJoin } from "@/components/features/support-calls/SupportAudioCall";
 import { getServerNow } from "@/lib/api/client";
 import {
   useBookSupportCall,
@@ -658,7 +659,7 @@ function BookingConfirmation({
         <dd style={{ color: SOFT }} className="font-mono text-[11px]">{booking.id.slice(0, 8).toUpperCase()}</dd>
       </dl>
       <p className="text-[11px]" style={{ color: MUTED }}>
-        It&apos;s listed under My bookings. The join link opens 10 minutes before the call.
+        It&apos;s listed under My bookings. You can join the call from 10 minutes before it starts.
       </p>
     </div>
   );
@@ -668,6 +669,7 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
   const cancel = useCancelSupportCallBooking();
   const join = useJoinSupportCall();
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [audioCall, setAudioCall] = useState<AudioCallJoin | null>(null);
   const mine = session.myBooking!;
   const live = new Date(session.startsAt).getTime() <= nowMs;
   const paid = mine.coinCost ?? null;
@@ -686,19 +688,25 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
 
   const onJoin = async () => {
     if (join.isPending) return;
-    // Open the tab synchronously so pop-up blockers allow it, then point it at the link.
-    const tab = window.open("", "_blank");
+    const isAudio = mine.callMode !== "link";
+    // A meeting link opens in a new tab: open it synchronously so pop-up blockers allow it.
+    const tab = isAudio ? null : window.open("", "_blank");
     try {
-      const url = await join.mutateAsync(mine.id);
+      const res = await join.mutateAsync(mine.id);
+      if (res.mode === "audio") {
+        tab?.close();
+        setAudioCall({ token: res.token, wsUrl: res.wsUrl, title: res.title, peerName: res.hostName ?? session.hostName, endsAt: res.endsAt });
+        return;
+      }
       if (tab) {
         tab.opener = null;
-        tab.location.href = url;
+        tab.location.href = res.meetingUrl;
       } else {
-        window.location.href = url;
+        window.location.href = res.meetingUrl;
       }
     } catch (err: any) {
       tab?.close();
-      toast.error(err?.message || "The meeting link is not available yet");
+      toast.error(err?.message || "The call is not available yet");
     }
   };
 
@@ -735,7 +743,8 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
             className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg disabled:opacity-50"
             style={{ background: GREEN, color: "#fff" }}
           >
-            {join.isPending ? <Loader2 size={13} className="animate-spin" /> : <Video size={13} />} Join call
+            {join.isPending ? <Loader2 size={13} className="animate-spin" /> : mine.callMode === "link" ? <Video size={13} /> : <Phone size={13} />}{" "}
+            {mine.callMode === "link" ? "Join call" : "Start voice call"}
           </button>
         ) : (
           mine.joinMessage && <span className="text-[11px]" style={{ color: MUTED }}>{mine.joinMessage}</span>
@@ -766,6 +775,7 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
           <span className="text-[11px]" style={{ color: MUTED }}>Cancellation closes 2 hours before the call.</span>
         )}
       </div>
+      {audioCall && <SupportAudioCall join={audioCall} onClose={() => setAudioCall(null)} />}
     </div>
   );
 }

@@ -53,8 +53,25 @@ export interface SupportCallSession {
     canCancel: boolean;
     canJoin: boolean;
     joinMessage: string | null;
+    /** 'audio' = in-app voice call (no link); 'link' = the host's meeting link. */
+    callMode?: "audio" | "link";
   } | null;
 }
+
+/** What Join returns: the host's meeting link, or an in-app audio call (no link). */
+export type SupportCallJoin =
+  | { mode: "link"; meetingUrl: string }
+  | {
+      mode: "audio";
+      token: string;
+      wsUrl: string;
+      roomName: string;
+      sessionId: string;
+      title: string;
+      hostName: string | null;
+      startsAt: string;
+      endsAt: string;
+    };
 
 export interface SupportCallHistoryItem {
   bookingId: string;
@@ -133,7 +150,7 @@ export const supportCallsService = {
     ),
 
   join: (bookingId: string) =>
-    apiClient.get<never, ApiResponse<{ meetingUrl: string }>>(
+    apiClient.get<never, ApiResponse<SupportCallJoin>>(
       `/api/user/support-calls/bookings/${bookingId}/join`,
     ),
 

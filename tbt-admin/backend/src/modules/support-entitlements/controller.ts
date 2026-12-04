@@ -19,11 +19,15 @@ import {
   istRangeBounds,
   MAX_SLOTS_PER_PUBLISH,
   slotStatus,
+  hostJoinState,
+  sessionEndsAt,
   validateSlotBatch,
   type RuleResult,
 } from '../../lib/supportCallLogic.js';
 import { loadAllCallCoinCosts, mapSession, refundCallCoins, SESSION_COLUMNS } from '../../lib/supportCallData.js';
 import { getActingAdmin } from '../../lib/adminRole.js';
+import { env } from '../../config/env.js';
+import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity } from '../../lib/supportCallAudio.js';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
 
 const updateEntitlementSchema = z.object({
@@ -677,6 +681,45 @@ export async function listSupportSessionBookingsHandler(req: FastifyRequest<{ Pa
       email: r.email,
       coinCost: r.coin_cost == null ? null : Number(r.coin_cost),
     })),
+    error: null,
+  });
+}
+
+// POST /api/support-entitlements/sessions/:id/join — the host's side of the
+// in-app audio call (no meeting link). Same scoping as the other session
+// handlers: admins any session, a mentor only their own.
+export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const row = await loadManagedSession(reply, req.server.prisma, req.params.id, acting);
+  if (!row) return;
+  if (!isSupportCallAudioConfigured(env)) return sfail(reply, 503, 'In-app calls are not available right now.');
+  const s = mapSession(row);
+  const now = new Date();
+  const state = hostJoinState({ session: s, now });
+  if (!state.ok) return sfail(reply, 403, state.message);
+  const audio = await mintSupportCallAudioToken(env as any, {
+    sessionId: s.id,
+    identity: supportCallIdentity('host', acting.id),
+    name: acting.fullName || s.hostName || 'TBT Team',
+    role: 'host',
+    ttlSeconds: (sessionEndsAt(s).getTime() - now.getTime()) / 1000 + 30 * 60,
+  });
+  const members = await req.server.prisma.$queryRawUnsafe<any[]>(
+    `SELECT m.first_name, m.last_name FROM support_call_bookings b JOIN members m ON m.id = b.member_id
+     WHERE b.session_id = $1::uuid AND b.status IN ('booked', 'attended') ORDER BY b.booked_at ASC`,
+    s.id,
+  );
+  return reply.send({
+    success: true,
+    data: {
+      ...audio,
+      sessionId: s.id,
+      title: s.title,
+      startsAt: s.startsAt.toISOString(),
+      endsAt: sessionEndsAt(s).toISOString(),
+      memberNames: members.map((m) => [m.first_name, m.last_name].filter(Boolean).join(' ')),
+    },
     error: null,
   });
 }

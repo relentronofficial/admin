@@ -26,6 +26,10 @@ vi.mock("@/lib/hooks/useSupportCalls", () => ({
   useBookSupportCall: () => state.book,
   useCancelSupportCallBooking: () => state.cancel,
   useJoinSupportCall: () => state.join,
+  useBuyExtraSupportCalls: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+vi.mock("@/components/features/support-calls/SupportAudioCall", () => ({
+  SupportAudioCall: ({ join }: any) => <div role="dialog" aria-label="Voice call" data-token={join.token} />,
 }));
 vi.mock("@/lib/hooks/useCoins", () => ({
   useCoinPackages: () => state.packages,
@@ -203,8 +207,26 @@ describe("SupportCallPanel — slot booking", () => {
     expect(screen.getByText("📅 2 Booked")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel booking" })).toBeTruthy();
     expect(screen.getByText("The join link opens 10 minutes before the call.")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Join call/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /Start voice call/ })).toHaveLength(1);
     expect(screen.getByText("● Live now")).toBeTruthy();
+  });
+
+  it("a slot without a meeting link joins as an in-app voice call: no tab, no link", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    state.join.mutateAsync = vi.fn().mockResolvedValue({
+      mode: "audio", token: "tok-1", wsUrl: "wss://lk", roomName: "support-call-live", sessionId: "live",
+      title: "Pricing clinic", hostName: "Dinesh", startsAt: "2026-10-20T04:25:00Z", endsAt: "2026-10-20T05:10:00Z",
+    });
+    state.calls.data = view([
+      session({ id: "live", startsAt: "2026-10-20T04:25:00Z", myBooking: { id: "b2", status: "booked", canCancel: false, canJoin: true, joinMessage: null, callMode: "audio" } }),
+    ]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /Start voice call/ }));
+    const call = await screen.findByRole("dialog", { name: "Voice call" });
+    expect(call.getAttribute("data-token")).toBe("tok-1");
+    expect(state.join.mutateAsync).toHaveBeenCalledWith("b2");
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
   });
 
   it("cancel asks for confirmation, then calls the API", async () => {
