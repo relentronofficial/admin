@@ -140,7 +140,7 @@ export function CallMemberSidebar({
             onClick={() => { setMemberPanelOpen(true); setTab("member"); }}
             className={cn(
               "absolute z-[60] flex items-center gap-1.5 text-[11px] font-bold text-white shadow-lg",
-              narrow ? "top-16 right-3 h-8 px-3 rounded-full" : "top-1/2 -translate-y-1/2 right-0 h-24 w-8 rounded-l-xl flex-col justify-center",
+              narrow ? "top-24 right-3 h-8 px-3 rounded-full" : "top-1/2 -translate-y-1/2 right-0 h-24 w-8 rounded-l-xl flex-col justify-center",
             )}
             style={{ background: "#dc2626" }}
             aria-label={`Show ${current!.name}'s details`}

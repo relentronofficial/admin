@@ -371,7 +371,11 @@ async function loadComparison(db: Db, memberId: string, batchId: string | null) 
     `SELECT m.id,
             (SELECT COUNT(*) FROM task_submissions s WHERE s.member_id = m.id AND s.status = 'approved')::int AS tasks,
             (SELECT COUNT(*) FROM member_attendance a WHERE a.member_id = m.id AND a.batch_id = $1::uuid AND a.status = 'present')::int AS attendance,
-            (SELECT COUNT(*) FROM course_episode_progress p WHERE p.member_id = m.id AND p.completed)::int AS lessons
+            -- Counted like the Courses section: visible lessons of courses the member is enrolled in.
+            (SELECT COUNT(*) FROM course_episode_progress p
+               JOIN course_episodes e ON e.id = p.episode_id AND e.is_visible = true
+               JOIN course_enrollments ce ON ce.course_id = e.course_id AND ce.member_id = m.id
+              WHERE p.member_id = m.id AND p.completed)::int AS lessons
        FROM members m WHERE m.batch_id = $1::uuid AND m.deleted_at IS NULL AND m.status = 'active'
       LIMIT 2000`, batchId);
   const me = rows.find((r: any) => r.id === memberId);
