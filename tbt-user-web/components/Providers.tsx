@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { Toaster } from "react-hot-toast";
 import { SiteConfigProvider } from "@/lib/context/SiteConfigContext";
+import { CallDockHost } from "@/components/calls/CallDock";
 import type { SiteConfig, NavItem, UiStrings } from "@/types";
 import type { RightIcons } from "@/lib/context/SiteConfigContext";
 
@@ -41,6 +42,8 @@ export function Providers({
         initialUiStrings={initialUiStrings}
       >
         {children}
+        {/* A live call keeps running here while the member moves between pages. */}
+        <CallDockHost />
       </SiteConfigProvider>
       <Toaster
         position="top-right"

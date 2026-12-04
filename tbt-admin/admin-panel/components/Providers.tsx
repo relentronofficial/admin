@@ -9,6 +9,7 @@ import apiClient from "../lib/api/apiClient";
 import { initAdminSocket, getAdminSocket } from "@/lib/socket/client";
 import { HelpdeskAlarmProvider } from "@/components/support/HelpdeskAlarmProvider";
 import { IncomingCallRinger } from "@/components/support-calls/IncomingCallRinger";
+import { CallDockHost } from "@/components/calls/CallDock";
 
 // Token cache — read actual exp from JWT so we never use a token past its expiry
 let _cachedToken: string | null = null;
@@ -157,6 +158,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <HelpdeskAlarmProvider />
       <IncomingCallRinger />
       {children}
+      {/* A live call keeps running here while the admin moves between pages. */}
+      <CallDockHost />
       <Toaster 
         position="top-right"
         toastOptions={{

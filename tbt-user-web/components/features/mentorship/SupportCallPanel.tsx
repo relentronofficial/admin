@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { X, Loader2, Users, Video, Phone, Check, ChevronLeft, ChevronRight, CalendarDays, Clock, Coins, Lock } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { SupportAudioCall, type AudioCallJoin } from "@/components/features/support-calls/SupportAudioCall";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 import { getServerNow } from "@/lib/api/client";
 import {
   useBookSupportCall,
@@ -707,6 +708,8 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
 
   const onJoin = async () => {
     if (join.isPending) return;
+    // Already on this call (minimized): bring it back.
+    if (audioCall) { callDock.expand(); return; }
     if (mine.callMode === "audio") { setAudioCall(true); return; }
     const isAudio = mine.callMode !== "link";
     // A meeting link opens in a new tab: open it synchronously so pop-up blockers allow it.
@@ -796,7 +799,20 @@ function MyBookingCard({ session, nowMs }: { session: SupportCallSession; nowMs:
         )}
       </div>
       {audioCall && (
-        <SupportAudioCall title={session.title} peerName={session.hostName ?? null} start={startAudioCall} onClose={() => setAudioCall(false)} />
+        // Runs in the app-wide call dock: it keeps going, minimized, after this panel closes.
+        <DockedCall
+          id={`support-call:${mine.id}`}
+          title={session.title}
+          kind="audio"
+          onBusy={() => { setAudioCall(false); toast("You're already on another call — end it first"); }}
+        >
+          <SupportAudioCall
+            title={session.title}
+            peerName={session.hostName ?? null}
+            start={startAudioCall}
+            onClose={() => { callDock.end(`support-call:${mine.id}`); setAudioCall(false); }}
+          />
+        </DockedCall>
       )}
     </div>
   );

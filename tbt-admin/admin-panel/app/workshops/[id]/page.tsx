@@ -26,6 +26,7 @@ import {
   useGetLiveCallHostToken,
 } from "@/lib/hooks/useTbt";
 import { AdminLiveCall } from "@/components/AdminLiveCall";
+import { DockedCall, callDock } from "@/components/calls/CallDock";
 import { useListMembers } from "@/lib/hooks/useMembers";
 import { useLiveCallAdminStatus, useGetAttendance, useSyncEpisodeDurations, useLiveCallAnalytics, useSummarizeLiveCall, useLiveCallRsvps, useListLiveCallResources, useCreateLiveCallResource, useUpdateLiveCallResource, useDeleteLiveCallResource, useReorderLiveCallResources, useGetChapters, useCreateChapter, useDeleteChapter, useReorderChapters, useGetLiveCallFeedbackAdmin, useGenerateCertificates, useListLiveCallTemplates, useCreateLiveCallTemplate, useUpdateLiveCallTemplate, useDeleteLiveCallTemplate, useGenerateNow, type LiveCallTemplate } from "@/lib/hooks/useTbt";
 import { useUser } from "@clerk/nextjs";
@@ -1860,6 +1861,8 @@ export default function WorkshopDetailPage() {
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={async () => {
+                          // Already hosting this call (minimized): bring it back.
+                          if (callDock.getSnapshot().entry?.id === `live-host:${lc.id}`) { callDock.expand(); return; }
                           try {
                             const creds = await getHostToken.mutateAsync(lc.id);
                             setHostCallCreds({ ...creds, liveCallId: lc.id });
@@ -1890,14 +1893,22 @@ export default function WorkshopDetailPage() {
             )}
 
             {/* Active host call */}
+            {/* Runs in the call dock: it keeps going, minimized, on other admin pages. */}
             {hostCallCreds && (
-              <AdminLiveCall
-                token={hostCallCreds.token}
-                wsUrl={hostCallCreds.wsUrl}
-                liveCallId={hostCallCreds.liveCallId}
-                hostName={adminName}
-                onLeave={() => setHostCallCreds(null)}
-              />
+              <DockedCall
+                id={`live-host:${hostCallCreds.liveCallId}`}
+                title={workshop?.title ? `Live call · ${workshop.title}` : "Live call"}
+                kind="video"
+                onBusy={() => { setHostCallCreds(null); toast("You're already on another call — end it first"); }}
+              >
+                <AdminLiveCall
+                  token={hostCallCreds.token}
+                  wsUrl={hostCallCreds.wsUrl}
+                  liveCallId={hostCallCreds.liveCallId}
+                  hostName={adminName}
+                  onLeave={() => { callDock.end(`live-host:${hostCallCreds.liveCallId}`); setHostCallCreds(null); }}
+                />
+              </DockedCall>
             )}
           </div>
         )}

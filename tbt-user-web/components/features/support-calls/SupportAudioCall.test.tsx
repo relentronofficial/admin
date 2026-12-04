@@ -42,6 +42,7 @@ vi.mock("./CallDevices", () => ({
 }));
 
 const { SupportAudioCall, MISSED_CALL_AFTER_MS } = await import("./SupportAudioCall");
+const { CallDockHost, DockedCall, callDock } = await import("@/components/calls/CallDock");
 
 const join = (over: Record<string, unknown> = {}) => ({
   token: "tok",
@@ -125,5 +126,40 @@ describe("SupportAudioCall", () => {
     expect(svc.reportMissed).toHaveBeenCalledWith("bk-1");
     await act(async () => {});
     expect(screen.getByTestId("missed-call-notice")).toBeTruthy();
+  });
+
+  it("minimizes to a floating window that survives its page closing, and hangs up from there", async () => {
+    lk.remotes = [{ name: "Dinesh", identity: "host:1" }];
+    const onClose = vi.fn(() => callDock.end("support-call:bk-1"));
+    const page = render(
+      <DockedCall id="support-call:bk-1" title="Account Manager Call" kind="audio">
+        <SupportAudioCall title="Account Manager Call" peerName="Dinesh" start={async () => join()} onClose={onClose} />
+      </DockedCall>,
+    );
+    render(<CallDockHost />);
+    // Before joining (device check) there is nothing to minimize.
+    expect(screen.queryByRole("button", { name: /Minimize the call/ })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Join call" })); });
+    fireEvent.click(screen.getByRole("button", { name: /Minimize the call/ }));
+    const mini = screen.getByRole("region", { name: "Voice call (minimized)" });
+    expect(mini.getAttribute("data-call-window")).toBe("mini");
+    expect(screen.getByTestId("call-status").textContent).toBe("00:00");
+    expect(document.body.style.overflow).not.toBe("hidden"); // the page behind is usable
+
+    // The page that started the call goes away: the call carries on.
+    page.unmount();
+    expect(screen.getByTestId("mini-call")).toBeTruthy();
+    expect(lk.disconnect).not.toHaveBeenCalled();
+
+    // Back to full screen, then hang up.
+    fireEvent.click(screen.getByRole("button", { name: "Open the call full screen" }));
+    expect(screen.getByRole("dialog", { name: "Voice call" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Minimize the call/ }));
+    fireEvent.click(screen.getByRole("button", { name: "End call" }));
+    expect(lk.disconnect).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+    await act(async () => {});
+    expect(screen.queryByTestId("mini-call")).toBeNull();
+    expect(callDock.getSnapshot().entry).toBeNull();
   });
 });

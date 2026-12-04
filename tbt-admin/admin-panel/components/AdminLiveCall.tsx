@@ -16,6 +16,8 @@ import {
   BarChart2, MicOff, XCircle, Lock, Unlock, Disc, StopCircle,
   Bell, Plus, X, Send, HelpCircle, Check, EyeOff, Mic2, LayoutGrid, ArrowLeftToLine,
 } from "lucide-react";
+import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { MiniCallStage } from "@/components/calls/MiniCallStage";
 import { getAdminSocket } from "@/lib/socket/client";
 import toast from "react-hot-toast";
 import {
@@ -630,11 +632,13 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
   const stopRecording = useStopRecording();
   const sendReminders = useSendReminders();
 
-  // Lock body scroll while the overlay is mounted
+  // Minimizable while live (the call dock locks page scroll while it is full screen).
+  const win = useCallWindow();
+  const minimized = win.minimized && stage === "live";
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+    if (stage !== "live") win.expand();
+  }, [stage, win]);
+  const leave = () => { leftByChoiceRef.current = true; onLeave(); };
 
   // Hand raise socket listeners
   useEffect(() => {
@@ -775,15 +779,17 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
           isPending={endCall.isPending}
         />
       )}
-      <div
-        className="fixed inset-0 z-[9999] flex flex-col"
+      <CallWindow
+        label="Live call (host)"
+        className="flex flex-col"
         style={{ background: "#0a0a0a" }}
-        data-lk-theme="default"
+        lkTheme
+        status={<span style={{ color: "#f87171" }}>{isRecording ? "● REC" : "● LIVE"}</span>}
       >
         {/* Top bar — outside LiveKitRoom */}
         <div
           className="shrink-0 flex items-center gap-1.5 px-4"
-          style={{ height: 56, background: "#111111", borderBottom: "1px solid #1e1e1e" }}
+          style={{ height: 56, background: "#111111", borderBottom: "1px solid #1e1e1e", display: minimized ? "none" : undefined }}
         >
           {/* Left: duration + REC badge */}
           <DurationTicker startedAt={entryTimeRef.current} />
@@ -846,9 +852,15 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
 
           <div style={{ width: 1, height: 20, background: "#2a2a2a", margin: "0 6px" }} />
 
+          <MinimizeCallButton
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold"
+            style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "#a0a0a0" }}
+            showLabel
+          />
+
           {/* Action buttons — Leave neutral, End All dark red */}
           <button
-            onClick={() => { leftByChoiceRef.current = true; onLeave(); }}
+            onClick={leave}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"
             style={{ background: "#2a2a2a", color: "#a0a0a0", border: "1px solid #333" }}
           >
@@ -864,7 +876,7 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
         </div>
 
         {/* Body — LiveKitRoom fills remaining height */}
-        <div className="flex-1 relative min-h-0">
+        <div className={minimized ? "relative" : "flex-1 relative min-h-0"}>
           <LiveKitRoom
             serverUrl={wsUrl}
             token={token}
@@ -872,9 +884,12 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
             audio={userChoices.audioEnabled}
             video={userChoices.videoEnabled}
             onDisconnected={handleDisconnected}
-            style={{ height: "100%", width: "100%" }}
+            style={{ height: minimized ? "auto" : "100%", width: "100%" }}
           >
             <RoomSyncLayer onRecording={handleRecording} />
+            {minimized && <MiniCallStage onHangUp={leave} />}
+            {/* The full view stays mounted while minimized, so panels and hands are kept. */}
+            <div className="relative h-full w-full" style={minimized ? { display: "none" } : undefined}>
             <VideoConference />
 
             {/* Side panel — overlay, all panels inside LiveKitRoom context */}
@@ -911,9 +926,10 @@ export function AdminLiveCall({ token, wsUrl, liveCallId, hostName, onLeave }: A
                 )}
               </div>
             )}
+            </div>
           </LiveKitRoom>
         </div>
-      </div>
+      </CallWindow>
     </>
   );
 }
