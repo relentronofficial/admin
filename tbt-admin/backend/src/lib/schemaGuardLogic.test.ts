@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { extractStartupManagedObjects, guardSchemaDiff, buildApplyScript, splitSqlStatements } from './schemaGuardLogic.js';
 
 const STARTUP = `
@@ -45,6 +45,31 @@ describe('extractStartupManagedObjects', () => {
     );
     expect(r.blocked).toEqual([]);
     expect(r.apply).toEqual([]);
+  });
+
+  it('keeps the Member 360 tables, whose startup DDL lives in lib/memberOverviewDdl.ts', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const m = extractStartupManagedObjects(readFileSync(resolve(here, 'memberOverviewDdl.ts'), 'utf8'));
+    const tables = ['member_profile_views', 'member_call_notes', 'member_follow_ups', 'member_call_briefs'];
+    for (const t of tables) expect(m.tables.has(t), t).toBe(true);
+    // The diff that blocked the 2026-12-05 deploy is now skipped, not blocked.
+    const r = guardSchemaDiff(tables.flatMap((t) => [`ALTER TABLE "${t}" DROP CONSTRAINT "${t}_member_id_fkey";`, `DROP TABLE "${t}";`]).join('\n'), m);
+    expect(r.blocked).toEqual([]);
+    expect(r.apply).toEqual([]);
+  });
+
+  it('the guard reads every source file that creates tables at startup', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = resolve(here, '..');
+    const script = readFileSync(resolve(here, '../../scripts/schema-guard.ts'), 'utf8');
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.includes('.test.') ? [join(dir, e.name)] : []);
+    const ddlFiles = walk(src).filter((f) => /CREATE TABLE IF NOT EXISTS/i.test(readFileSync(f, 'utf8')));
+    expect(ddlFiles.length).toBeGreaterThan(0);
+    for (const f of ddlFiles) {
+      const rel = '../src/' + relative(src, f).split(sep).join('/');
+      expect(script, `${rel} creates tables at startup but is missing from STARTUP_DDL_SOURCES in scripts/schema-guard.ts`).toContain(`'${rel}'`);
+    }
   });
 
   it('finds the incident objects in the real startup DDL (src/plugins/prisma.ts)', () => {
