@@ -84,6 +84,8 @@ export function datesWithOpenSlots(byDate: Map<string, SupportCallSession[]>, no
 export interface AccountManager {
   key: string;
   name: string;
+  /** "Admin" / "Account Manager" / "Mentor"; null for slots published before assignment was required. */
+  roleLabel: string | null;
   /** Slots of theirs a member could still pick (ignores the member's own quota). */
   openSlots: number;
 }
@@ -101,7 +103,7 @@ export function accountManagers(sessions: SupportCallSession[], nowMs: number): 
   const map = new Map<string, AccountManager>();
   for (const s of sessions) {
     const key = hostKey(s);
-    const entry = map.get(key) ?? { key, name: s.hostName?.trim() || "TBT Team", openSlots: 0 };
+    const entry = map.get(key) ?? { key, name: s.hostName?.trim() || "TBT Team", roleLabel: s.hostRoleLabel ?? null, openSlots: 0 };
     if (slotState(s, nowMs, anyone) === "available") entry.openSlots += 1;
     map.set(key, entry);
   }

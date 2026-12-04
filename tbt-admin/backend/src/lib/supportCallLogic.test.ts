@@ -6,6 +6,8 @@ import {
   canCancelBooking,
   coinRefundFor,
   canManageSupportSession,
+  hostRoleLabel,
+  resolveSlotAssignee,
   canMarkAttendance,
   categoryQuota,
   isOneToOneSession,
@@ -159,10 +161,42 @@ describe('canManageSupportSession', () => {
     expect(canManageSupportSession('mentor', 'mentor-1', { hostAdminId: null })).toBe(false);
     expect(canManageSupportSession('mentor', 'mentor-1')).toBe(true); // may use the module at all
   });
+  it('limits account managers to the slots assigned to them', () => {
+    expect(canManageSupportSession('account_manager', 'am-1', { hostAdminId: 'am-1' })).toBe(true);
+    expect(canManageSupportSession('account_manager', 'am-1', { hostAdminId: 'am-2' })).toBe(false);
+    expect(canManageSupportSession('account_manager', 'am-1')).toBe(true);
+  });
   it('denies other roles and unknown admins', () => {
-    for (const r of ['account_manager', 'moderator', '', null, undefined]) {
+    for (const r of ['moderator', '', null, undefined]) {
       expect(canManageSupportSession(r as any, 'x', { hostAdminId: 'x' })).toBe(false);
     }
+  });
+});
+
+describe('resolveSlotAssignee', () => {
+  const admin = { id: 'a1', role: 'admin', fullName: 'Asha Admin' };
+  const am = { id: 'am1', role: 'account_manager', fullName: 'Karthik', status: 'active' };
+  it('mentors and account managers always get the slot themselves', () => {
+    const mentor = { id: 'm1', role: 'mentor', fullName: 'Dinesh' };
+    expect(resolveSlotAssignee({ acting: mentor, requestedHostId: 'am1', candidate: am })).toEqual({ ok: true, hostAdminId: 'm1', hostName: 'Dinesh' });
+    expect(resolveSlotAssignee({ acting: { ...am }, requestedHostId: null, candidate: null })).toEqual({ ok: true, hostAdminId: 'am1', hostName: 'Karthik' });
+  });
+  it('an admin who picks nobody is assigned the slot', () => {
+    expect(resolveSlotAssignee({ acting: admin, requestedHostId: null, candidate: null })).toEqual({ ok: true, hostAdminId: 'a1', hostName: 'Asha Admin' });
+  });
+  it('an admin assigns an active admin, account manager or mentor', () => {
+    expect(resolveSlotAssignee({ acting: admin, requestedHostId: 'am1', candidate: am })).toEqual({ ok: true, hostAdminId: 'am1', hostName: 'Karthik' });
+  });
+  it('refuses missing, ineligible or inactive people', () => {
+    expect(resolveSlotAssignee({ acting: admin, requestedHostId: 'x', candidate: null })).toMatchObject({ ok: false, status: 400 });
+    expect(resolveSlotAssignee({ acting: admin, requestedHostId: 'x', candidate: { id: 'x', role: 'moderator', fullName: 'Mo' } })).toMatchObject({ ok: false, status: 400 });
+    expect(resolveSlotAssignee({ acting: admin, requestedHostId: 'am1', candidate: { ...am, status: 'suspended' } })).toMatchObject({ ok: false, status: 400 });
+  });
+  it('labels roles for members', () => {
+    expect(hostRoleLabel('account_manager')).toBe('Account Manager');
+    expect(hostRoleLabel('super_admin')).toBe('Admin');
+    expect(hostRoleLabel('mentor')).toBe('Mentor');
+    expect(hostRoleLabel(null)).toBeNull();
   });
 });
 

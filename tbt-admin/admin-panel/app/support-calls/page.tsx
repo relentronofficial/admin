@@ -6,7 +6,7 @@
 // Availability: the admin publishes the exact dates/times they are free
 // (Assign Slots); each time is one bookable slot on the member calendar.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PhoneCall, Phone, Plus, Loader2, X, Users, Edit2, Ban, Link2, CheckCircle2, UserX, Trash2, CalendarDays, Coins } from "lucide-react";
+import { PhoneCall, Phone, Plus, Loader2, X, Users, Edit2, Ban, Link2, CheckCircle2, UserX, UserCheck, Trash2, CalendarDays, Coins } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useMe } from "@/lib/hooks/useAdmin";
@@ -39,6 +39,7 @@ function callWindowOpen(s: { status: string; startsAt: string; durationMinutes: 
 }
 import { SLOT_STATUS_BADGE, slotStatusLabel } from "@/lib/utils/supportSlots";
 import {
+  AssigneeField,
   CATEGORY_LABEL,
   PublishAvailabilityModal,
   SUPPORT_CALL_CATEGORIES as CATEGORIES,
@@ -86,13 +87,11 @@ function SessionFormModal({
 }) {
   const create = useCreateSupportSession();
   const update = useUpdateSupportSession();
-  const { data: hosts = [] } = useSupportCallHosts(canPickHost);
   const [form, setForm] = useState({
     category: (initial?.category ?? "group_call") as SupportCallCategory,
     title: initial?.title ?? "",
     description: initial?.description ?? "",
     hostAdminId: initial?.hostAdminId ?? "",
-    hostName: initial?.hostName ?? "",
     startsAt: initial ? toIstInput(initial.startsAt) : "",
     durationMinutes: initial?.durationMinutes ?? 45,
     capacity: initial?.capacity ?? 1,
@@ -108,17 +107,18 @@ function SessionFormModal({
     if (busy) return;
     if (!form.title.trim()) return toast.error("Title is required");
     if (!form.startsAt) return toast.error("Start date and time are required");
+    if (canPickHost && !form.hostAdminId) return toast.error("Choose who this slot is assigned to");
     const data: SupportSessionInput = {
       category: form.category,
       title: form.title.trim(),
       description: form.description.trim() || null,
-      hostName: form.hostName.trim() || null,
       // Only send the time when it changed, so other edits never touch it.
       ...(!initial || form.startsAt !== toIstInput(initial.startsAt) ? { startsAt: fromIstInput(form.startsAt) } : {}),
       ...(!initial || Number(form.durationMinutes) !== initial.durationMinutes ? { durationMinutes: Number(form.durationMinutes) } : {}),
       capacity: isOneToOne ? 1 : Number(form.capacity),
       meetingUrl: form.meetingUrl.trim() || null,
-      ...(canPickHost ? { hostAdminId: form.hostAdminId || null } : {}),
+      // Only send the assignee when it changed (a booked slot keeps its person).
+      ...(canPickHost && form.hostAdminId && form.hostAdminId !== (initial?.hostAdminId ?? "") ? { hostAdminId: form.hostAdminId } : {}),
     };
     try {
       if (initial) await update.mutateAsync({ id: initial.id, data });
@@ -174,27 +174,13 @@ function SessionFormModal({
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {canPickHost && (
-              <div>
-                <label className={LABEL}>Host account</label>
-                <select className={INPUT} value={form.hostAdminId} onChange={(e) => set("hostAdminId", e.target.value)}>
-                  <option value="">— None —</option>
-                  {hosts.map((h) => (
-                    <option key={h.id} value={h.id}>{h.fullName} ({h.role.replace(/_/g, " ")})</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div>
-              <label className={LABEL}>Host name shown to members</label>
-              <input
-                className={INPUT}
-                value={form.hostName}
-                maxLength={120}
-                placeholder={canPickHost ? "Defaults to the host account" : "Defaults to your name"}
-                onChange={(e) => set("hostName", e.target.value)}
-              />
-            </div>
+            <AssigneeField
+              id="sf-host"
+              canPickHost={canPickHost}
+              value={form.hostAdminId}
+              onChange={(v) => set("hostAdminId", v)}
+              lockedReason={initial && initial.activeBookings > 0 ? "Members booked this slot with this person. Cancel it and publish a new slot to change who hosts." : null}
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-1">
@@ -481,7 +467,13 @@ export default function SupportCallsPage() {
   // Incoming calls ring on every page via the global IncomingCallRinger (Providers).
   // null = closed; "" = open with today; a date = open on that IST date.
   const [publishDate, setPublishDate] = useState<string | null>(null);
-  const params = useMemo(() => ({ ...(category ? { category } : {}), scope }), [category, scope]);
+  // Filter by the person slots are assigned to (admins only; others only ever see their own).
+  const [hostFilter, setHostFilter] = useState("");
+  const { data: hostOptions = [] } = useSupportCallHosts(canPickHost);
+  const params = useMemo(
+    () => ({ ...(category ? { category } : {}), ...(canPickHost && hostFilter ? { host: hostFilter } : {}), scope }),
+    [category, scope, hostFilter, canPickHost],
+  );
   const { data: sessions = [], isLoading, isError, error, refetch } = useListSupportSessions(params);
   const cancel = useCancelSupportSession();
   const remove = useDeleteSupportSession();
@@ -595,6 +587,15 @@ export default function SupportCallsPage() {
                 <option value="">All categories</option>
                 {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
               </select>
+              {canPickHost && (
+                <select className={cn(INPUT, "w-auto h-10")} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} aria-label="Filter by assigned person">
+                  <option value="">Everyone&apos;s slots</option>
+                  {hostOptions.map((h) => (
+                    <option key={h.id} value={h.id}>{h.fullName}{h.roleLabel ? ` — ${h.roleLabel}` : ""}{h.id === me?.id ? " (you)" : ""}</option>
+                  ))}
+                  <option value="unassigned">Not assigned to anyone</option>
+                </select>
+              )}
               <select className={cn(INPUT, "w-auto h-10")} value={callType} onChange={(e) => setCallType(e.target.value as typeof callType)}>
                 <option value="all">All call types</option>
                 <option value="one_to_one">1:1 only</option>
@@ -604,7 +605,7 @@ export default function SupportCallsPage() {
 
             {forbidden ? (
               <div className="bg-[#141414] border border-[#1f1f1f] rounded-xl p-10 text-center text-sm text-[#888]">
-                Support call sessions are available to Admin, Super Admin and Mentor accounts.
+                Support call sessions are available to Admin, Super Admin, Account Manager and Mentor accounts.
               </div>
             ) : isLoading ? (
               <div className="flex items-center justify-center gap-2 text-[#888] text-sm py-16"><Loader2 size={18} className="animate-spin" /> Loading sessions…</div>
@@ -643,8 +644,18 @@ export default function SupportCallsPage() {
                       </div>
                       <h3 className="text-[15px] font-semibold text-[#f0f0f0]">{s.title}</h3>
                       <p className="text-[12px] text-[#888]">
-                        {fmtIst(s.startsAt)} · {s.durationMinutes} min{s.hostName ? ` · Host: ${s.hostName}` : ""}
+                        {fmtIst(s.startsAt)} · {s.durationMinutes} min
                       </p>
+                      {s.hostAdminId ? (
+                        <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#f0f0f0] bg-[#1f1f1f] rounded-full px-2.5 py-1" data-testid="slot-assignee">
+                          <UserCheck size={13} className="text-[#22c55e]" />
+                          Assigned to {s.hostName || "—"}{s.hostRoleLabel ? ` · ${s.hostRoleLabel}` : ""}{s.hostAdminId === me?.id ? " (you)" : ""}
+                        </p>
+                      ) : (
+                        <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: "#f59e0b", background: "rgba(245,158,11,0.12)" }} data-testid="slot-assignee">
+                          <UserX size={13} /> Not assigned{s.hostName ? ` (shown as “${s.hostName}”)` : ""} — edit to assign a person
+                        </p>
+                      )}
                       {s.description && <p className="text-[12px] text-[#a0a0a0] line-clamp-2">{s.description}</p>}
                     </div>
                     <div className="flex items-center gap-4">

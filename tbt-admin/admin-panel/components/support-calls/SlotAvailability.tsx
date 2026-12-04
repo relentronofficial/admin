@@ -4,9 +4,10 @@
 // the exact dates and times they are available; nothing is generated from
 // office hours. Each published time is one support_call_sessions row, which is
 // what members see and book on their calendar. All times are IST.
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Loader2, Plus, Trash2, X, Users, Edit2, Ban, Link2 } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { useMe } from "@/lib/hooks/useAdmin";
 import {
   useListSupportSessions,
   usePublishSupportSlots,
@@ -96,6 +97,70 @@ function MonthNav({ month, onChange, minMonth }: { month: Month; onChange: (m: M
 
 type Staged = Record<string, string[]>; // IST date → sorted HH:MM list
 
+/**
+ * "Assigned to" for a slot. Members choose who to talk to by this person, so it
+ * is always a real account (never free text). Admins pick anyone eligible and
+ * default to themselves; mentors and account managers always get their own slots.
+ */
+export function AssigneeField({
+  id,
+  canPickHost,
+  value,
+  onChange,
+  lockedReason,
+}: {
+  id: string;
+  canPickHost: boolean;
+  value: string;
+  onChange: (hostAdminId: string) => void;
+  lockedReason?: string | null;
+}) {
+  const { data: hosts = [], isLoading } = useSupportCallHosts();
+  const { data: me } = useMe();
+  // Default an empty choice to the admin themselves (or, for a mentor / account manager, to them).
+  useEffect(() => {
+    if (value || hosts.length === 0) return;
+    const self = hosts.find((h) => h.id === me?.id) ?? (canPickHost ? null : hosts[0]);
+    if (self) onChange(self.id);
+  }, [value, hosts, me?.id, canPickHost, onChange]);
+
+  const label = (h: { fullName: string; roleLabel: string | null }) => (h.roleLabel ? `${h.fullName} — ${h.roleLabel}` : h.fullName);
+  const current = hosts.find((h) => h.id === value);
+
+  if (!canPickHost) {
+    return (
+      <div>
+        <span className={LABEL}>Assigned to</span>
+        <p className="h-11 flex items-center px-4 rounded-lg bg-[#141414] border border-[#2a2a2a] text-sm text-[#f0f0f0]">
+          {current ? `${label(current)} (you)` : "You"}
+        </p>
+        <p className="text-[11px] text-[#606060] mt-1">Your slots are always assigned to you. Members pick you by name.</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <label className={LABEL} htmlFor={id}>Assigned to *</label>
+      <select
+        id={id}
+        className={INPUT}
+        value={value}
+        required
+        disabled={!!lockedReason || isLoading}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {!current && <option value="">{isLoading ? "Loading…" : value ? "Unknown person — pick someone" : "Choose a person"}</option>}
+        {hosts.map((h) => (
+          <option key={h.id} value={h.id}>{label(h)}{h.id === me?.id ? " (you)" : ""}</option>
+        ))}
+      </select>
+      <p className="text-[11px] text-[#606060] mt-1">
+        {lockedReason || "Members see this person's name and choose slots by them. They host the call."}
+      </p>
+    </div>
+  );
+}
+
 export function PublishAvailabilityModal({
   initialDate,
   canPickHost,
@@ -107,7 +172,6 @@ export function PublishAvailabilityModal({
 }) {
   const todayKey = istDateKey(Date.now());
   const publish = usePublishSupportSlots();
-  const { data: hosts = [] } = useSupportCallHosts(canPickHost);
   const [month, setMonth] = useState<Month>(monthOf(initialDate ?? todayKey));
   const [date, setDate] = useState<string>(initialDate && initialDate >= todayKey ? initialDate : todayKey);
   const [time, setTime] = useState("10:00");
@@ -119,7 +183,6 @@ export function PublishAvailabilityModal({
     titleTouched: false,
     description: "",
     hostAdminId: "",
-    hostName: "",
     durationMinutes: 30,
     capacity: 1,
     meetingUrl: "",
@@ -173,13 +236,13 @@ export function PublishAvailabilityModal({
     setError(null);
     if (!details.title.trim()) return setError("Title is required.");
     if (!stagedCount) return setError("Add at least one time slot.");
+    if (canPickHost && !details.hostAdminId) return setError("Choose who these slots are assigned to.");
     if (overlapping) return setError(`Some times are less than ${details.durationMinutes} minutes apart. Remove the overlap first.`);
     try {
       const created = await publish.mutateAsync({
         category: details.category,
         title: details.title.trim(),
         description: details.description.trim() || null,
-        hostName: details.hostName.trim() || null,
         durationMinutes: Number(details.durationMinutes),
         capacity: isOneToOne ? 1 : Number(details.capacity),
         meetingUrl: details.meetingUrl.trim() || null,
@@ -372,21 +435,7 @@ export function PublishAvailabilityModal({
                   disabled={isOneToOne} onChange={(e) => set("capacity", Number(e.target.value))} />
                 {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Mentor 1-On-1 slots always have exactly 1 seat.</p>}
               </div>
-              {canPickHost && (
-                <div>
-                  <label className={LABEL} htmlFor="pa-host">Host account</label>
-                  <select id="pa-host" className={INPUT} value={details.hostAdminId} onChange={(e) => set("hostAdminId", e.target.value)}>
-                    <option value="">— None —</option>
-                    {hosts.map((h) => <option key={h.id} value={h.id}>{h.fullName} ({h.role.replace(/_/g, " ")})</option>)}
-                  </select>
-                </div>
-              )}
-              <div>
-                <label className={LABEL} htmlFor="pa-hostname">Host name shown to members</label>
-                <input id="pa-hostname" className={INPUT} value={details.hostName} maxLength={120}
-                  placeholder={canPickHost ? "Defaults to the host account" : "Defaults to your name"}
-                  onChange={(e) => set("hostName", e.target.value)} />
-              </div>
+              <AssigneeField id="pa-host" canPickHost={canPickHost} value={details.hostAdminId} onChange={(v) => set("hostAdminId", v)} />
               <div className="sm:col-span-2">
                 <label className={LABEL} htmlFor="pa-link">Meeting link (optional — leave empty for an in-app voice call)</label>
                 <input id="pa-link" className={INPUT} value={details.meetingUrl} placeholder="https://…" onChange={(e) => set("meetingUrl", e.target.value)} />

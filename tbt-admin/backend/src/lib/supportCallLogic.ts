@@ -368,8 +368,27 @@ export function canDeleteSlot(input: { totalBookings: number }): RuleResult {
 }
 
 const FULL_ACCESS_ROLES = new Set(['super_admin', 'admin']);
+/** Roles that host their own slots and manage only those. */
+const OWN_SLOT_ROLES = new Set(['mentor', 'account_manager']);
+/** Every slot is assigned to one person with one of these roles. */
+export const SUPPORT_CALL_HOST_ROLES = ['super_admin', 'admin', 'account_manager', 'mentor'] as const;
 
-/** super_admin/admin manage every session; mentors only sessions they host. */
+export function isSupportCallHostRole(role: string | null | undefined): boolean {
+  return !!role && (SUPPORT_CALL_HOST_ROLES as readonly string[]).includes(role);
+}
+
+/** Label members and admins see next to the assigned person's name. */
+export function hostRoleLabel(role: string | null | undefined): string | null {
+  switch (role) {
+    case 'super_admin':
+    case 'admin': return 'Admin';
+    case 'account_manager': return 'Account Manager';
+    case 'mentor': return 'Mentor';
+    default: return null;
+  }
+}
+
+/** super_admin/admin manage every session; mentors and account managers only the slots assigned to them. */
 export function canManageSupportSession(
   role: string | null | undefined,
   adminId: string | null | undefined,
@@ -377,8 +396,32 @@ export function canManageSupportSession(
 ): boolean {
   if (!role) return false;
   if (FULL_ACCESS_ROLES.has(role)) return true;
-  if (role !== 'mentor' || !adminId) return false;
+  if (!OWN_SLOT_ROLES.has(role) || !adminId) return false;
   return session === undefined ? true : session.hostAdminId === adminId;
+}
+
+/**
+ * Who a slot is assigned to. Mentors and account managers always get their own
+ * slots; an admin assigns any eligible person and, when they pick nobody, the
+ * slot is theirs. `candidate` is the chosen person as loaded from the DB.
+ */
+export function resolveSlotAssignee(input: {
+  acting: { id: string; role: string; fullName: string; status?: string | null };
+  requestedHostId: string | null | undefined;
+  candidate: { id: string; role: string; fullName: string; status?: string | null } | null;
+}): { ok: true; hostAdminId: string; hostName: string } | { ok: false; status: number; message: string } {
+  const { acting, requestedHostId, candidate } = input;
+  if (!isFullAccessRole(acting.role) || !requestedHostId || requestedHostId === acting.id) {
+    return { ok: true, hostAdminId: acting.id, hostName: acting.fullName };
+  }
+  if (!candidate) return { ok: false, status: 400, message: 'The person this slot is assigned to was not found.' };
+  if (!isSupportCallHostRole(candidate.role)) {
+    return { ok: false, status: 400, message: 'Slots can only be assigned to an Admin, Account Manager or Mentor.' };
+  }
+  if (candidate.status && candidate.status !== 'active') {
+    return { ok: false, status: 400, message: `${candidate.fullName} is not an active account.` };
+  }
+  return { ok: true, hostAdminId: candidate.id, hostName: candidate.fullName };
 }
 
 export function isFullAccessRole(role: string | null | undefined): boolean {

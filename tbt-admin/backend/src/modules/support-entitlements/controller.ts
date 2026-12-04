@@ -22,6 +22,9 @@ import {
   hostJoinState,
   sessionEndsAt,
   validateSlotBatch,
+  resolveSlotAssignee,
+  hostRoleLabel,
+  SUPPORT_CALL_HOST_ROLES,
   type RuleResult,
 } from '../../lib/supportCallLogic.js';
 import { loadAllCallCoinCosts, mapSession, refundCallCoins, SESSION_COLUMNS } from '../../lib/supportCallData.js';
@@ -291,6 +294,7 @@ function adminSessionDto(r: any, now = new Date()) {
   const total = Number(r.total_count ?? 0);
   return {
     ...s,
+    hostRoleLabel: hostRoleLabel(s.hostRole),
     startsAt: s.startsAt.toISOString(),
     meetingUrl: (r.meeting_url ?? null) as string | null,
     activeBookings: active,
@@ -340,17 +344,37 @@ type ActingAdmin = { id: string; fullName: string; role: string };
 async function requireSessionManager(req: FastifyRequest, reply: FastifyReply): Promise<ActingAdmin | null> {
   const acting = await getActingAdmin(req);
   if (!acting || !canManageSupportSession(acting.role, acting.id)) {
-    sfail(reply, 403, 'Support call sessions are limited to Admin, Super Admin and Mentor accounts.');
+    sfail(reply, 403, 'Support call sessions are limited to Admin, Super Admin, Account Manager and Mentor accounts.');
     return null;
   }
   return acting as ActingAdmin;
+}
+
+// GET /api/support-entitlements/sessions/hosts — people a slot can be assigned
+// to (active Admins, Account Managers, Mentors). Admins get everyone; a mentor
+// or account manager only themselves, since their slots are always their own.
+export async function listSupportCallHostsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const acting = await requireSessionManager(req, reply);
+  if (!acting) return;
+  const rows = isFullAccessRole(acting.role)
+    ? await req.server.prisma.admin.findMany({
+        where: { status: 'active', role: { in: [...SUPPORT_CALL_HOST_ROLES] as any } },
+        select: { id: true, fullName: true, role: true },
+        orderBy: { fullName: 'asc' },
+      })
+    : [{ id: acting.id, fullName: acting.fullName, role: acting.role }];
+  return reply.send({
+    success: true,
+    data: rows.map((a: any) => ({ id: a.id, fullName: a.fullName, role: String(a.role), roleLabel: hostRoleLabel(String(a.role)) })),
+    error: null,
+  });
 }
 
 // GET /api/support-entitlements/sessions?category=&scope=upcoming|past|all
 export async function listSupportSessionsHandler(req: FastifyRequest, reply: FastifyReply) {
   const acting = await requireSessionManager(req, reply);
   if (!acting) return;
-  const { category, scope = 'upcoming', from, to } = req.query as { category?: string; scope?: string; from?: string; to?: string };
+  const { category, scope = 'upcoming', from, to, host } = req.query as { category?: string; scope?: string; from?: string; to?: string; host?: string };
   const conds: string[] = [];
   const vals: any[] = [];
   if (category) {
@@ -360,6 +384,12 @@ export async function listSupportSessionsHandler(req: FastifyRequest, reply: Fas
   }
   if (!isFullAccessRole(acting.role)) {
     vals.push(acting.id);
+    conds.push(`s.host_admin_id = $${vals.length}::uuid`);
+  } else if (host === 'unassigned') {
+    conds.push(`s.host_admin_id IS NULL`);
+  } else if (host) {
+    if (!UUID_RE.test(host)) return sfail(reply, 400, 'Unknown person');
+    vals.push(host);
     conds.push(`s.host_admin_id = $${vals.length}::uuid`);
   }
   // Optional IST date range (YYYY-MM-DD, inclusive) for the availability calendar.
@@ -384,18 +414,21 @@ export async function listSupportSessionsHandler(req: FastifyRequest, reply: Fas
   return reply.send({ success: true, data: rows.map((r) => adminSessionDto(r, now)), error: null });
 }
 
-async function resolveHost(
-  req: FastifyRequest,
-  acting: ActingAdmin,
-  hostAdminId: string | null | undefined,
-  hostName: string | null | undefined,
-) {
-  // Mentors always host their own sessions.
-  if (!isFullAccessRole(acting.role)) return { hostAdminId: acting.id as string | null, hostName: hostName ?? acting.fullName };
-  if (!hostAdminId) return { hostAdminId: null as string | null, hostName: hostName ?? null };
-  const host = await req.server.prisma.admin.findUnique({ where: { id: hostAdminId }, select: { id: true, fullName: true } });
-  if (!host) return null;
-  return { hostAdminId: host.id as string | null, hostName: hostName ?? host.fullName };
+/**
+ * The person a slot is assigned to (see resolveSlotAssignee). Members see this
+ * person's name and pick slots by them, so the name is always the account's
+ * own name — never free text.
+ */
+async function resolveHost(req: FastifyRequest, acting: ActingAdmin, hostAdminId: string | null | undefined) {
+  const wantsOther = isFullAccessRole(acting.role) && !!hostAdminId && hostAdminId !== acting.id;
+  const candidate = wantsOther
+    ? await req.server.prisma.admin.findUnique({ where: { id: hostAdminId! }, select: { id: true, fullName: true, role: true, status: true } })
+    : null;
+  return resolveSlotAssignee({
+    acting,
+    requestedHostId: hostAdminId,
+    candidate: candidate ? { id: candidate.id, fullName: candidate.fullName, role: String(candidate.role), status: candidate.status ? String(candidate.status) : null } : null,
+  });
 }
 
 // POST /api/support-entitlements/sessions — publish one slot.
@@ -432,9 +465,9 @@ async function publishSlots(
     sfail(reply, 400, 'Mentor 1-On-1 sessions have exactly 1 seat');
     return null;
   }
-  const host = await resolveHost(req, acting, d.hostAdminId, d.hostName);
-  if (!host) {
-    sfail(reply, 400, 'Host admin not found');
+  const host = await resolveHost(req, acting, d.hostAdminId);
+  if (!host.ok) {
+    sfail(reply, host.status, host.message);
     return null;
   }
   const starts = d.startsAt.map((v) => new Date(v)).sort((a, b) => a.getTime() - b.getTime());
@@ -533,11 +566,15 @@ export async function updateSupportSessionHandler(req: FastifyRequest<{ Params: 
     const timeRule = canChangeSlotTime({ activeBookings: current.activeBookings, current: currentTime, next });
     if (!timeRule.ok) return ruleFail(reply, timeRule);
 
-    let hostAdminId = current.hostAdminId;
-    let hostName = d.hostName !== undefined ? d.hostName : current.hostName;
+    let hostAdminId: string | null = current.hostAdminId;
+    let hostName: string | null = current.hostName;
     if (isFullAccessRole(acting.role) && d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId) {
-      const host = await resolveHost(req, acting, d.hostAdminId, d.hostName);
-      if (!host) return sfail(reply, 400, 'Host admin not found');
+      if (!d.hostAdminId) return sfail(reply, 400, 'Choose the person this slot is assigned to.');
+      if (current.activeBookings > 0) {
+        return sfail(reply, 409, 'Members booked this slot with its current person. Cancel it and publish a new slot for someone else.');
+      }
+      const host = await resolveHost(req, acting, d.hostAdminId);
+      if (!host.ok) return sfail(reply, host.status, host.message);
       hostAdminId = host.hostAdminId;
       hostName = host.hostName;
     }

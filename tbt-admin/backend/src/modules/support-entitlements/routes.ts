@@ -15,6 +15,7 @@ import {
   listSupportSessionBookingsHandler,
   joinSupportSessionAudioHandler,
   listIncomingSupportCallsHandler,
+  listSupportCallHostsHandler,
   endHostCallLegHandler,
   listCallHistoryHandler,
   getCallUsageHandler,
@@ -42,6 +43,7 @@ export async function supportEntitlementsRoutes(fastify: FastifyInstance) {
   fastify.put('/coin-pricing/:category', updateCallCoinPricingHandler);
 
   // Expert Support Call sessions — role-gated in the handlers (admin/super_admin all, mentor own).
+  fastify.get('/sessions/hosts', listSupportCallHostsHandler);
   fastify.get('/sessions', listSupportSessionsHandler);
   fastify.post('/sessions', createSupportSessionHandler);
   fastify.post('/sessions/bulk', publishSupportSlotsHandler);

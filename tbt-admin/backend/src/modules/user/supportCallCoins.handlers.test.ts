@@ -77,7 +77,7 @@ interface Store {
   members: Record<string, { plan: string; status: string; totalPoints: number }>;
   admins: Record<string, { id: string; fullName: string; role: string }>;
   entitlements: Record<string, { tech_support_days: number; ad_support_days: number; group_call_count: number; call_credit_count: number; one_to_one_enabled: boolean; sales_call_count: number; content_call_count: number }>;
-  sessions: Array<{ id: string; category: string; title: string; startsAt: Date; durationMinutes: number; capacity: number; status: string; hostAdminId: string | null }>;
+  sessions: Array<{ id: string; category: string; title: string; startsAt: Date; durationMinutes: number; capacity: number; status: string; hostAdminId: string | null; hostName?: string | null }>;
   bookings: Array<{ id: string; sessionId: string; memberId: string; status: string; coinCost: number | null; bookedAt: Date }>;
   usage: Array<{ memberId: string; type: string }>;
   ledger: Array<{ memberId: string; points: number; source: string; ref: string | null }>;
@@ -106,6 +106,8 @@ function fresh(): Store {
     admins: {
       clerk_admin: { id: '70000000-0000-4000-8000-000000000001', fullName: 'Admin', role: 'admin' },
       clerk_mentor: { id: '70000000-0000-4000-8000-000000000002', fullName: 'Mentor', role: 'mentor' },
+      clerk_am: { id: '70000000-0000-4000-8000-000000000003', fullName: 'Karthik AM', role: 'account_manager' },
+      clerk_mod: { id: '70000000-0000-4000-8000-000000000004', fullName: 'Moderator', role: 'moderator' },
     },
     entitlements: {
       premium: { tech_support_days: 1, ad_support_days: 0, group_call_count: 0, call_credit_count: 0, one_to_one_enabled: false, sales_call_count: 0, content_call_count: 0 },
@@ -126,7 +128,8 @@ function fresh(): Store {
 }
 
 const sessionRow = (s: Store['sessions'][number]) => ({
-  id: s.id, category: s.category, title: s.title, description: null, host_admin_id: s.hostAdminId, host_name: null,
+  id: s.id, category: s.category, title: s.title, description: null, host_admin_id: s.hostAdminId, host_name: s.hostName ?? null,
+  host_role: Object.values(db.admins).find((x) => x.id === s.hostAdminId)?.role ?? null,
   starts_at: s.startsAt, duration_minutes: s.durationMinutes, capacity: s.capacity, status: s.status,
   created_at: s.startsAt, updated_at: s.startsAt, has_meeting_url: false, meeting_url: null, created_by: null,
   active_count: db.bookings.filter((b) => b.sessionId === s.id && b.status !== 'cancelled').length,
@@ -212,7 +215,7 @@ async function sql(text: string, ...a: any[]): Promise<any> {
       .map((s) => ({ starts_at: s.startsAt, duration_minutes: s.durationMinutes }));
   }
   if (q.startsWith('INSERT INTO support_call_sessions')) {
-    const s = { id: uuid(), category: a[0], title: a[1], hostAdminId: a[3], startsAt: a[5], durationMinutes: a[6], capacity: a[7], status: 'scheduled' };
+    const s = { id: uuid(), category: a[0], title: a[1], hostAdminId: a[3], hostName: a[4], startsAt: a[5], durationMinutes: a[6], capacity: a[7], status: 'scheduled' };
     db.sessions.push(s);
     return [{ id: s.id }];
   }
@@ -235,6 +238,11 @@ async function sql(text: string, ...a: any[]): Promise<any> {
     return db.sessions
       .filter((s) => !ranged || (s.startsAt >= start && s.startsAt < end))
       .filter((s) => !q.includes('s.category = $1') || s.category === a[0])
+      .filter((s) => {
+        const m = q.match(/s\.host_admin_id = \$(\d+)::uuid/);
+        if (m) return s.hostAdminId === a[Number(m[1]) - 1];
+        return !q.includes('s.host_admin_id IS NULL') || s.hostAdminId == null;
+      })
       .sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime())
       .map(sessionRow);
   }
@@ -396,6 +404,8 @@ function prisma(owned?: Map<string, () => void>): any {
       },
     },
     admin: {
+      findMany: async ({ where }: any) =>
+        Object.values(db.admins).filter((x) => where.role.in.includes(x.role)).sort((x, y) => x.fullName.localeCompare(y.fullName)),
       findUnique: async ({ where }: any) =>
         where.clerkId !== undefined
           ? db.admins[where.clerkId] ?? null
@@ -1046,6 +1056,59 @@ describe('admin-published availability and the member calendar', () => {
     const mine = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_mentor', query: { scope: 'upcoming' } });
     expect(unhandled).toEqual([]);
     expect(mine.status).toBe(200);
+  });
+
+  it('every slot is assigned to a person: an admin who picks nobody gets it themselves', async () => {
+    const r = await publish(slots([inHours(30)], { hostAdminId: null }));
+    expect(r.status).toBe(201);
+    expect(db.sessions[0]).toMatchObject({ hostAdminId: ADMIN_ID, hostName: 'Admin' });
+  });
+
+  it('an admin assigns slots to an account manager, whose name is what members see', async () => {
+    const AM_ID = '70000000-0000-4000-8000-000000000003';
+    const r = await publish(slots([inHours(30)], { hostAdminId: AM_ID, hostName: 'Someone Else' }));
+    expect(r.status).toBe(201);
+    expect(db.sessions[0]).toMatchObject({ hostAdminId: AM_ID, hostName: 'Karthik AM' });
+    const view = await listMember();
+    expect(view.body.data.sessions[0]).toMatchObject({ hostAdminId: AM_ID, hostName: 'Karthik AM', hostRoleLabel: 'Account Manager' });
+  });
+
+  it('refuses to assign a slot to someone who cannot host calls', async () => {
+    const r = await publish(slots([inHours(30)], { hostAdminId: '70000000-0000-4000-8000-000000000004' }));
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Admin, Account Manager or Mentor/);
+    expect(db.sessions).toHaveLength(0);
+  });
+
+  it('an account manager publishes and manages only their own slots', async () => {
+    const AM_ID = '70000000-0000-4000-8000-000000000003';
+    expect((await publish(slots([inHours(30)], { hostAdminId: MENTOR_ID }), 'clerk_am')).status).toBe(201);
+    expect(db.sessions[0].hostAdminId).toBe(AM_ID);
+    await publish(slots([inHours(40)], { hostAdminId: MENTOR_ID }));
+    const mine = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_am', query: { scope: 'upcoming' } });
+    expect(mine.body.data.map((x: any) => x.hostAdminId)).toEqual([AM_ID]);
+    const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_am' });
+    expect(hosts.body.data).toEqual([expect.objectContaining({ id: AM_ID, roleLabel: 'Account Manager' })]);
+    expect((await call(admin.listSupportSessionsHandler, { clerk: 'clerk_mod' })).status).toBe(403);
+  });
+
+  it('admins list the people slots can be assigned to and filter slots by person', async () => {
+    const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_admin' });
+    expect(hosts.body.data.map((h: any) => h.roleLabel)).toEqual(['Admin', 'Account Manager', 'Mentor']);
+    await publish(slots([inHours(30)], { hostAdminId: MENTOR_ID }));
+    await publish(slots([inHours(40)]));
+    const byMentor = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_admin', query: { scope: 'upcoming', host: MENTOR_ID } });
+    expect(byMentor.body.data.map((x: any) => [x.hostAdminId, x.hostRoleLabel])).toEqual([[MENTOR_ID, 'Mentor']]);
+    expect((await call(admin.listSupportSessionsHandler, { clerk: 'clerk_admin', query: { host: 'nope' } })).status).toBe(400);
+  });
+
+  it('a booked slot cannot be moved to another person', async () => {
+    await publish(slots([inHours(30)], { hostAdminId: MENTOR_ID }));
+    const id = db.sessions[0].id;
+    await book(id);
+    const r = await call(admin.updateSupportSessionHandler, { clerk: 'clerk_admin', params: { id }, body: { hostAdminId: ADMIN_ID } });
+    expect(r.status).toBe(409);
+    expect(db.sessions[0].hostAdminId).toBe(MENTOR_ID);
   });
 
   it('members see which admin hosts each slot, so they can pick their account manager', async () => {
