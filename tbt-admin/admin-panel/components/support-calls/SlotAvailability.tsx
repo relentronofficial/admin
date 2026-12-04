@@ -388,7 +388,7 @@ export function PublishAvailabilityModal({
                   onChange={(e) => set("hostName", e.target.value)} />
               </div>
               <div className="sm:col-span-2">
-                <label className={LABEL} htmlFor="pa-link">Meeting link (private)</label>
+                <label className={LABEL} htmlFor="pa-link">Meeting link (optional — leave empty for an in-app voice call)</label>
                 <input id="pa-link" className={INPUT} value={details.meetingUrl} placeholder="https://…" onChange={(e) => set("meetingUrl", e.target.value)} />
                 <p className="text-[11px] text-[#606060] mt-1">Only booked members can open it, from 10 minutes before the start. You can add it later.</p>
               </div>

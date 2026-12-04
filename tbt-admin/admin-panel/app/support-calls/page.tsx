@@ -5,8 +5,8 @@
 // host (enforced by the backend — the UI just hides the host picker).
 // Availability: the admin publishes the exact dates/times they are free
 // (Assign Slots); each time is one bookable slot on the member calendar.
-import { useMemo, useState } from "react";
-import { PhoneCall, Plus, Loader2, X, Users, Edit2, Ban, Link2, CheckCircle2, UserX, Trash2, CalendarDays, Coins } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PhoneCall, Phone, Plus, Loader2, X, Users, Edit2, Ban, Link2, CheckCircle2, UserX, Trash2, CalendarDays, Coins } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useMe } from "@/lib/hooks/useAdmin";
@@ -21,12 +21,22 @@ import {
   useSupportCallHosts,
   useGetCallCoinPricing,
   useUpdateCallCoinPrice,
+  useJoinSupportSessionAudio,
   SUPPORT_CALLS_DEMO,
   type SupportCallCategory,
   type SupportSession,
   type SupportSessionInput,
 } from "@/lib/hooks/useTbt";
 import { cn } from "@/lib/utils";
+import { getAdminSocket } from "@/lib/socket/client";
+import { AdminSupportAudioCall, type AudioCallJoin } from "@/components/support-calls/AdminSupportAudioCall";
+
+/** The in-app call opens 10 minutes before the start, like the member's Join. */
+const CALL_OPENS_BEFORE_MS = 10 * 60_000;
+function callWindowOpen(s: { status: string; startsAt: string; durationMinutes: number }, nowMs: number) {
+  const start = new Date(s.startsAt).getTime();
+  return s.status === "scheduled" && nowMs >= start - CALL_OPENS_BEFORE_MS && nowMs <= start + s.durationMinutes * 60_000;
+}
 import { SLOT_STATUS_BADGE, slotStatusLabel } from "@/lib/utils/supportSlots";
 import {
   CATEGORY_LABEL,
@@ -209,7 +219,7 @@ function SessionFormModal({
             </p>
           )}
           <div>
-            <label className={LABEL}>Meeting link (private)</label>
+            <label className={LABEL}>Meeting link (optional — leave empty for an in-app voice call)</label>
             <input className={INPUT} value={form.meetingUrl} placeholder="https://…" onChange={(e) => set("meetingUrl", e.target.value)} />
             <p className="text-[11px] text-[#606060] mt-1">
               Only booked members can open it, from 10 minutes before the start until the call ends.
@@ -434,6 +444,57 @@ export default function SupportCallsPage() {
   const [callType, setCallType] = useState<CallTypeFilter>("all");
   const [editing, setEditing] = useState<SupportSession | null | "new">(null);
   const [viewing, setViewing] = useState<SupportSession | null>(null);
+  const joinAudio = useJoinSupportSessionAudio();
+  const [audioCall, setAudioCall] = useState<AudioCallJoin | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const startCall = useCallback(async (sessionId: string) => {
+    if (joinAudio.isPending) return;
+    try {
+      const r = await joinAudio.mutateAsync(sessionId);
+      const names = r.memberNames.filter(Boolean);
+      setAudioCall({
+        token: r.token,
+        wsUrl: r.wsUrl,
+        title: r.title,
+        peerName: names.length === 0 ? null : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`,
+        endsAt: r.endsAt,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || err?.error || "Could not start the call");
+    }
+  }, [joinAudio]);
+
+  // A member pressed "Start voice call": ring the host here.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    void getAdminSocket().then((socket) => {
+      const onWaiting = (p: { sessionId: string; memberName: string; title: string; hostAdminId: string | null }) => {
+        if (me?.role === "mentor" && p.hostAdminId !== me?.id) return;
+        toast(
+          (t) => (
+            <span className="flex items-center gap-3">
+              <span>📞 <b>{p.memberName}</b> is waiting on the call “{p.title}”</span>
+              <button
+                className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg bg-green-600 text-white"
+                onClick={() => { toast.dismiss(t.id); void startCall(p.sessionId); }}
+              >
+                Join
+              </button>
+            </span>
+          ),
+          { id: `support-call-waiting-${p.sessionId}`, duration: 60_000 },
+        );
+      };
+      socket.on("admin:support_call_waiting", onWaiting);
+      off = () => socket.off("admin:support_call_waiting", onWaiting);
+    }).catch(() => {});
+    return () => off?.();
+  }, [me?.role, me?.id, startCall]);
   // null = closed; "" = open with today; a date = open on that IST date.
   const [publishDate, setPublishDate] = useState<string | null>(null);
   const params = useMemo(() => ({ ...(category ? { category } : {}), scope }), [category, scope]);
@@ -592,7 +653,7 @@ export default function SupportCallsPage() {
                           {slotStatusLabel(s)}
                         </span>
                         {!s.hasMeetingUrl && !cancelled && (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#f59e0b", background: "rgba(245,158,11,0.15)" }}>No meeting link</span>
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#22c55e", background: "rgba(34,197,94,0.15)" }}>In-app voice call</span>
                         )}
                       </div>
                       <h3 className="text-[15px] font-semibold text-[#f0f0f0]">{s.title}</h3>
@@ -607,6 +668,15 @@ export default function SupportCallsPage() {
                         <div className="text-[10px] uppercase tracking-widest text-[#606060] font-rajdhani">booked</div>
                       </div>
                       <div className="flex flex-col gap-1.5">
+                        {!s.hasMeetingUrl && callWindowOpen(s, nowMs) && (
+                          <button
+                            onClick={() => void startCall(s.id)}
+                            disabled={joinAudio.isPending}
+                            className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
+                          >
+                            {joinAudio.isPending ? <Loader2 size={13} className="animate-spin" /> : <Phone size={13} />} Join call
+                          </button>
+                        )}
                         <button onClick={() => setViewing(s)} className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#a0a0a0] hover:text-white">
                           <Users size={13} /> Bookings
                         </button>
@@ -650,6 +720,7 @@ export default function SupportCallsPage() {
         />
       )}
       {viewing && <BookingsModal session={viewing} onClose={() => setViewing(null)} />}
+      {audioCall && <AdminSupportAudioCall join={audioCall} onClose={() => setAudioCall(null)} />}
       {publishDate !== null && (
         <PublishAvailabilityModal
           initialDate={publishDate || null}

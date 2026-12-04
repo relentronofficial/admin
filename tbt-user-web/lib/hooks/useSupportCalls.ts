@@ -94,10 +94,10 @@ export function useCancelSupportCallBooking() {
   });
 }
 
-/** Fetches the private meeting link; the server only returns it inside the join window. */
+/** Joins a booked call inside the join window: the host's meeting link, or an in-app audio call. */
 export function useJoinSupportCall() {
   return useMutation({
-    mutationFn: async (bookingId: string) => (await supportCallsService.join(bookingId)).data.meetingUrl,
+    mutationFn: async (bookingId: string) => (await supportCallsService.join(bookingId)).data,
   });
 }
 

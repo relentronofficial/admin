@@ -11,6 +11,7 @@ import {
   isOneToOneSession,
   isSupportCallCategory,
   joinState,
+  hostJoinState,
   quotaBucketFor,
   sessionEndsAt,
   slotStatus,
@@ -118,8 +119,23 @@ describe('joinState', () => {
     expect(j({ session: session({ startsAt: at(5), status: 'cancelled' }) })).toMatchObject({ ok: false, reason: 'session_cancelled' });
     expect(j({ hasMeetingUrl: false })).toMatchObject({ ok: false, reason: 'no_link' });
   });
+  it('lets a slot without a link be joined as an in-app audio call', () => {
+    expect(j({ hasMeetingUrl: false, inAppAudio: true })).toEqual({ ok: true });
+    // The window still applies.
+    expect(j({ hasMeetingUrl: false, inAppAudio: true, session: session({ startsAt: at(11) }) })).toMatchObject({ ok: false, reason: 'too_early' });
+  });
   it('computes the end time from duration', () => {
     expect(sessionEndsAt(session({ startsAt: NOW, durationMinutes: 30 })).toISOString()).toBe('2026-10-20T10:30:00.000Z');
+  });
+});
+
+describe('hostJoinState', () => {
+  const h = (over: Record<string, unknown> = {}) => hostJoinState({ session: session({ startsAt: at(5), ...over }), now: NOW });
+  it('opens with the member window and closes when the session ends', () => {
+    expect(h()).toEqual({ ok: true });
+    expect(h({ startsAt: at(11) })).toMatchObject({ ok: false, reason: 'too_early' });
+    expect(h({ startsAt: at(-46), durationMinutes: 45 })).toMatchObject({ ok: false, reason: 'ended' });
+    expect(h({ status: 'cancelled' })).toMatchObject({ ok: false, reason: 'session_cancelled' });
   });
 });
 

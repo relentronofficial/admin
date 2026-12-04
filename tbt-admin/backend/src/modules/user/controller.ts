@@ -66,6 +66,7 @@ import {
   isValidCoinCost,
   slotTimeMatches,
   joinState,
+  sessionEndsAt,
   quotaBucketFor,
 } from '../../lib/supportCallLogic.js';
 import {
@@ -80,6 +81,7 @@ import {
   refundCallCoins,
   SESSION_COLUMNS,
 } from '../../lib/supportCallData.js';
+import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity } from '../../lib/supportCallAudio.js';
 import {
   getCourseLifelines,
   consumeCourseLifeline,
@@ -7536,6 +7538,7 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
   ]);
   const purchaseAvailable = coinPurchaseAvailable();
 
+  const inAppAudio = isSupportCallAudioConfigured(env);
   const sessions = sessionRows.map((r) => {
     const s = mapSession(r);
     const myBooking = r.my_booking_id
@@ -7546,7 +7549,7 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
         }
       : null;
     const join = myBooking
-      ? joinState({ bookingStatus: myBooking.status, session: s, hasMeetingUrl: s.hasMeetingUrl, now })
+      ? joinState({ bookingStatus: myBooking.status, session: s, hasMeetingUrl: s.hasMeetingUrl, inAppAudio, now })
       : null;
     return {
       id: s.id,
@@ -7565,6 +7568,8 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
             canCancel: canCancelBooking({ bookingStatus: myBooking.status, session: s, now }).ok,
             canJoin: !!join?.ok,
             joinMessage: join && !join.ok ? join.message : null,
+            // 'audio' = the in-app voice call (no link); 'link' = the host's meeting link.
+            callMode: s.hasMeetingUrl ? 'link' : 'audio',
           }
         : null,
     };
@@ -7781,9 +7786,45 @@ export async function joinSupportCallHandler(request: FastifyRequest, reply: Fas
   );
   if (!rows[0]) return fail(reply, 404, 'Booking not found');
   const s = mapSession(rows[0]);
-  const state = joinState({ bookingStatus: rows[0].booking_status, session: s, hasMeetingUrl: s.hasMeetingUrl, now: new Date() });
+  const now = new Date();
+  const inAppAudio = isSupportCallAudioConfigured(env);
+  const state = joinState({ bookingStatus: rows[0].booking_status, session: s, hasMeetingUrl: s.hasMeetingUrl, inAppAudio, now });
   if (!state.ok) return ruleFail(reply, { status: 403, code: state.reason, message: state.message });
-  return ok(reply, { meetingUrl: String(rows[0].meeting_url).trim() });
+  if (s.hasMeetingUrl) return ok(reply, { mode: 'link', meetingUrl: String(rows[0].meeting_url).trim() });
+
+  // No meeting link: the call happens inside the app (audio only, like a WhatsApp call).
+  const member = await request.server.prisma.member.findUnique({
+    where: { id: memberId },
+    select: { firstName: true, lastName: true },
+  });
+  const memberName = [member?.firstName, member?.lastName].filter(Boolean).join(' ') || 'Member';
+  const audio = await mintSupportCallAudioToken(env as any, {
+    sessionId: s.id,
+    identity: supportCallIdentity('member', memberId),
+    name: memberName,
+    role: 'member',
+    ttlSeconds: (sessionEndsAt(s).getTime() - now.getTime()) / 1000 + 30 * 60,
+  });
+
+  // Ring the host: the admin panel shows "<member> is waiting on the call".
+  try {
+    request.server.io?.to('admin').emit('admin:support_call_waiting', {
+      sessionId: s.id,
+      bookingId: id,
+      memberName,
+      title: s.title,
+      hostAdminId: s.hostAdminId ?? null,
+    });
+  } catch { /* non-fatal */ }
+
+  return ok(reply, {
+    ...audio,
+    sessionId: s.id,
+    title: s.title,
+    hostName: s.hostName ?? null,
+    startsAt: s.startsAt.toISOString(),
+    endsAt: sessionEndsAt(s).toISOString(),
+  });
 }
 
 // POST /api/user/support-calls/buy — pre-purchase N extra call slots with TBT coins.
