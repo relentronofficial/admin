@@ -12,6 +12,7 @@ import {
 import "@livekit/components-styles";
 import { MessageSquare, Users, PhoneOff, X, Send, Mic, MicOff, Video, VideoOff, UserX } from "lucide-react";
 import { CallWindow, MinimizeCallButton, useCallWindow } from "@/components/calls/CallDock";
+import { CallMemberSidebar, OpenMemberPanelButton, callMembers } from "@/components/calls/CallMemberSidebar";
 import { MiniCallStage } from "@/components/calls/MiniCallStage";
 import {
   useEndOnboardingMeeting,
@@ -39,6 +40,8 @@ interface Props {
   meetingTitle?: string;
   /** Authoritative meeting start time from the backend (host-token response) — null before the meeting has actually started. */
   startedAt?: string | null;
+  /** The meeting's members (id + name), from the host join. */
+  members?: Array<{ id: string; name: string }>;
   onLeave: () => void;
 }
 
@@ -202,7 +205,7 @@ function ParticipantsPanel({
   );
 }
 
-export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, memberName, meetingTitle, startedAt, onLeave }: Props) {
+export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, memberName, meetingTitle, startedAt, members: joinMembers, onLeave }: Props) {
   const [stage, setStage] = useState<"pre" | "live" | "summary">("pre");
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [panel, setPanel] = useState<"chat" | "participants" | null>(null);
@@ -217,6 +220,14 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
     }
     return map;
   }, [meeting]);
+
+  // The meeting's members for the panel beside the call: from the join, else from the meeting.
+  const members = useMemo(() => callMembers([
+    ...(joinMembers ?? []),
+    ...[(meeting as any)?.member, ...((meeting?.participants ?? []) as any[]).map((p) => p.member)]
+      .filter(Boolean)
+      .map((m: any) => ({ id: m.id, name: [m.firstName, m.lastName].filter(Boolean).join(" ") || "Member" })),
+  ]), [joinMembers, meeting]);
 
   // Minimizable while live (the call dock locks page scroll while it is full screen).
   const win = useCallWindow();
@@ -270,7 +281,14 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
   }
 
   return (
-    <CallWindow label="Verification call (host)" className="bg-[#0a0a0a] flex flex-col" style={{ background: "#0a0a0a" }} status={<DurationTicker startedAt={startedAt} />}>
+    <CallWindow
+      label="Verification call (host)"
+      className="bg-[#0a0a0a] flex flex-col"
+      style={{ background: "#0a0a0a" }}
+      status={<DurationTicker startedAt={startedAt} />}
+      miniActions={members.length ? <OpenMemberPanelButton /> : undefined}
+    >
+      <CallMemberSidebar members={members} context={`call:onboarding-meeting:${meetingId}`}>
       <LiveKitRoom
         serverUrl={wsUrl}
         token={token}
@@ -320,6 +338,7 @@ export function AdminOnboardingMeetingRoom({ token, wsUrl, meetingId, hostName, 
         </div>
         </div>
       </LiveKitRoom>
+      </CallMemberSidebar>
     </CallWindow>
   );
 }

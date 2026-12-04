@@ -35,6 +35,10 @@ import {
   upsertMemberRevenueAdminHandler,
   getMemberTbtActivityLogHandler,
 } from './controller.js';
+import {
+  getMemberOverviewHandler, revealMemberContactHandler, listCallNotesHandler, saveCallNoteHandler,
+  createFollowUpHandler, updateFollowUpHandler, myFollowUpsHandler, memberBriefHandler,
+} from './overview.controller.js';
 import { adminRevokeMemberSessions } from '../user-auth/controller.js';
 
 export async function memberRoutes(fastify: FastifyInstance) {
@@ -53,6 +57,16 @@ export async function memberRoutes(fastify: FastifyInstance) {
   fastify.get('/badges/all', listAllBadgesHandler);
   // CSV export — accepts the same filter query params as the list
   // endpoint. Placed BEFORE `/` so no capture conflict.
+  // Member 360 (MEMBER_CALL_PROFILE_SPECKIT.md) — static paths before /:id.
+  fastify.get('/follow-ups/mine', myFollowUpsHandler);
+  fastify.patch('/follow-ups/:followUpId', updateFollowUpHandler);
+  fastify.get('/:id/overview', getMemberOverviewHandler);
+  fastify.post('/:id/reveal-contact', revealMemberContactHandler);
+  fastify.get('/:id/call-notes', listCallNotesHandler);
+  fastify.put('/:id/call-notes', saveCallNoteHandler);
+  fastify.post('/:id/follow-ups', createFollowUpHandler);
+  fastify.post('/:id/brief', memberBriefHandler);
+
   fastify.get('/export', exportMembersHandler);
   fastify.get('/', listMembersHandler);
   fastify.post('/', createMemberHandler);

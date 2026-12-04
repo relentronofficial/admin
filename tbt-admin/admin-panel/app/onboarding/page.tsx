@@ -1487,7 +1487,7 @@ function ContentTab() {
 
 export default function OnboardingPage() {
   const [tab, setTab] = useState<"applications" | "meetings" | "content">("applications");
-  const [hostCallCreds, setHostCallCreds] = useState<{ token: string; wsUrl: string; roomName: string; meetingId: string; title: string; startedAt?: string | null } | null>(null);
+  const [hostCallCreds, setHostCallCreds] = useState<{ token: string; wsUrl: string; roomName: string; meetingId: string; title: string; startedAt?: string | null; members?: Array<{ id: string; name: string }> } | null>(null);
   const [detailMeetingId, setDetailMeetingId] = useState<string | null>(null);
 
   const handleOpenRoom = (creds: any, title: string) => {
@@ -1545,6 +1545,7 @@ export default function OnboardingPage() {
           meetingId={hostCallCreds.meetingId}
           meetingTitle={hostCallCreds.title}
           startedAt={hostCallCreds.startedAt}
+          members={hostCallCreds.members}
           onLeave={() => { callDock.end(`onboarding-meeting:${hostCallCreds.meetingId}`); setHostCallCreds(null); }}
         />
         </DockedCall>

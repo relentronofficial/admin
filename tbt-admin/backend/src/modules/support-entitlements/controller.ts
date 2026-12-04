@@ -778,7 +778,7 @@ export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Param
     ttlSeconds: (sessionEndsAt(s).getTime() - now.getTime()) / 1000 + 30 * 60,
   });
   const members = await req.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT m.first_name, m.last_name FROM support_call_bookings b JOIN members m ON m.id = b.member_id
+    `SELECT m.id, m.first_name, m.last_name FROM support_call_bookings b JOIN members m ON m.id = b.member_id
      WHERE b.session_id = $1::uuid AND b.status IN ('booked', 'attended') ORDER BY b.booked_at ASC`,
     s.id,
   );
@@ -803,6 +803,7 @@ export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Param
       startsAt: s.startsAt.toISOString(),
       endsAt: sessionEndsAt(s).toISOString(),
       memberNames: members.map((m) => [m.first_name, m.last_name].filter(Boolean).join(' ')),
+      members: members.map((m) => ({ id: m.id, name: [m.first_name, m.last_name].filter(Boolean).join(' ') })),
     },
     error: null,
   });

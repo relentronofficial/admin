@@ -77,6 +77,8 @@ export interface IncomingSupportCall {
   endsAt: string;
   hostAdminId: string | null;
   memberNames: string[];
+  /** The waiting members (ids from their `member:<id>` room identity), for the Member 360 panel. */
+  members: Array<{ id: string; name: string }>;
   /** When the first member still in the room joined (ISO). */
   waitingSince: string | null;
 }
@@ -108,6 +110,7 @@ export function incomingCalls(
       endsAt: s.endsAt.toISOString(),
       hostAdminId: s.hostAdminId,
       memberNames: members.map((m) => m.name || 'Member'),
+      members: members.map((m) => ({ id: m.identity.slice('member:'.length), name: m.name || 'Member' })),
       waitingSince: firstJoin ? new Date(firstJoin * 1000).toISOString() : null,
     });
   }
