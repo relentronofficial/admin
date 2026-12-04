@@ -29,6 +29,7 @@ import {
 } from "@/lib/hooks/useTbt";
 import { cn } from "@/lib/utils";
 import { AdminSupportAudioCall, type AudioCallJoin } from "@/components/support-calls/AdminSupportAudioCall";
+import { CallHistoryTab } from "@/components/support-calls/CallHistoryTab";
 
 /** The in-app call opens 10 minutes before the start, like the member's Join. */
 const CALL_OPENS_BEFORE_MS = 10 * 60_000;
@@ -437,35 +438,44 @@ function CoinPricingTab() {
 export default function SupportCallsPage() {
   const { data: me } = useMe();
   const canPickHost = me?.role === "admin" || me?.role === "super_admin";
-  const [activeView, setActiveView] = useState<"sessions" | "pricing">("sessions");
+  const [activeView, setActiveView] = useState<"sessions" | "history" | "pricing">("sessions");
+  // Missed-call and usage notifications link here with ?view=history.
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("view");
+    if (v === "history" || v === "pricing") {
+      setActiveView(v);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
   const [category, setCategory] = useState<string>("");
   const [scope, setScope] = useState<"upcoming" | "past" | "all">("upcoming");
   const [callType, setCallType] = useState<CallTypeFilter>("all");
   const [editing, setEditing] = useState<SupportSession | null | "new">(null);
   const [viewing, setViewing] = useState<SupportSession | null>(null);
   const joinAudio = useJoinSupportSessionAudio();
-  const [audioCall, setAudioCall] = useState<AudioCallJoin | null>(null);
+  const [audioCall, setAudioCall] = useState<{ sessionId: string; title: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
 
-  const startCall = useCallback(async (sessionId: string) => {
-    if (joinAudio.isPending) return;
-    try {
-      const r = await joinAudio.mutateAsync(sessionId);
-      const names = r.memberNames.filter(Boolean);
-      setAudioCall({
-        token: r.token,
-        wsUrl: r.wsUrl,
-        title: r.title,
-        peerName: names.length === 0 ? null : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`,
-        endsAt: r.endsAt,
-      });
-    } catch (err: any) {
-      toast.error(err?.message || err?.error || "Could not start the call");
-    }
+  // The host's microphone check opens first; the session is joined (token
+  // minted, call-history leg opened) only when they tap Join.
+  const startCall = useCallback((sessionId: string, title: string) => setAudioCall({ sessionId, title }), []);
+  const joinCall = useCallback(async (sessionId: string): Promise<AudioCallJoin> => {
+    const r = await joinAudio.mutateAsync(sessionId);
+    const names = r.memberNames.filter(Boolean);
+    return {
+      token: r.token,
+      wsUrl: r.wsUrl,
+      title: r.title,
+      peerName: names.length === 0 ? null : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`,
+      endsAt: r.endsAt,
+      sessionId: r.sessionId,
+      legId: r.legId,
+      canRecord: r.canRecord,
+    };
   }, [joinAudio]);
 
   // Incoming calls ring on every page via the global IncomingCallRinger (Providers).
@@ -542,7 +552,7 @@ export default function SupportCallsPage() {
         )}
 
         <div className="flex gap-1 bg-[#141414] border border-[#1f1f1f] rounded-xl p-1 w-fit">
-          {([["sessions", "Sessions"], ["pricing", "Coin Pricing"]] as const).map(([view, label]) => (
+          {([["sessions", "Sessions"], ["history", "Call History"], ["pricing", "Coin Pricing"]] as const).map(([view, label]) => (
             <button
               key={view}
               onClick={() => setActiveView(view)}
@@ -556,6 +566,7 @@ export default function SupportCallsPage() {
           ))}
         </div>
 
+        {activeView === "history" && <CallHistoryTab />}
         {activeView === "pricing" && canPickHost && <CoinPricingTab />}
         {activeView === "pricing" && !canPickHost && (
           <div className="bg-[#141414] border border-[#1f1f1f] rounded-xl p-10 text-center text-sm text-[#888]">
@@ -644,7 +655,7 @@ export default function SupportCallsPage() {
                       <div className="flex flex-col gap-1.5">
                         {!s.hasMeetingUrl && callWindowOpen(s, nowMs) && (
                           <button
-                            onClick={() => void startCall(s.id)}
+                            onClick={() => startCall(s.id, s.title)}
                             disabled={joinAudio.isPending}
                             className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
                           >
@@ -694,7 +705,14 @@ export default function SupportCallsPage() {
         />
       )}
       {viewing && <BookingsModal session={viewing} onClose={() => setViewing(null)} />}
-      {audioCall && <AdminSupportAudioCall join={audioCall} onClose={() => setAudioCall(null)} />}
+      {audioCall && (
+        <AdminSupportAudioCall
+          title={audioCall.title}
+          peerName={null}
+          start={() => joinCall(audioCall.sessionId)}
+          onClose={() => setAudioCall(null)}
+        />
+      )}
       {publishDate !== null && (
         <PublishAvailabilityModal
           initialDate={publishDate || null}

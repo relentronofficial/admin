@@ -3,7 +3,8 @@
 // In-app voice call for a booked support call — WhatsApp-style: no meeting
 // link, audio only, full screen. Both sides join the session's LiveKit room;
 // the member sees "Ringing…" until the host picks up, then a call timer.
-import { useEffect, useState } from "react";
+// Before connecting, a microphone check lets them pick mic + speaker.
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   LiveKitRoom,
@@ -18,6 +19,15 @@ import {
 import { ConnectionState, type Participant } from "livekit-client";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { supportCallsService } from "@/lib/api/services/supportCalls.service";
+import {
+  ConnectionBadge,
+  InCallDeviceMenu,
+  PreCallCheck,
+  RecordingNotice,
+  useOnce,
+  type CallDevicePrefs,
+} from "./CallDevices";
 
 export interface AudioCallJoin {
   token: string;
@@ -26,7 +36,14 @@ export interface AudioCallJoin {
   /** Who the member is calling (the slot's host); shown until they pick up. */
   peerName: string | null;
   endsAt: string;
+  /** Call-history leg, closed when this side hangs up. */
+  legId?: string | null;
+  /** The member's booking: used to raise a missed-call alert. */
+  bookingId?: string;
 }
+
+/** How long the member rings with nobody picking up before the team is alerted. */
+export const MISSED_CALL_AFTER_MS = 60_000;
 
 const BG = "linear-gradient(180deg, #0b3d36 0%, #062a25 55%, #041c19 100%)";
 
@@ -102,6 +119,23 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
     }
   }, [now, endsAtMs, onHangUp]);
 
+  // Nobody picked up for a minute: alert the team (once), and say so.
+  const [alerted, setAlerted] = useState(false);
+  const ringingSince = useRef<number | null>(null);
+  const reporting = useRef(false);
+  const nextTryAt = useRef(0);
+  useEffect(() => {
+    if (!connected || peer) { ringingSince.current = null; return; }
+    if (ringingSince.current == null) ringingSince.current = now;
+    if (!join.bookingId || alerted || reporting.current) return;
+    if (now - ringingSince.current < MISSED_CALL_AFTER_MS || now < nextTryAt.current) return;
+    reporting.current = true;
+    supportCallsService.reportMissed(join.bookingId)
+      .then((r) => { if (r?.data?.alerted) setAlerted(true); else nextTryAt.current = Date.now() + 15_000; })
+      .catch(() => { nextTryAt.current = Date.now() + 30_000; })
+      .finally(() => { reporting.current = false; });
+  }, [connected, peer, now, join.bookingId, alerted]);
+
   const peerName = peer?.name || join.peerName || "TBT Team";
   const others = remotes.length > 1 ? ` +${remotes.length - 1}` : "";
 
@@ -117,9 +151,12 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
 
   return (
     <div className="flex flex-col items-center justify-between h-full w-full px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-white">
-      <div className="flex flex-col items-center text-center gap-1">
+      <div className="relative w-full flex flex-col items-center text-center gap-1">
+        <div className="absolute right-0 top-0"><InCallDeviceMenu /></div>
         <p className="text-[11px] uppercase tracking-widest text-white/60">🔒 TBT voice call</p>
-        <p className="text-xs text-white/70 max-w-xs truncate">{join.title}</p>
+        <p className="text-xs text-white/70 max-w-[70%] truncate">{join.title}</p>
+        {connected && <ConnectionBadge />}
+        <div className="mt-1"><RecordingNotice /></div>
       </div>
 
       <div className="flex flex-col items-center gap-5">
@@ -128,6 +165,11 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
           <h2 className="text-2xl font-semibold">{peer ? `${peerName}${others}` : join.peerName || "TBT Team"}</h2>
           <p className="mt-1 text-sm text-white/75 font-mono" aria-live="polite" data-testid="call-status">{status}</p>
           {!isMicrophoneEnabled && connected && <p className="mt-2 text-xs text-white/60">You are muted</p>}
+          {alerted && !peer && (
+            <p className="mt-3 text-xs text-white/85 max-w-xs" role="status" data-testid="missed-call-notice">
+              No one has picked up yet — we've alerted the team. Stay on the line, or they will call you back.
+            </p>
+          )}
         </div>
         <StartAudio label="Tap to turn on call audio" className="text-xs font-semibold px-4 py-2 rounded-full bg-white/15 text-white" />
       </div>
@@ -157,9 +199,58 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
   );
 }
 
-/** Full-screen audio call. Rendered in a portal so it covers dialogs and the app shell. */
-export function SupportAudioCall({ join, onClose }: { join: AudioCallJoin; onClose: () => void }) {
+interface Connected {
+  join: AudioCallJoin;
+  prefs: CallDevicePrefs;
+  micOn: boolean;
+}
+
+function InRoom({ call, onClose }: { call: Connected; onClose: () => void }) {
+  const { join, prefs, micOn } = call;
+  // Close this side's call-history leg exactly once: hang-up, time over, drop or tab close.
+  const leave = useOnce((reason) => {
+    if (join.legId) void supportCallsService.endLeg(join.legId, reason, reason === "closed").catch(() => {});
+  });
+  const hangUp = (reason: string) => { leave(reason); onClose(); };
+  return (
+    <LiveKitRoom
+      serverUrl={join.wsUrl}
+      token={join.token}
+      connect
+      audio={micOn ? (prefs.micId ? { deviceId: prefs.micId } : true) : false}
+      video={false}
+      options={{ adaptiveStream: false, dynacast: false, ...(prefs.speakerId ? { audioOutput: { deviceId: prefs.speakerId } } : {}) }}
+      onDisconnected={() => hangUp("disconnected")}
+      onMediaDeviceFailure={() => toast.error("Allow microphone access to talk on the call")}
+      onError={(e) => toast.error(e?.message || "The call could not connect")}
+      className="h-full w-full"
+    >
+      <RoomAudioRenderer />
+      <CallBody join={join} onHangUp={() => hangUp("hangup")} />
+    </LiveKitRoom>
+  );
+}
+
+/**
+ * Full-screen audio call: microphone check first, then the call. `start` joins
+ * the booking (mints the token) only once the member taps Join, so time spent
+ * on the check never counts as ringing. Rendered in a portal so it covers
+ * dialogs and the app shell.
+ */
+export function SupportAudioCall({
+  title,
+  peerName,
+  start,
+  onClose,
+}: {
+  title: string;
+  peerName: string | null;
+  start: () => Promise<AudioCallJoin>;
+  onClose: () => void;
+}) {
   const [mounted, setMounted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [call, setCall] = useState<Connected | null>(null);
   useEffect(() => {
     setMounted(true);
     const prev = document.body.style.overflow;
@@ -168,23 +259,25 @@ export function SupportAudioCall({ join, onClose }: { join: AudioCallJoin; onClo
   }, []);
   if (!mounted) return null;
 
+  const onJoin = async (prefs: CallDevicePrefs, micOn: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setCall({ join: await start(), prefs, micOn });
+    } catch (err: any) {
+      toast.error(err?.message || "Could not start the call");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Voice call" className="fixed inset-0 z-[10000]" style={{ background: BG }}>
-      <LiveKitRoom
-        serverUrl={join.wsUrl}
-        token={join.token}
-        connect
-        audio
-        video={false}
-        options={{ adaptiveStream: false, dynacast: false }}
-        onDisconnected={onClose}
-        onMediaDeviceFailure={() => toast.error("Allow microphone access to talk on the call")}
-        onError={(e) => toast.error(e?.message || "The call could not connect")}
-        className="h-full w-full"
-      >
-        <RoomAudioRenderer />
-        <CallBody join={join} onHangUp={onClose} />
-      </LiveKitRoom>
+    <div role="dialog" aria-modal="true" aria-label="Voice call" className="fixed inset-0 z-[10000] overflow-y-auto" style={{ background: BG }}>
+      {call ? (
+        <InRoom call={call} onClose={onClose} />
+      ) : (
+        <PreCallCheck title={title} peerName={peerName} busy={busy} onJoin={onJoin} onCancel={onClose} />
+      )}
     </div>,
     document.body,
   );

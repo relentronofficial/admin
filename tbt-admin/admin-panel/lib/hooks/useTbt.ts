@@ -3315,6 +3315,9 @@ export interface SupportSessionAudioJoin {
   startsAt: string;
   endsAt: string;
   memberNames: string[];
+  legId: string | null;
+  recordingId: string | null;
+  canRecord: boolean;
 }
 
 export const useJoinSupportSessionAudio = () =>
@@ -3350,3 +3353,72 @@ export const useIncomingSupportCalls = (enabled: boolean) =>
     staleTime: 0,
     retry: false,
   });
+
+// ── In-app voice call history, usage alert and recordings ─────────────────────
+
+export interface SupportCallHistoryRow {
+  sessionId: string;
+  title: string;
+  category: SupportCallCategory;
+  hostName: string | null;
+  startsAt: string;
+  endsAt: string;
+  outcome: 'answered' | 'missed' | 'not_joined';
+  firstMemberJoinAt: string | null;
+  answeredAt: string | null;
+  endedAt: string | null;
+  waitSeconds: number | null;
+  talkSeconds: number;
+  participantMinutes: number;
+  memberNames: string[];
+  hostNames: string[];
+  missedAlertSent: boolean;
+  recordings: Array<{ id: string; startedAt: string; stoppedAt: string | null; status: string }>;
+}
+
+export const useSupportCallHistory = (range: { from: string; to: string }) =>
+  useQuery({
+    queryKey: ['support-call-history', range],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/support-entitlements/calls/history', { params: range });
+      return (res?.data ?? []) as SupportCallHistoryRow[];
+    },
+    staleTime: 30_000,
+  });
+
+export interface SupportCallUsage {
+  month: string;
+  minutes: number;
+  allowanceMinutes: number;
+  alertPercent: number;
+  thresholdMinutes: number;
+  alertSentThisMonth: boolean;
+  canEdit: boolean;
+}
+
+export const useSupportCallUsage = () =>
+  useQuery({
+    queryKey: ['support-call-usage'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/support-entitlements/calls/usage');
+      return res?.data as SupportCallUsage;
+    },
+    staleTime: 60_000,
+  });
+
+export const useUpdateSupportCallUsageSettings = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { allowanceMinutes: number; alertPercent: number }) => {
+      const res: any = await apiClient.put('/api/support-entitlements/calls/usage-settings', body);
+      return res?.data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['support-call-usage'] }),
+  });
+};
+
+/** One-hour signed link to play a call recording. */
+export async function getSupportCallRecordingUrl(recordingId: string): Promise<string> {
+  const res: any = await apiClient.get(`/api/support-entitlements/calls/recordings/${recordingId}/url`);
+  return res?.data?.url as string;
+}

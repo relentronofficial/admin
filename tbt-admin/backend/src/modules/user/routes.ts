@@ -113,6 +113,8 @@ import {
   bookSupportCallHandler,
   cancelSupportCallBookingHandler,
   joinSupportCallHandler,
+  endSupportCallLegHandler,
+  reportMissedSupportCallHandler,
   buyExtraSupportCallsHandler,
   getMyStreakPointsHandler,
   getMyStreakHandler,
@@ -201,6 +203,8 @@ export async function userRoutes(fastify: FastifyInstance) {
   fastify.post('/support-calls/sessions/:id/book', bookSupportCallHandler);
   fastify.post('/support-calls/bookings/:id/cancel', cancelSupportCallBookingHandler);
   fastify.get('/support-calls/bookings/:id/join', joinSupportCallHandler);
+  fastify.post('/support-calls/legs/:legId/end', endSupportCallLegHandler);
+  fastify.post('/support-calls/bookings/:id/missed', reportMissedSupportCallHandler);
   fastify.post('/support-calls/buy', buyExtraSupportCallsHandler);
 
   // ── Mentorship Dashboard ───────────────────────────────────────────────────

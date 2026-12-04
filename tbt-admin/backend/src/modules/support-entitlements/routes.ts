@@ -15,6 +15,13 @@ import {
   listSupportSessionBookingsHandler,
   joinSupportSessionAudioHandler,
   listIncomingSupportCallsHandler,
+  endHostCallLegHandler,
+  listCallHistoryHandler,
+  getCallUsageHandler,
+  updateCallUsageSettingsHandler,
+  startCallRecordingHandler,
+  stopCallRecordingHandler,
+  getCallRecordingUrlHandler,
   markSupportBookingHandler,
   listCallCoinPricingHandler,
   updateCallCoinPricingHandler,
@@ -44,5 +51,12 @@ export async function supportEntitlementsRoutes(fastify: FastifyInstance) {
   fastify.get('/sessions/:id/bookings', listSupportSessionBookingsHandler);
   fastify.post('/sessions/:id/join', joinSupportSessionAudioHandler);
   fastify.get('/calls/incoming', listIncomingSupportCallsHandler);
+  fastify.post('/calls/legs/:legId/end', endHostCallLegHandler);
+  fastify.get('/calls/history', listCallHistoryHandler);
+  fastify.get('/calls/usage', getCallUsageHandler);
+  fastify.put('/calls/usage-settings', updateCallUsageSettingsHandler);
+  fastify.post('/sessions/:id/recording/start', startCallRecordingHandler);
+  fastify.post('/sessions/:id/recording/stop', stopCallRecordingHandler);
+  fastify.get('/calls/recordings/:recId/url', getCallRecordingUrlHandler);
   fastify.put('/bookings/:id/status', markSupportBookingHandler);
 }

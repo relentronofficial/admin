@@ -56,6 +56,10 @@ export function resolveNotificationRoute(notification: {
     case "support_call_booked":
       return "/support-calls";
 
+    case "support_call_missed":
+    case "support_call_usage":
+      return "/support-calls?view=history";
+
     case "insights_digest":
       return "/insights?tab=risk";
 

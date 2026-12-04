@@ -4,9 +4,10 @@
 // WhatsApp-style screen members get in tbt-user-web
 // (components/features/support-calls/SupportAudioCall.tsx); keep the two in step.
 // The host waits for the booked member(s), then a call timer runs.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  useIsRecording,
   LiveKitRoom,
   RoomAudioRenderer,
   StartAudio,
@@ -17,8 +18,18 @@ import {
   useRoomContext,
 } from "@livekit/components-react";
 import { ConnectionState, type Participant } from "livekit-client";
-import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { Circle, Mic, MicOff, PhoneOff, Square } from "lucide-react";
 import { toast } from "react-hot-toast";
+import apiClient from "@/lib/api/apiClient";
+import {
+  ConnectionBadge,
+  InCallDeviceMenu,
+  PreCallCheck,
+  RecordingNotice,
+  loadDevicePrefs,
+  useOnce,
+  type CallDevicePrefs,
+} from "./CallDevices";
 
 export interface AudioCallJoin {
   token: string;
@@ -27,6 +38,11 @@ export interface AudioCallJoin {
   /** The booked member(s); shown until someone joins. */
   peerName: string | null;
   endsAt: string;
+  sessionId: string;
+  /** Call-history leg, closed when the host hangs up. */
+  legId?: string | null;
+  /** Recording to private storage is available on this server. */
+  canRecord?: boolean;
 }
 
 const BG = "linear-gradient(180deg, #0b3d36 0%, #062a25 55%, #041c19 100%)";
@@ -103,6 +119,24 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
     }
   }, [now, endsAtMs, onHangUp]);
 
+  // Recording: the room's own flag (seen by everyone) once LiveKit starts it.
+  const isRecording = useIsRecording();
+  const [recPending, setRecPending] = useState(false);
+  const toggleRecording = async () => {
+    if (recPending) return;
+    if (!isRecording && !window.confirm("Record this call? Everyone on the call will see that it is being recorded.")) return;
+    setRecPending(true);
+    try {
+      await apiClient.post(`/api/support-entitlements/sessions/${join.sessionId}/recording/${isRecording ? "stop" : "start"}`);
+      toast.success(isRecording ? "Recording stopped — find it in Call History" : "Recording started");
+    } catch (err: any) {
+      toast.error(err?.message || err?.error || "Could not change the recording");
+    } finally {
+      // LiveKit flips the room's recording flag a moment after the request.
+      setTimeout(() => setRecPending(false), 2500);
+    }
+  };
+
   const peerName = peer?.name || join.peerName || "Member";
   const others = remotes.length > 1 ? ` +${remotes.length - 1}` : "";
 
@@ -118,9 +152,12 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
 
   return (
     <div className="flex flex-col items-center justify-between h-full w-full px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-white">
-      <div className="flex flex-col items-center text-center gap-1">
+      <div className="relative w-full flex flex-col items-center text-center gap-1">
+        <div className="absolute right-0 top-0"><InCallDeviceMenu /></div>
         <p className="text-[11px] uppercase tracking-widest text-white/60">🔒 TBT voice call</p>
-        <p className="text-xs text-white/70 max-w-xs truncate">{join.title}</p>
+        <p className="text-xs text-white/70 max-w-[70%] truncate">{join.title}</p>
+        {connected && <ConnectionBadge />}
+        <div className="mt-1"><RecordingNotice /></div>
       </div>
 
       <div className="flex flex-col items-center gap-5">
@@ -133,7 +170,7 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
         <StartAudio label="Tap to turn on call audio" className="text-xs font-semibold px-4 py-2 rounded-full bg-white/15 text-white" />
       </div>
 
-      <div className="flex items-center gap-10">
+      <div className="flex items-center gap-8 sm:gap-10">
         <button
           type="button"
           onClick={() => void localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
@@ -147,6 +184,21 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
           </span>
           <span className="text-[11px] text-white/70">{isMicrophoneEnabled ? "Mute" : "Unmute"}</span>
         </button>
+        {join.canRecord && (
+          <button
+            type="button"
+            onClick={() => void toggleRecording()}
+            disabled={!connected || recPending}
+            aria-label={isRecording ? "Stop recording" : "Record call"}
+            aria-pressed={isRecording}
+            className="flex flex-col items-center gap-2 disabled:opacity-40"
+          >
+            <span className="flex items-center justify-center w-16 h-16 rounded-full" style={{ background: isRecording ? "#ffffff" : "rgba(255,255,255,0.14)" }}>
+              {isRecording ? <Square size={22} color="#e53935" fill="#e53935" /> : <Circle size={24} color="#ff5252" fill="#ff5252" />}
+            </span>
+            <span className="text-[11px] text-white/70">{recPending ? "…" : isRecording ? "Stop rec" : "Record"}</span>
+          </button>
+        )}
         <button type="button" onClick={hangUp} aria-label="End call" className="flex flex-col items-center gap-2">
           <span className="flex items-center justify-center w-16 h-16 rounded-full" style={{ background: "#e53935" }}>
             <PhoneOff size={26} />
@@ -158,34 +210,97 @@ function CallBody({ join, onHangUp }: { join: AudioCallJoin; onHangUp: () => voi
   );
 }
 
-/** Full-screen audio call. Rendered in a portal so it covers dialogs and the app shell. */
-export function AdminSupportAudioCall({ join, onClose }: { join: AudioCallJoin; onClose: () => void }) {
+interface Connected {
+  join: AudioCallJoin;
+  prefs: CallDevicePrefs;
+  micOn: boolean;
+}
+
+function InRoom({ call, onClose }: { call: Connected; onClose: () => void }) {
+  const { join, prefs, micOn } = call;
+  // Close this side's call-history leg exactly once: hang-up, time over, drop or tab close.
+  const leave = useOnce((reason) => {
+    if (join.legId) void apiClient.post(`/api/support-entitlements/calls/legs/${join.legId}/end`, { reason }).catch(() => {});
+  });
+  const hangUp = (reason: string) => { leave(reason); onClose(); };
+  return (
+    <LiveKitRoom
+      serverUrl={join.wsUrl}
+      token={join.token}
+      connect
+      audio={micOn ? (prefs.micId ? { deviceId: prefs.micId } : true) : false}
+      video={false}
+      options={{ adaptiveStream: false, dynacast: false, ...(prefs.speakerId ? { audioOutput: { deviceId: prefs.speakerId } } : {}) }}
+      onDisconnected={() => hangUp("disconnected")}
+      onMediaDeviceFailure={() => toast.error("Allow microphone access to talk on the call")}
+      onError={(e) => toast.error(e?.message || "The call could not connect")}
+      className="h-full w-full"
+    >
+      <RoomAudioRenderer />
+      <CallBody join={join} onHangUp={() => hangUp("hangup")} />
+    </LiveKitRoom>
+  );
+}
+
+/**
+ * Full-screen audio call: microphone check first (skipped when answering a
+ * ringing call on a browser that already passed it), then the call. `start`
+ * joins the session only once the host taps Join. Rendered in a portal so it
+ * covers dialogs and the app shell.
+ */
+export function AdminSupportAudioCall({
+  title,
+  peerName,
+  start,
+  skipCheck = false,
+  onClose,
+}: {
+  title: string;
+  peerName: string | null;
+  start: () => Promise<AudioCallJoin>;
+  skipCheck?: boolean;
+  onClose: () => void;
+}) {
   const [mounted, setMounted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [call, setCall] = useState<Connected | null>(null);
+  const autoStarted = useRef(false);
+
+  const onJoin = async (prefs: CallDevicePrefs, micOn: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setCall({ join: await start(), prefs, micOn });
+    } catch (err: any) {
+      toast.error(err?.message || err?.error || "Could not start the call");
+      if (skipCheck) onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     setMounted(true);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    if (skipCheck && !autoStarted.current) {
+      autoStarted.current = true;
+      void onJoin(loadDevicePrefs(), true);
+    }
     return () => { document.body.style.overflow = prev; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!mounted) return null;
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Voice call" className="fixed inset-0 z-[10000]" style={{ background: BG }}>
-      <LiveKitRoom
-        serverUrl={join.wsUrl}
-        token={join.token}
-        connect
-        audio
-        video={false}
-        options={{ adaptiveStream: false, dynacast: false }}
-        onDisconnected={onClose}
-        onMediaDeviceFailure={() => toast.error("Allow microphone access to talk on the call")}
-        onError={(e) => toast.error(e?.message || "The call could not connect")}
-        className="h-full w-full"
-      >
-        <RoomAudioRenderer />
-        <CallBody join={join} onHangUp={onClose} />
-      </LiveKitRoom>
+    <div role="dialog" aria-modal="true" aria-label="Voice call" className="fixed inset-0 z-[10000] overflow-y-auto" style={{ background: BG }}>
+      {call ? (
+        <InRoom call={call} onClose={onClose} />
+      ) : skipCheck ? (
+        <div className="h-full flex items-center justify-center text-white/80 text-sm">Connecting…</div>
+      ) : (
+        <PreCallCheck title={title} peerName={peerName} busy={busy} onJoin={onJoin} onCancel={onClose} />
+      )}
     </div>,
     document.body,
   );
