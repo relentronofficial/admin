@@ -112,30 +112,58 @@ interface Props {
   placeholder?: string;
   id?: string;
   autoFocus?: boolean;
+  /**
+   * Show the chosen code as a short "IN +91" label over the native picker (the
+   * list still shows full country names), and use 16px text on phones so iOS
+   * does not zoom in on focus. Off by default so other screens keep their look.
+   */
+  compact?: boolean;
 }
 
-export function PhoneInput({ value, onChange, onFocus, onBlur, placeholder = "Mobile number", id, autoFocus }: Props) {
+export function PhoneInput({ value, onChange, onFocus, onBlur, placeholder = "Mobile number", id, autoFocus, compact = false }: Props) {
   const countries = useCountryOptions();
 
   const display = value.national ? new AsYouType(value.country).input(value.national) : "";
 
   return (
     <div className="flex items-center w-full">
-      <select
-        aria-label="Country code"
-        value={value.country}
-        onChange={(e) => onChange({ country: e.target.value as CountryCode, national: value.national })}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className="bg-transparent text-white text-[13px] font-medium pl-4 pr-1 py-[12px] outline-none cursor-pointer max-w-[96px]"
-        style={{ colorScheme: "dark" }}
-      >
-        {countries.map((c) => (
-          <option key={c.code} value={c.code} style={{ background: "#111", color: "#fff" }}>
-            {c.code} +{c.dial} — {c.name}
-          </option>
-        ))}
-      </select>
+      {compact ? (
+        <div className="relative shrink-0 flex items-center gap-1 pl-4 pr-2 py-[12px] text-white text-base sm:text-[13px] font-medium whitespace-nowrap">
+          <span aria-hidden="true">{value.country} +{getCountryCallingCode(value.country)}</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/50" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
+          <select
+            aria-label="Country code"
+            value={value.country}
+            onChange={(e) => onChange({ country: e.target.value as CountryCode, national: value.national })}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
+            style={{ colorScheme: "dark" }}
+          >
+            {countries.map((c) => (
+              <option key={c.code} value={c.code} style={{ background: "#111", color: "#fff" }}>
+                {c.code} +{c.dial} — {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <select
+          aria-label="Country code"
+          value={value.country}
+          onChange={(e) => onChange({ country: e.target.value as CountryCode, national: value.national })}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          className="bg-transparent text-white text-[13px] font-medium pl-4 pr-1 py-[12px] outline-none cursor-pointer max-w-[96px]"
+          style={{ colorScheme: "dark" }}
+        >
+          {countries.map((c) => (
+            <option key={c.code} value={c.code} style={{ background: "#111", color: "#fff" }}>
+              {c.code} +{c.dial} — {c.name}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         id={id}
         type="tel"
@@ -148,7 +176,7 @@ export function PhoneInput({ value, onChange, onFocus, onBlur, placeholder = "Mo
         onFocus={onFocus}
         onBlur={onBlur}
         placeholder={placeholder}
-        className="w-full bg-transparent pl-2 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+        className={`w-full min-w-0 bg-transparent pl-2 pr-4 py-[12px] text-white ${compact ? "text-base sm:text-[13px]" : "text-[13px]"} placeholder-white/20 outline-none`}
         style={{ caretColor: "#dc2626" }}
       />
     </div>

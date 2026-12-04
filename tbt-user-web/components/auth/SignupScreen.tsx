@@ -210,7 +210,7 @@ export function SignupScreen() {
         >
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-red-500/60 to-transparent" />
 
-          <div className="px-8 pt-9 pb-8">
+          <div className="px-5 pt-7 pb-6 sm:px-8 sm:pt-9 sm:pb-8">
             {/* Header */}
             <div className="flex flex-col items-center mb-7">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -272,7 +272,7 @@ export function SignupScreen() {
                     )}
                   </button>
                   <button type="button" onClick={() => photoInputRef.current?.click()} disabled={photoUploading}
-                    className="text-[12px] transition-colors hover:opacity-80 disabled:opacity-50" style={{ color: "#dc2626" }}>
+                    className="px-3 py-2 -my-1 text-[12px] transition-colors hover:opacity-80 disabled:opacity-50" style={{ color: "#dc2626" }}>
                     {photoUploading ? "Uploading…" : photoUrl ? "Change photo" : "Upload profile photo *"}
                   </button>
                   <input
@@ -287,12 +287,12 @@ export function SignupScreen() {
                 </div>
 
                 {/* Name row */}
-                <div className="grid grid-cols-2 gap-3 items-start">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                   <Field error={fieldErrors.firstName} label="First Name *" focused={focused === "firstName"}>
                     <input type="text" value={firstName} onChange={e => { setFirstName(e.target.value); clearError("firstName"); }}
                       onFocus={() => setFocused("firstName")} onBlur={() => setFocused(null)}
                       placeholder="First name *" autoComplete="given-name" required
-                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none"
                       style={{ caretColor: "#dc2626" }} />
                     <FieldIcon focused={focused === "firstName"}><User className="w-[14px] h-[14px]" /></FieldIcon>
                   </Field>
@@ -300,7 +300,7 @@ export function SignupScreen() {
                     <input type="text" value={lastName} disabled={noLastName} onChange={e => { setLastName(e.target.value); clearError("lastName"); }}
                       onFocus={() => setFocused("lastName")} onBlur={() => setFocused(null)}
                       placeholder={noLastName ? "Not applicable" : "Last name *"} autoComplete="family-name"
-                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
+                      className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
                       style={{ caretColor: "#dc2626" }} />
                     <FieldIcon focused={focused === "lastName"}><User className="w-[14px] h-[14px]" /></FieldIcon>
                   </Field>
@@ -310,7 +310,7 @@ export function SignupScreen() {
 
                 {/* Phone */}
                 <Field error={fieldErrors.phone} label="Phone *" focused={focused === "phone"}>
-                  <PhoneInput value={phone} onChange={changePhone} placeholder="Mobile number *"
+                  <PhoneInput compact value={phone} onChange={changePhone} placeholder="Mobile number *"
                     onFocus={() => setFocused("phone")} onBlur={() => setFocused(null)} />
                 </Field>
 
@@ -319,7 +319,7 @@ export function SignupScreen() {
                   <input type="email" value={email} onChange={e => { setEmail(e.target.value); clearError("email"); }}
                     onFocus={() => setFocused("email")} onBlur={() => setFocused(null)}
                     placeholder="your@email.com *" autoComplete="email" required
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "email"}><Mail className="w-[14px] h-[14px]" /></FieldIcon>
                 </Field>
@@ -329,7 +329,7 @@ export function SignupScreen() {
                   <input type="text" value={businessName} disabled={noBusiness} onChange={e => { setBusinessName(e.target.value); clearError("businessName"); }}
                     onFocus={() => setFocused("businessName")} onBlur={() => setFocused(null)}
                     placeholder={noBusiness ? "Not applicable" : "Your business name *"}
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none disabled:opacity-40"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "businessName"}><Building2 className="w-[14px] h-[14px]" /></FieldIcon>
                 </Field>
@@ -345,7 +345,7 @@ export function SignupScreen() {
                     value={productServiceType}
                     onChange={e => { setProductServiceType(e.target.value); clearError("businessType"); }}
                     onFocus={() => setFocused("businessType")} onBlur={() => setFocused(null)}
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer"
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-base sm:text-[13px] outline-none appearance-none cursor-pointer"
                     style={{ color: productServiceType ? "white" : "rgba(255,255,255,0.2)" }}
                   >
                     <option value="" disabled style={{ color: "#888", background: "#111" }}>{noBusiness ? "Business you plan to start *" : "Business Type *"}</option>
@@ -363,7 +363,7 @@ export function SignupScreen() {
                     value={country}
                     onChange={e => { countryPicked.current = true; changeCountry(e.target.value); clearError("state", "city"); }}
                     onFocus={() => setFocused("country")} onBlur={() => setFocused(null)}
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] outline-none appearance-none cursor-pointer"
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] outline-none appearance-none cursor-pointer"
                     style={{ colorScheme: "dark" }}
                   >
                     {countries.map(c => (
@@ -371,7 +371,7 @@ export function SignupScreen() {
                     ))}
                   </select>
                 </Field>
-                <div className="grid grid-cols-2 gap-3 items-start">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                   <Field error={fieldErrors.state} label="State *" focused={focused === "state"}>
                     <FieldIcon focused={focused === "state"}><MapPin className="w-[14px] h-[14px]" /></FieldIcon>
                     {stateIsText ? (
@@ -379,14 +379,14 @@ export function SignupScreen() {
                         onChange={e => { setState(e.target.value); clearError("state"); }}
                         onFocus={() => setFocused("state")} onBlur={() => setFocused(null)}
                         placeholder="State / region *" autoComplete="address-level1"
-                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none" />
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none" />
                     ) : (
                       <select
                         aria-label="State"
                         value={state}
                         onChange={e => { setState(e.target.value); setCity(""); clearError("state", "city"); }}
                         onFocus={() => setFocused("state")} onBlur={() => setFocused(null)}
-                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer"
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-base sm:text-[13px] outline-none appearance-none cursor-pointer"
                         style={{ color: state ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
                       >
                         <option value="" style={{ color: "#888", background: "#1a1a1a" }}>State *</option>
@@ -403,7 +403,7 @@ export function SignupScreen() {
                         onChange={e => { setCity(e.target.value); clearError("city"); }}
                         onFocus={() => setFocused("city")} onBlur={() => setFocused(null)}
                         placeholder="City *" autoComplete="address-level2"
-                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none" />
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none" />
                     ) : (
                       <select
                         aria-label="City"
@@ -411,7 +411,7 @@ export function SignupScreen() {
                         onChange={e => { setCity(e.target.value); clearError("city"); }}
                         onFocus={() => setFocused("city")} onBlur={() => setFocused(null)}
                         disabled={!state}
-                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-[13px] outline-none appearance-none cursor-pointer disabled:opacity-40"
+                        className="w-full bg-transparent pl-10 pr-4 py-[12px] text-base sm:text-[13px] outline-none appearance-none cursor-pointer disabled:opacity-40"
                         style={{ color: city ? "white" : "rgba(255,255,255,0.2)", colorScheme: "dark" }}
                       >
                         <option value="" style={{ color: "#888", background: "#1a1a1a" }}>
@@ -430,15 +430,19 @@ export function SignupScreen() {
                   <input type={showPassword ? "text" : "password"} value={password}
                     onChange={e => { setPassword(e.target.value); clearError("password"); }}
                     onFocus={() => setFocused("password")} onBlur={() => setFocused(null)}
-                    placeholder="Password * (min. 6 characters)" autoComplete="new-password" required
-                    className="w-full bg-transparent pl-10 pr-10 py-[12px] text-white text-[13px] placeholder-white/20 outline-none"
+                    placeholder="Password *" aria-describedby="signup-password-hint" autoComplete="new-password" required
+                    className="w-full bg-transparent pl-10 pr-12 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none"
                     style={{ caretColor: "#dc2626" }} />
                   <FieldIcon focused={focused === "password"}><Lock className="w-[14px] h-[14px]" /></FieldIcon>
                   <button type="button" onClick={() => setShowPassword(v => !v)}
-                    className="absolute right-4 text-white/60 hover:text-white/60 transition-colors">
-                    {showPassword ? <EyeOff className="w-[14px] h-[14px]" /> : <Eye className="w-[14px] h-[14px]" />}
+                    aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}
+                    className="absolute right-0 top-0 h-full w-11 grid place-items-center rounded-r-xl text-white/60 hover:text-white/80 transition-colors">
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </Field>
+                {!fieldErrors.password && (
+                  <p id="signup-password-hint" className="-mt-1.5 pl-1 text-[11px] text-white/45">Minimum 6 characters</p>
+                )}
 
                 {/* Submit */}
                 <div className="pt-1">
@@ -471,7 +475,7 @@ export function SignupScreen() {
                     onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     onFocus={() => setFocused("otp")} onBlur={() => setFocused(null)}
                     placeholder="Enter 6-digit OTP" autoComplete="one-time-code"
-                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-[13px] placeholder-white/20 outline-none tracking-[0.2em]"
+                    className="w-full bg-transparent pl-10 pr-4 py-[12px] text-white text-base sm:text-[13px] placeholder-white/20 outline-none tracking-[0.2em]"
                     style={{ caretColor: "#dc2626" }}
                     autoFocus
                   />
@@ -552,8 +556,8 @@ function ErrorText({ error }: { error?: string }) {
 /** The alternative for a required field not everyone can fill in. */
 function NotApplicable({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="inline-flex items-center gap-2 text-[12px] text-white/65 cursor-pointer">
-      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ accentColor: "#dc2626" }} />
+    <label className="inline-flex min-h-[44px] items-center gap-2.5 pr-2 text-[13px] sm:text-[12px] text-white/65 cursor-pointer">
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="w-[18px] h-[18px] shrink-0 cursor-pointer" style={{ accentColor: "#dc2626" }} />
       {label}
     </label>
   );

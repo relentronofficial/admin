@@ -44,7 +44,7 @@ async function fill(phone: string, { type = "Product-based", send = true } = {})
   set(screen.getByPlaceholderText(/last name/i), "Kumar");
   set(screen.getByLabelText("Phone number"), phone);
   fireEvent.change(screen.getByPlaceholderText("your@email.com *"), { target: { value: "Priya@Example.com" } });
-  fireEvent.change(screen.getByPlaceholderText(/min. 6 characters/), { target: { value: "secret123" } });
+  fireEvent.change(screen.getByPlaceholderText("Password *"), { target: { value: "secret123" } });
   set(screen.getByPlaceholderText(/business name/i), "Kolam Co");
   set(screen.getByLabelText("Business type"), type);
   await pickLocation();
@@ -108,6 +108,26 @@ describe("SignupScreen", () => {
     await fill("+919812345678", { type });
     await waitFor(() => expect(signupCalls()).toHaveLength(1));
     expect(api.post).toHaveBeenCalledWith("/api/user-auth/signup", expect.objectContaining({ productServiceType: type }));
+  });
+});
+
+describe("SignupScreen — small screens", () => {
+  it("shows the password rule below the field and a labelled show/hide button", () => {
+    render(<SignupScreen />);
+    const pw = screen.getByPlaceholderText("Password *") as HTMLInputElement;
+    expect(document.getElementById(pw.getAttribute("aria-describedby")!)?.textContent).toBe("Minimum 6 characters");
+    expect(pw.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(pw.type).toBe("text");
+    expect(screen.getByRole("button", { name: "Hide password" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows the chosen country code as a short label, and the picker still changes it", () => {
+    render(<SignupScreen />);
+    const code = screen.getByLabelText("Country code") as HTMLSelectElement;
+    expect(code.parentElement!.textContent).toContain("IN +91");
+    fireEvent.change(code, { target: { value: "GB" } });
+    expect(code.parentElement!.textContent).toContain("GB +44");
   });
 });
 
