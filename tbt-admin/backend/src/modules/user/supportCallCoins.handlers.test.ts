@@ -988,6 +988,16 @@ describe('admin-published availability and the member calendar', () => {
     expect(mine.status).toBe(200);
   });
 
+  it('members see which admin hosts each slot, so they can pick their account manager', async () => {
+    await publish(slots([inHours(24)], { hostAdminId: MENTOR_ID }));
+    await publish(slots([inHours(48)]));
+    const view = await listMember();
+    expect(view.status).toBe(200);
+    expect(view.body.data.sessions.map((s: any) => s.hostAdminId)).toEqual([MENTOR_ID, db.sessions[1].hostAdminId]);
+    // The meeting link still never leaves the server in a list.
+    expect(view.body.data.sessions.every((s: any) => !('meetingUrl' in s))).toBe(true);
+  });
+
   it('members see exactly the published slots; once booked a slot is gone for everyone else', async () => {
     await publish(slots([inHours(24), inHours(48)]));
     const view = await listMember();

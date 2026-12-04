@@ -10,6 +10,7 @@ import { ActivityHeartbeat } from "@/components/guards/ActivityHeartbeat";
 import { OnboardingTour } from "@/components/features/onboarding-tour/OnboardingTour";
 import { WeeklyReportReminder } from "@/components/features/reports/WeeklyReportReminder";
 import { HelpBotWidget } from "@/components/features/help-bot/HelpBotWidget";
+import { FloatingCallButton } from "@/components/features/support-calls/FloatingCallButton";
 import { Suspense } from "react";
 
 export default function PlatformLayout({ children }: { children: React.ReactNode }) {
@@ -43,6 +44,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
       </Suspense>
       {/* TBT Assistant — floating AI help chat ("coming soon" for members it isn't opened to). */}
       <HelpBotWidget />
+      {/* Floating call button (bottom-left): book or manage Expert Support Calls from any page. */}
+      <FloatingCallButton />
     </div>
   );
 }

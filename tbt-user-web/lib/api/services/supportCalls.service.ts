@@ -38,6 +38,8 @@ export interface SupportCallSession {
   id: string;
   title: string;
   description: string | null;
+  /** The admin hosting this slot (the member's account manager for it); null = TBT team. */
+  hostAdminId?: string | null;
   hostName: string | null;
   startsAt: string;
   durationMinutes: number;

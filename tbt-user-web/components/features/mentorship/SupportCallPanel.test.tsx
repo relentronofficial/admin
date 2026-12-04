@@ -400,3 +400,59 @@ describe("SupportCallPanel — extra calls with TBT coins", () => {
     expect(items[2]).toMatch(/Pending call.*Booked/);
   });
 });
+
+describe("SupportCallPanel — account manager", () => {
+  const TWO_HOSTS = [
+    session({ id: "priya-thu", hostAdminId: "a-priya", hostName: "Priya", startsAt: "2026-10-22T10:30:00Z" }),
+    session({ id: "arun-fri", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-23T05:30:00Z" }),
+    session({ id: "arun-full", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-24T05:30:00Z", seatsLeft: 0 }),
+  ];
+  const managerList = () => screen.getByRole("radiogroup", { name: "Select your account manager" });
+  const pickManager = (name: string) =>
+    fireEvent.click(within(managerList()).getAllByRole("radio").find((b) => b.textContent?.includes(name))!);
+
+  it("lists the admins hosting slots and shows no calendar until one is picked", () => {
+    state.calls.data = view(TWO_HOSTS);
+    renderPanel();
+    const names = within(managerList()).getAllByRole("radio").map((b) => b.textContent);
+    expect(names).toEqual([expect.stringContaining("Arun"), expect.stringContaining("Priya")]);
+    expect(names[0]).toContain("1 free slot");
+    expect(screen.queryByRole("grid", { name: "Choose a date" })).toBeNull();
+    expect(screen.getByText("Pick an account manager to see their free slots.")).toBeTruthy();
+  });
+
+  it("picking an admin opens the calendar with only their free slots, and books with them", async () => {
+    state.calls.data = view(TWO_HOSTS);
+    renderPanel();
+    pickManager("Priya");
+    expect(within(managerList()).getAllByRole("radio").find((b) => b.getAttribute("aria-checked") === "true")!.textContent).toContain("Priya");
+    expect(dayButton(22).getAttribute("data-day-state")).toBe("selected");
+    expect((dayButton(23) as HTMLButtonElement).disabled).toBe(true); // Arun's day
+    expect(screen.getByText("2. Choose a date")).toBeTruthy();
+
+    pickManager("Arun");
+    expect((dayButton(22) as HTMLButtonElement).disabled).toBe(true);
+    expect(dayButton(23).getAttribute("data-day-state")).toBe("selected");
+    fireEvent.click(slotButtons()[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Booking" }));
+    await waitFor(() => expect(state.book.mutateAsync).toHaveBeenCalledWith({ sessionId: "arun-fri", expectedStartsAt: "2026-10-23T05:30:00Z" }));
+  });
+
+  it("an admin with no free slots says so", () => {
+    state.calls.data = view([
+      ...TWO_HOSTS.slice(0, 1),
+      session({ id: "ravi-full", hostAdminId: "a-ravi", hostName: "Ravi", seatsLeft: 0 }),
+    ]);
+    renderPanel();
+    pickManager("Ravi");
+    expect(screen.getByText("Ravi has no free slots right now.")).toBeTruthy();
+  });
+
+  it("with a single host, they are already picked", () => {
+    renderPanel();
+    const radios = within(managerList()).getAllByRole("radio");
+    expect(radios).toHaveLength(1);
+    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(dayButton(22).getAttribute("data-day-state")).toBe("selected");
+  });
+});
