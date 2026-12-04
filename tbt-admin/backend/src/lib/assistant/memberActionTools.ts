@@ -6,7 +6,7 @@
 import { MAX_ACTIONS, type HelpBotAction } from '../helpBot/actions.js';
 import { computeLessonLockStates } from '../lessonProgression.js';
 import { SESSION_COLUMNS, loadCategoryQuota, mapSession } from '../supportCallData.js';
-import { SUPPORT_CALL_CATEGORIES, canBook, canCancelBooking, type SupportCallCategory } from '../supportCallLogic.js';
+import { SUPPORT_CALL_CATEGORIES, canBook, memberSeesSlot, canCancelBooking, type SupportCallCategory } from '../supportCallLogic.js';
 import type { MemberToolCtx } from './memberTools.js';
 import { ToolError, ist, listed, type AssistantTool } from './registry.js';
 
@@ -38,7 +38,7 @@ export function bookLocked(batchIds: unknown, memberBatchId: string | null): boo
 }
 
 const word = { type: 'string' as const, required: true, maxLength: 60 };
-const category = { type: 'string' as const, required: true, enum: SUPPORT_CALL_CATEGORIES, description: 'sales_support = Sales, tech_support = Tech, content_support = Content, ad_support = Marketing, one_to_one = Mentor 1-on-1, group_call = Group Q&A.' };
+const category = { type: 'string' as const, required: true, enum: SUPPORT_CALL_CATEGORIES, description: 'sales_support = Sales, tech_support = Tech, content_support = Content, ad_support = Marketing, one_to_one = Account Manager Calls, group_call = Group Q&A.' };
 
 export async function myCourses(c: MemberToolCtx) {
   const [access, enrolled] = await Promise.all([
@@ -282,7 +282,10 @@ async function openSlots(c: MemberToolCtx, cat: SupportCallCategory) {
               EXISTS (SELECT 1 FROM support_call_bookings y WHERE y.session_id = s.id AND y.member_id = $1::uuid AND y.status <> 'cancelled') AS mine
          FROM support_call_sessions s WHERE s.category = $2 AND s.status = 'scheduled' AND s.starts_at > $3::timestamptz
      ) q WHERE NOT q.mine AND q.active_count < q.capacity ORDER BY q.starts_at LIMIT 100`, c.memberId, cat, c.now);
-  return rows.map((r) => ({ session: mapSession(r), active: Number(r.active_count) }));
+  // Account Manager Calls are only offered with an Account Manager.
+  return rows
+    .map((r) => ({ session: mapSession(r), active: Number(r.active_count) }))
+    .filter((r) => memberSeesSlot(r.session, false));
 }
 
 const slotView = ({ session: s, active }: Awaited<ReturnType<typeof openSlots>>[number]) =>

@@ -205,7 +205,7 @@ describe("MentorshipDashboard", () => {
     expect(tile("☎ Sales Calls")).toContain("2/7");
     expect(tile("▶ Content Calls")).toContain("4/5");
     expect(tile("📢 Marketing Calls")).toContain("4/7");
-    expect(tile("♟ Mentor 1-On-1")).toContain("3/4");
+    expect(tile("🤝 Account Manager Calls")).toContain("3/4");
     expect(tile("👥 Live Group Q&A")).toContain("3/12");
     // Totals include all six call types (sales + content were previously omitted)
     expect(screen.getByText(/18\/42.*Completed/)).toBeTruthy();       // 7+7+5+7+4+12
@@ -413,8 +413,8 @@ describe("MentorshipDashboard", () => {
     expect(card(/^⚙ Tech Calls/).textContent).toContain("50 coins · Unlock Extra Call");
     expect(card(/^▶ Content Calls/).textContent).toContain("Buy Coins to Unlock");
     expect(card(/^📢 Marketing Calls/).textContent).toContain("Limit reached · Tap for options");
-    expect(card(/^♟ Mentor 1-On-1/).textContent).toContain("Not in your plan");
-    expect(card(/^♟ Mentor 1-On-1/).getAttribute("data-call-action")).toBe("locked");
+    expect(card(/^🤝 Account Manager Calls/).textContent).toContain("Not in your plan");
+    expect(card(/^🤝 Account Manager Calls/).getAttribute("data-call-action")).toBe("locked");
     expect(card(/^👥 Live Group Q&A/).textContent).toContain("9 free · Book Call");
   });
 });

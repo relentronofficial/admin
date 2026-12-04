@@ -9,6 +9,8 @@ import {
 import {
   SUPPORT_CALL_CATEGORIES,
   canManageSupportSession,
+  canHostCategory,
+  ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE,
   canViewSupportSession,
   canMarkAttendance,
   canChangeSlotTime,
@@ -453,7 +455,11 @@ async function publishSlots(
   d: z.infer<typeof publishSlotsSchema>,
 ) {
   if (d.category === 'one_to_one' && d.capacity !== 1) {
-    sfail(reply, 400, 'Mentor 1-On-1 sessions have exactly 1 seat');
+    sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
+    return null;
+  }
+  if (!canHostCategory(acting.role, d.category)) {
+    sfail(reply, 403, ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE);
     return null;
   }
   const host = resolveHost(acting, d.hostAdminId);
@@ -555,7 +561,12 @@ export async function updateSupportSessionHandler(req: FastifyRequest<{ Params: 
     }
     const category = d.category ?? current.category;
     const capacity = d.capacity ?? current.capacity;
-    if (category === 'one_to_one' && capacity !== 1) return sfail(reply, 400, 'Mentor 1-On-1 sessions have exactly 1 seat');
+    if (category === 'one_to_one' && capacity !== 1) return sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
+    // Moving a slot into Account Manager Calls, or taking an unassigned one, needs an Account Manager.
+    const takesHost = d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId;
+    if ((category !== current.category || takesHost) && !canHostCategory(acting.role, category)) {
+      return sfail(reply, 403, ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE);
+    }
     if (capacity < current.activeBookings) {
       return sfail(reply, 409, `Capacity cannot be below the ${current.activeBookings} existing booking(s)`);
     }

@@ -1388,7 +1388,7 @@ export default function MentorshipDashboard({ showBackLink = false, titleOverrid
           <SupportCallTile label="⚙ Tech Calls"      used={quota.techSupport.used}    total={quota.techSupport.allocated} card={cardFor("tech_support")}    onClick={() => handleCallTileClick("tech_support",    "⚙ Tech Calls")} />
           <SupportCallTile label="▶ Content Calls"   used={quota.contentSupport.used} total={quota.contentSupport.allocated} card={cardFor("content_support")} onClick={() => handleCallTileClick("content_support", "▶ Content Calls")} />
           <SupportCallTile label="📢 Marketing Calls" used={quota.adSupport.used}      total={quota.adSupport.allocated} card={cardFor("ad_support")}      onClick={() => handleCallTileClick("ad_support",      "📢 Marketing Calls")} />
-          <SupportCallTile label="♟ Mentor 1-On-1"   used={quota.callCredits.used}    total={quota.callCredits.allocated} card={cardFor("one_to_one")}    onClick={() => handleCallTileClick("one_to_one",      "♟ Mentor 1-On-1")} />
+          <SupportCallTile label="🤝 Account Manager Calls" used={quota.callCredits.used}    total={quota.callCredits.allocated} card={cardFor("one_to_one")}    onClick={() => handleCallTileClick("one_to_one",      "🤝 Account Manager Calls")} />
           <SupportCallTile label="👥 Live Group Q&A"  used={quota.groupCall.used}      total={quota.groupCall.allocated} card={cardFor("group_call")}      onClick={() => handleCallTileClick("group_call",      "👥 Live Group Q&A")} />
         </div>
         {openCall && <SupportCallPanel category={openCall.category} label={openCall.label} onClose={closeCallPanel} />}

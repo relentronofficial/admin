@@ -7,6 +7,8 @@ import {
   coinRefundFor,
   canManageSupportSession,
   canViewSupportSession,
+  canHostCategory,
+  memberSeesSlot,
   hostRoleLabel,
   resolveSlotAssignee,
   canMarkAttendance,
@@ -180,6 +182,21 @@ describe('canViewSupportSession', () => {
     expect(canViewSupportSession('mentor', 'm1', { hostAdminId: 'a1' })).toBe(false);
     expect(canViewSupportSession('account_manager', 'am1', { hostAdminId: null })).toBe(false);
     expect(canViewSupportSession('moderator', 'x', { hostAdminId: 'x' })).toBe(false);
+  });
+});
+
+describe('Account Manager Calls', () => {
+  it('only Account Managers host them; other categories any host role', () => {
+    expect(canHostCategory('account_manager', 'one_to_one')).toBe(true);
+    for (const r of ['admin', 'super_admin', 'mentor', null]) expect(canHostCategory(r, 'one_to_one')).toBe(false);
+    for (const r of ['admin', 'mentor', 'account_manager']) expect(canHostCategory(r, 'tech_support')).toBe(true);
+  });
+  it('members are offered only Account Manager slots there, but keep their own bookings', () => {
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'account_manager' }, false)).toBe(true);
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin' }, false)).toBe(false);
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: null }, false)).toBe(false);
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin' }, true)).toBe(true);
+    expect(memberSeesSlot({ category: 'group_call', hostRole: 'admin' }, false)).toBe(true);
   });
 });
 

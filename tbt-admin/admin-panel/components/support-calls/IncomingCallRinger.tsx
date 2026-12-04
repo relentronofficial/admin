@@ -23,7 +23,7 @@ const CATEGORY: Record<string, string> = {
   tech_support: "Tech Call",
   content_support: "Content Call",
   ad_support: "Marketing Call",
-  one_to_one: "Mentor 1-On-1",
+  one_to_one: "Account Manager Calls",
   group_call: "Group Q&A",
 };
 
