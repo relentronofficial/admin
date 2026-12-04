@@ -98,65 +98,53 @@ function MonthNav({ month, onChange, minMonth }: { month: Month; onChange: (m: M
 type Staged = Record<string, string[]>; // IST date → sorted HH:MM list
 
 /**
- * "Assigned to" for a slot. Members choose who to talk to by this person, so it
- * is always a real account (never free text). Admins pick anyone eligible and
- * default to themselves; mentors and account managers always get their own slots.
+ * "Assigned to" for a slot. A slot always belongs to the person who publishes
+ * it, and only that person manages it — nobody assigns or takes over someone
+ * else's slot. The one choice left is an Admin taking an old, unassigned slot
+ * for themselves (`claimable`).
  */
 export function AssigneeField({
-  id,
-  canPickHost,
   value,
   onChange,
+  claimable = false,
   lockedReason,
 }: {
-  id: string;
-  canPickHost: boolean;
+  /** The slot's current person ("" = new slot, or an old unassigned one). */
   value: string;
   onChange: (hostAdminId: string) => void;
+  claimable?: boolean;
   lockedReason?: string | null;
 }) {
-  const { data: hosts = [], isLoading } = useSupportCallHosts();
   const { data: me } = useMe();
-  // Default an empty choice to the admin themselves (or, for a mentor / account manager, to them).
-  useEffect(() => {
-    if (value || hosts.length === 0) return;
-    const self = hosts.find((h) => h.id === me?.id) ?? (canPickHost ? null : hosts[0]);
-    if (self) onChange(self.id);
-  }, [value, hosts, me?.id, canPickHost, onChange]);
+  const myName = me?.fullName || me?.username || "You";
 
-  const label = (h: { fullName: string; roleLabel: string | null }) => (h.roleLabel ? `${h.fullName} — ${h.roleLabel}` : h.fullName);
-  const current = hosts.find((h) => h.id === value);
-
-  if (!canPickHost) {
+  if (claimable) {
+    const claimed = !!me?.id && value === me.id;
     return (
       <div>
         <span className={LABEL}>Assigned to</span>
-        <p className="h-11 flex items-center px-4 rounded-lg bg-[#141414] border border-[#2a2a2a] text-sm text-[#f0f0f0]">
-          {current ? `${label(current)} (you)` : "You"}
+        <label className="h-11 flex items-center gap-2 px-4 rounded-lg bg-[#141414] border border-[#2a2a2a] text-sm text-[#f0f0f0]">
+          <input
+            type="checkbox"
+            checked={claimed}
+            disabled={!!lockedReason || !me?.id}
+            onChange={(e) => onChange(e.target.checked && me?.id ? me.id : "")}
+          />
+          {claimed ? `${myName} (you)` : "Not assigned — assign it to me"}
+        </label>
+        <p className="text-[11px] text-[#606060] mt-1">
+          {lockedReason || "This old slot has no person. Assign it to yourself to host it; you can't assign it to anyone else."}
         </p>
-        <p className="text-[11px] text-[#606060] mt-1">Your slots are always assigned to you. Members pick you by name.</p>
       </div>
     );
   }
   return (
     <div>
-      <label className={LABEL} htmlFor={id}>Assigned to *</label>
-      <select
-        id={id}
-        className={INPUT}
-        value={value}
-        required
-        disabled={!!lockedReason || isLoading}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {!current && <option value="">{isLoading ? "Loading…" : value ? "Unknown person — pick someone" : "Choose a person"}</option>}
-        {hosts.map((h) => (
-          <option key={h.id} value={h.id}>{label(h)}{h.id === me?.id ? " (you)" : ""}</option>
-        ))}
-      </select>
-      <p className="text-[11px] text-[#606060] mt-1">
-        {lockedReason || "Members see this person's name and choose slots by them. They host the call."}
+      <span className={LABEL}>Assigned to</span>
+      <p className="h-11 flex items-center px-4 rounded-lg bg-[#141414] border border-[#2a2a2a] text-sm text-[#f0f0f0]">
+        {myName} (you)
       </p>
+      <p className="text-[11px] text-[#606060] mt-1">Slots are always assigned to the person who publishes them, and only they can manage them.</p>
     </div>
   );
 }
@@ -236,7 +224,6 @@ export function PublishAvailabilityModal({
     setError(null);
     if (!details.title.trim()) return setError("Title is required.");
     if (!stagedCount) return setError("Add at least one time slot.");
-    if (canPickHost && !details.hostAdminId) return setError("Choose who these slots are assigned to.");
     if (overlapping) return setError(`Some times are less than ${details.durationMinutes} minutes apart. Remove the overlap first.`);
     try {
       const created = await publish.mutateAsync({
@@ -246,7 +233,6 @@ export function PublishAvailabilityModal({
         durationMinutes: Number(details.durationMinutes),
         capacity: isOneToOne ? 1 : Number(details.capacity),
         meetingUrl: details.meetingUrl.trim() || null,
-        ...(canPickHost ? { hostAdminId: details.hostAdminId || null } : {}),
         startsAt: stagedDates.flatMap((k) => staged[k].map((t) => istToIso(k, t))),
       });
       toast.success(`${created.length} slot${created.length === 1 ? "" : "s"} published. Members can book them now.`);
@@ -435,7 +421,7 @@ export function PublishAvailabilityModal({
                   disabled={isOneToOne} onChange={(e) => set("capacity", Number(e.target.value))} />
                 {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Mentor 1-On-1 slots always have exactly 1 seat.</p>}
               </div>
-              <AssigneeField id="pa-host" canPickHost={canPickHost} value={details.hostAdminId} onChange={(v) => set("hostAdminId", v)} />
+              <AssigneeField value="" onChange={() => {}} />
               <div className="sm:col-span-2">
                 <label className={LABEL} htmlFor="pa-link">Meeting link (optional — leave empty for an in-app voice call)</label>
                 <input id="pa-link" className={INPUT} value={details.meetingUrl} placeholder="https://…" onChange={(e) => set("meetingUrl", e.target.value)} />

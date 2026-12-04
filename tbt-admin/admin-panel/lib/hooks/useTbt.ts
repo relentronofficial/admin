@@ -2679,6 +2679,8 @@ export interface SupportSession {
   hostName: string | null;
   /** "Admin" / "Account Manager" / "Mentor" for the assigned person. */
   hostRoleLabel?: string | null;
+  /** The signed-in admin may change this slot: it is theirs (or unassigned and they are an Admin). */
+  canManage?: boolean;
   startsAt: string;
   durationMinutes: number;
   capacity: number;
