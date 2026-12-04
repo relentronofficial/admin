@@ -433,11 +433,11 @@ describe("SupportCallPanel — extra calls with TBT coins", () => {
 
 describe("SupportCallPanel — account manager", () => {
   const TWO_HOSTS = [
-    session({ id: "priya-thu", hostAdminId: "a-priya", hostName: "Priya", startsAt: "2026-10-22T10:30:00Z" }),
+    session({ id: "priya-thu", hostAdminId: "a-priya", hostName: "Priya", hostRoleLabel: "Account Manager", startsAt: "2026-10-22T10:30:00Z" }),
     session({ id: "arun-fri", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-23T05:30:00Z" }),
     session({ id: "arun-full", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-24T05:30:00Z", seatsLeft: 0 }),
   ];
-  const managerList = () => screen.getByRole("radiogroup", { name: "Select your account manager" });
+  const managerList = () => screen.getByRole("radiogroup", { name: "Choose who you want to talk to" });
   const pickManager = (name: string) =>
     fireEvent.click(within(managerList()).getAllByRole("radio").find((b) => b.textContent?.includes(name))!);
 
@@ -448,7 +448,9 @@ describe("SupportCallPanel — account manager", () => {
     expect(names).toEqual([expect.stringContaining("Arun"), expect.stringContaining("Priya")]);
     expect(names[0]).toContain("1 free slot");
     expect(screen.queryByRole("grid", { name: "Choose a date" })).toBeNull();
-    expect(screen.getByText("Pick an account manager to see their free slots.")).toBeTruthy();
+    expect(screen.getByText("Pick a person to see the slots assigned to them.")).toBeTruthy();
+    // Members see each person's role, not just a name.
+    expect(names[1]).toContain("Account Manager");
   });
 
   it("picking an admin opens the calendar with only their free slots, and books with them", async () => {

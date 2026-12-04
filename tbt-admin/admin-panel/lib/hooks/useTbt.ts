@@ -2677,6 +2677,8 @@ export interface SupportSession {
   description: string | null;
   hostAdminId: string | null;
   hostName: string | null;
+  /** "Admin" / "Account Manager" / "Mentor" for the assigned person. */
+  hostRoleLabel?: string | null;
   startsAt: string;
   durationMinutes: number;
   capacity: number;
@@ -2740,6 +2742,8 @@ export interface SupportSessionInput {
 
 export const useListSupportSessions = (params: {
   category?: string;
+  /** Assigned person's admin id, or 'unassigned' (admins only). */
+  host?: string;
   scope?: 'upcoming' | 'past' | 'all';
   /** IST dates (YYYY-MM-DD, inclusive); when set, scope is ignored. */
   from?: string;
@@ -2852,15 +2856,15 @@ export const useDeleteSupportSession = () => {
   });
 };
 
-/** Admin accounts that can host support calls (host picker for admin/super_admin). */
-export const useSupportCallHosts = (enabled: boolean) =>
+/** People a support-call slot can be assigned to. Admins get every active
+ *  Admin / Account Manager / Mentor; a mentor or account manager only themselves. */
+export interface SupportCallHost { id: string; fullName: string; role: string; roleLabel: string | null }
+export const useSupportCallHosts = (enabled = true) =>
   useQuery({
     queryKey: ['support-call-hosts'],
     queryFn: async () => {
-      const res: any = await apiClient.get('/api/admins/search', {
-        params: { q: '', role: 'mentor,admin,super_admin', limit: 100 },
-      });
-      return ((Array.isArray(res) ? res : res?.data) ?? []) as Array<{ id: string; fullName: string; role: string }>;
+      const res: any = await apiClient.get('/api/support-entitlements/sessions/hosts');
+      return (res?.data ?? []) as SupportCallHost[];
     },
     enabled,
     staleTime: 5 * 60_000,

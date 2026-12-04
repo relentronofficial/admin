@@ -19,7 +19,8 @@ export const COIN_CALL_REFUND_SOURCE = 'support_call_refund';
 export const SESSION_COLUMNS = `
   s.id, s.category, s.title, s.description, s.host_admin_id, s.host_name, s.starts_at,
   s.duration_minutes, s.capacity, s.status, s.created_at, s.updated_at,
-  (s.meeting_url IS NOT NULL AND btrim(s.meeting_url) <> '') AS has_meeting_url`;
+  (s.meeting_url IS NOT NULL AND btrim(s.meeting_url) <> '') AS has_meeting_url,
+  (SELECT ha.role::text FROM admins ha WHERE ha.id = s.host_admin_id) AS host_role`;
 
 /** Session row → logic/session shape (never includes meeting_url). */
 export function mapSession(r: any) {
@@ -30,6 +31,8 @@ export function mapSession(r: any) {
     description: (r.description ?? null) as string | null,
     hostAdminId: (r.host_admin_id ?? null) as string | null,
     hostName: (r.host_name ?? null) as string | null,
+    /** Role of the person the slot is assigned to (null for legacy unassigned slots). */
+    hostRole: (r.host_role ?? null) as string | null,
     startsAt: new Date(r.starts_at),
     durationMinutes: Number(r.duration_minutes),
     capacity: Number(r.capacity),

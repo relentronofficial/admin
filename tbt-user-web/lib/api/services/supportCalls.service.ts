@@ -42,6 +42,8 @@ export interface SupportCallSession {
   /** The admin hosting this slot (the member's account manager for it); null = TBT team. */
   hostAdminId?: string | null;
   hostName: string | null;
+  /** "Admin" / "Account Manager" / "Mentor" — the person this slot is assigned to. */
+  hostRoleLabel?: string | null;
   startsAt: string;
   durationMinutes: number;
   capacity: number;

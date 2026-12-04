@@ -221,7 +221,7 @@ function AccountManagerPicker({
   onSelect: (key: string) => void;
 }) {
   return (
-    <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Select your account manager">
+    <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Choose who you want to talk to">
       {managers.map((m) => {
         const selected = m.key === selectedKey;
         return (
@@ -247,6 +247,7 @@ function AccountManagerPicker({
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-semibold truncate" style={{ color: TEXT }}>{m.name}</span>
+              {m.roleLabel && <span className="block text-[11px]" style={{ color: SOFT }}>{m.roleLabel}</span>}
               <span className="block text-[11px]" style={{ color: m.openSlots > 0 ? GREEN : MUTED }}>
                 {m.openSlots > 0 ? `${m.openSlots} free slot${m.openSlots === 1 ? "" : "s"}` : "No free slots right now"}
               </span>
@@ -558,8 +559,8 @@ function ConfirmCard({
         <dd style={{ color: TEXT }}>{session.title}</dd>
         {session.hostName && (
           <>
-            <dt style={{ color: MUTED }}>Host</dt>
-            <dd style={{ color: TEXT }}>{session.hostName}</dd>
+            <dt style={{ color: MUTED }}>With</dt>
+            <dd style={{ color: TEXT }}>{session.hostName}{session.hostRoleLabel ? ` · ${session.hostRoleLabel}` : ""}</dd>
           </>
         )}
         <dt style={{ color: MUTED }}>Uses</dt>
@@ -645,7 +646,7 @@ function BookingConfirmation({
         </dd>
         {booking.hostName && (
           <>
-            <dt style={{ color: MUTED }}>Host</dt>
+            <dt style={{ color: MUTED }}>With</dt>
             <dd style={{ color: TEXT }}>{booking.hostName}</dd>
           </>
         )}
@@ -1025,10 +1026,10 @@ export default function SupportCallPanel({
                 <>
                   {askManager && (
                     <section className="space-y-2" data-testid="account-manager-step">
-                      <SectionTitle icon={<Users size={13} />}>1. Select your account manager</SectionTitle>
+                      <SectionTitle icon={<Users size={13} />}>1. Choose who you want to talk to</SectionTitle>
                       <AccountManagerPicker managers={managers} selectedKey={activeManagerKey} onSelect={chooseManager} />
                       {!activeManager && (
-                        <p className="text-[11px]" style={{ color: MUTED }}>Pick an account manager to see their free slots.</p>
+                        <p className="text-[11px]" style={{ color: MUTED }}>Pick a person to see the slots assigned to them.</p>
                       )}
                     </section>
                   )}
@@ -1062,7 +1063,7 @@ export default function SupportCallPanel({
                         ) : managerHasNoSlots && !nothingPublished ? (
                           <div className="rounded-[10px] p-4" style={{ background: CARD }} role="status">
                             <p className="text-xs font-semibold" style={{ color: TEXT }}>{activeManager!.name} has no free slots right now.</p>
-                            <p className="text-[11px] mt-1" style={{ color: MUTED }}>Choose another account manager above, or check again later.</p>
+                            <p className="text-[11px] mt-1" style={{ color: MUTED }}>Choose another person above, or check again later.</p>
                           </div>
                         ) : nothingPublished ? (
                           <div className="rounded-[10px] p-4" style={{ background: CARD }}>

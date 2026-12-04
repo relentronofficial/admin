@@ -54,7 +54,7 @@ import {
   COIN_UNLOCKED_BOOKINGS_SQL,
   COIN_PURCHASED_CALLS_SQL,
 } from '../../lib/supportQuota.js';
-import {
+import { hostRoleLabel,
   SUPPORT_CALL_CATEGORIES,
   callCardAction,
   canBook,
@@ -7557,9 +7557,10 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
       id: s.id,
       title: s.title,
       description: s.description,
-      // The admin hosting the slot: members pick their account manager by it.
+      // The person the slot is assigned to: members pick who to talk to by it.
       hostAdminId: s.hostAdminId,
       hostName: s.hostName,
+      hostRoleLabel: hostRoleLabel(s.hostRole),
       startsAt: s.startsAt.toISOString(),
       durationMinutes: s.durationMinutes,
       capacity: s.capacity,
