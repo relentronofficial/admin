@@ -16,8 +16,13 @@ type TxDb = Db & { $executeRawUnsafe: (query: string, ...values: any[]) => Promi
 export const COIN_CALL_SPEND_SOURCE = 'support_call_unlock';
 export const COIN_CALL_REFUND_SOURCE = 'support_call_refund';
 
+// host_name: a slot assigned to an account always shows that account's current
+// name. The stored host_name is only a fallback for old slots with no account —
+// earlier slots could carry free text that did not match who hosts the call.
 export const SESSION_COLUMNS = `
-  s.id, s.category, s.title, s.description, s.host_admin_id, s.host_name, s.starts_at,
+  s.id, s.category, s.title, s.description, s.host_admin_id,
+  COALESCE((SELECT NULLIF(btrim(ha.full_name), '') FROM admins ha WHERE ha.id = s.host_admin_id), s.host_name) AS host_name,
+  s.starts_at,
   s.duration_minutes, s.capacity, s.status, s.created_at, s.updated_at,
   (s.meeting_url IS NOT NULL AND btrim(s.meeting_url) <> '') AS has_meeting_url,
   (SELECT ha.role::text FROM admins ha WHERE ha.id = s.host_admin_id) AS host_role`;
