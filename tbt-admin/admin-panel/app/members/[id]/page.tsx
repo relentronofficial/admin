@@ -11,6 +11,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { MemberDailyActivity } from "@/components/members/MemberDailyActivity";
 import { MemberActivityLog } from "@/components/members/MemberActivityLog";
 import { MemberOverviewPanel } from "@/components/members/MemberOverviewPanel";
+import { MemberTasksPanel } from "@/components/members/MemberTasksPanel";
 import { useGetMember } from "@/lib/hooks/useMembers";
 import {
   useMemberProgress, useListMemberBadges, useListAllBadges,
@@ -38,7 +39,7 @@ const statusCls = (s: string) => {
   return m[s] || "bg-[#222] text-[#888] border-[#333]";
 };
 
-const TABS = ["Overview", "Info", "Activity", "Enrollments", "Progress", "Analytics", "Support Usage"] as const;
+const TABS = ["Overview", "Info", "Activity", "Tasks", "Enrollments", "Progress", "Analytics", "Support Usage"] as const;
 type Tab = typeof TABS[number];
 
 export default function MemberDetailPage() {
@@ -687,6 +688,9 @@ export default function MemberDetailPage() {
             <MemberActivityLog memberId={id} />
           </div>
         )}
+
+        {/* ── TASKS TAB — every task submission, its files and review log ── */}
+        {activeTab === "Tasks" && <MemberTasksPanel memberId={id} />}
 
         {/* ── SUPPORT USAGE TAB ── */}
         {activeTab === "Support Usage" && (

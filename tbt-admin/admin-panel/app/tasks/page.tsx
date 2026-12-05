@@ -69,6 +69,11 @@ type Tab = "tasks" | "programs" | "batch-checklist" | "submissions" | "overview"
 
 export default function TasksPage() {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
+  // ?tab=submissions (e.g. from a member's Tasks tab) opens that tab.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "submissions" || t === "tasks" || t === "programs" || t === "batch-checklist") setActiveTab(t);
+  }, []);
 
   // ── Task Initiative state ─────────────────────────────────────────────────────
   const [programFilter, setProgramFilter] = useState("");

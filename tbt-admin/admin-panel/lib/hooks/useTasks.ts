@@ -215,6 +215,7 @@ export const useReviewTaskSubmission = () => {
 
 export type TaskSubmissionFilters = {
   batchId?: string;       // batch uuid, or "none" for submissions with no batch
+  memberId?: string;      // one member's submissions (member page → Tasks tab)
   status?: string;        // pending | approved | rejected | resubmission_required
   from?: string;          // YYYY-MM-DD (IST, inclusive)
   to?: string;            // YYYY-MM-DD (IST, inclusive)
