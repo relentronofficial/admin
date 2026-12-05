@@ -209,6 +209,8 @@ export const useReviewTaskSubmission = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['batch-submissions'] });
       queryClient.invalidateQueries({ queryKey: ['task-submissions'] });
+      queryClient.invalidateQueries({ queryKey: ['member-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['my-workspace'] });
     },
   });
 };
@@ -224,6 +226,7 @@ export type TaskSubmissionFilters = {
   limit?: number;
   page?: number;              // 1-based
   order?: 'batch' | 'recent'; // default 'batch'
+  id?: string;                // one submission
 };
 
 /** All task submissions across batches — GET /api/tasks/submissions */
@@ -247,3 +250,14 @@ export const useListAllTaskSubmissions = (filters: TaskSubmissionFilters) => {
     placeholderData: (prev) => prev,
   });
 };
+
+/** One task submission by id (Member Activity → open a task to review it). */
+export const useTaskSubmission = (id: string | null) =>
+  useQuery({
+    queryKey: ['task-submissions', 'one', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/tasks/submissions', { params: { id, limit: 1, order: 'recent' } });
+      return ((res?.data ?? []) as any[])[0] ?? null;
+    },
+  });

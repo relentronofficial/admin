@@ -219,7 +219,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
     `UPDATE task_submissions
         SET status='${newStatus}', reviewed_by=$1::uuid, reviewed_at=NOW(), feedback=$2, updated_at=NOW()
       WHERE id=$3::uuid`,
-    adminId, feedback ?? null, subId,
+    adminId, feedback?.trim() || null, subId,
   );
 
   if (action === 'approve') {
@@ -284,7 +284,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
     void notifyMembers(request.server, {
       memberIds: [s.member_id],
       title: 'Task Approved ✓',
-      body: 'Your task submission has been approved.',
+      body: feedback?.trim() ? `Your task submission has been approved. Feedback: ${feedback.trim()}` : 'Your task submission has been approved.',
       type: 'task_approved',
       actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
     });
@@ -319,7 +319,12 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
   const q = request.query as {
     batchId?: string; memberId?: string; status?: string; from?: string; to?: string;
     dayNumber?: string; search?: string; limit?: string; page?: string; order?: string;
+    /** One submission (Member Activity → open a task to review it). */
+    id?: string;
   };
+  if (q.id && !UUID_RE.test(q.id)) {
+    return reply.status(400).send({ success: false, data: null, error: 'id must be a submission id' });
+  }
 
   if (q.order && q.order !== 'batch' && q.order !== 'recent') {
     return reply.status(400).send({ success: false, data: null, error: 'order must be "batch" or "recent"' });
@@ -357,6 +362,7 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
   if (q.from) where.push(`ts.created_at >= (${p(q.from)}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`);
   if (q.to) where.push(`ts.created_at < ((${p(q.to)}::date + 1))::timestamp AT TIME ZONE 'Asia/Kolkata'`);
   if (q.memberId) where.push(`ts.member_id = ${p(q.memberId)}::uuid`);
+  if (q.id) where.push(`ts.id = ${p(q.id)}::uuid`);
   if (dayNumber) where.push(`ts.day_number = ${p(dayNumber)}::int`);
   if (search) {
     const s = p(search);
