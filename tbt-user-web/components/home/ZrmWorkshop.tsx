@@ -346,7 +346,11 @@ function BuyCard({ purchase, days, offset, compact = false }: { purchase: ZrmPur
   );
 }
 
-/** On phones: the price and Pay button stay at the bottom once the top card is scrolled past. */
+/**
+ * On phones: the price and Pay button stay at the bottom once the top card is scrolled past.
+ * The platform's floating call (bottom-left) and assistant (bottom-right) buttons are
+ * 56 px wide, 16 px from each edge, so the bar's content keeps 84 px clear on both sides.
+ */
 function StickyPayBar({ purchase, watch }: { purchase: ZrmPurchase; watch: RefObject<HTMLElement | null> }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -360,7 +364,7 @@ function StickyPayBar({ purchase, watch }: { purchase: ZrmPurchase; watch: RefOb
   const price = purchase.price ? `₹${purchase.price.toLocaleString("en-IN")}` : null;
   return (
     <div
-      className={`lg:hidden fixed inset-x-0 bottom-0 z-40 border-t ${LINE} bg-[var(--color-bg-surface)] px-4 py-3 flex items-center gap-3`}
+      className={`lg:hidden fixed inset-x-0 bottom-0 z-30 border-t ${LINE} bg-[var(--color-bg-surface)] px-[84px] py-3 flex items-center gap-3`}
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       data-testid="zrm-pay-bar"
     >
