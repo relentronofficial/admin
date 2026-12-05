@@ -1,6 +1,7 @@
-// Fixed copy for the ZRM (Zero Rupee Marketing) page on /home, kept in one place
+// Fixed copy for the ZRM (Zero Rupee Marketing) workshop page, kept in one place
 // so it is easy to change. It matches the public ZRM registration page.
-// Dates, times, links, recordings, tasks and bonus videos come from the admin.
+// Dates, times, links, recordings, tasks, bonus videos, the preview video and
+// testimonials come from the admin (ZRM Workshop page).
 
 export const ZRM_MENTOR = {
   name: "Sakthivel Pannerselvam",
@@ -33,6 +34,7 @@ export const ZRM_PREP = [
 
 export const ZRM_BONUS = {
   title: "Bonus worth ₹5,000",
+  value: "₹5,000",
   text: "Attend the live sessions. When our team marks your attendance, bonus videos for that day unlock right here on this page.",
 };
 
@@ -46,12 +48,16 @@ export const ZRM_FAQ = [
     a: "About an hour. It may run longer when there are questions.",
   },
   {
-    q: "Why is the next day locked?",
-    a: "Each day opens after you finish the one before. Once a session ends, answer “Did you attend?” on its card and the next day unlocks.",
+    q: "When does the next day open?",
+    a: "As soon as the session before it is over, or earlier once you answer “Did you attend?” for it.",
   },
   {
     q: "I missed a session. What now?",
-    a: "Answer “No” on that day’s card after it ends. You get the recording, and the next day unlocks.",
+    a: "Answer “No” on that day’s card after it ends and its recording opens right there.",
+  },
+  {
+    q: "Do I get a certificate?",
+    a: "Yes. Finish all 3 days and download your certificate from the top of this page.",
   },
   {
     q: "How do I get the bonus videos?",
@@ -62,6 +68,14 @@ export const ZRM_FAQ = [
     a: "Message our support team on WhatsApp. They reply within 24 hours.",
   },
 ];
+
+/** After Day 3: the next step, as a WhatsApp chat with the team. */
+export const ZRM_NEXT_STEP = {
+  title: "Keep the momentum going",
+  text: "Our mentorship program helps you run this every month with a coach, weekly tasks and a community of business owners.",
+  cta: "Talk to us about mentorship",
+  waText: "Hi, I finished the Zero Rupee Marketing workshop and want to know about the TBT mentorship program.",
+};
 
 /** Support on WhatsApp (the number on the ZRM registration page). */
 export const ZRM_SUPPORT = { label: "WhatsApp support", phoneDisplay: "80151 39542", waLink: "https://wa.me/918015139542" };

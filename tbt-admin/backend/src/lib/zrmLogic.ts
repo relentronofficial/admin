@@ -25,7 +25,7 @@ export interface ZrmProgressRow {
 }
 
 /**
- * locked: the previous day is not completed.
+ * locked: the previous day is neither completed nor over yet.
  * upcoming: unlocked, before the join window (or no time set yet).
  * live: unlocked, join window open.
  * ask: unlocked, ended, not answered yet.
@@ -55,15 +55,21 @@ function hasSomethingToWatch(day: ZrmDayTimes, p: ZrmProgressRow | undefined): b
   return day.hasRecording;
 }
 
-/** The state of each day, in day order (days must be 1..3, sorted). */
+/**
+ * The state of each day, in day order (days must be 1..3, sorted).
+ * A day unlocks once the day before is completed (answered or marked attended)
+ * or once the day before has ended, so a person who never comes back to answer
+ * "Did you attend?" can still join the next live session. The answer is only
+ * needed to get that day's recording.
+ */
 export function dayStates(days: ZrmDayTimes[], progress: ZrmProgressRow[], now: Date): ZrmDayState[] {
   const byDay = new Map(progress.map((p) => [p.dayId, p]));
   const sorted = [...days].sort((a, b) => a.dayNumber - b.dayNumber);
-  let previousCompleted = true; // Day 1 is always unlocked.
+  let previousOpen = true; // Day 1 is always unlocked.
   return sorted.map((day) => {
     const p = byDay.get(day.id);
-    const unlocked = previousCompleted;
-    previousCompleted = isCompleted(p);
+    const unlocked = previousOpen;
+    previousOpen = isCompleted(p) || (unlocked && hasEnded(day, now));
     if (!unlocked && !isCompleted(p)) return 'locked';
     if (isCompleted(p)) return hasSomethingToWatch(day, p) ? 'done' : 'recording_pending';
     if (hasEnded(day, now)) return 'ask';
@@ -81,7 +87,7 @@ export function canAnswer(state: ZrmDayState, day: ZrmDayTimes, now: Date): 'ok'
 
 // ── Admin input ──────────────────────────────────────────────────────────────
 
-/** A task in a day's list. People only read it; there is nothing to submit. */
+/** A task in a day's list. People tick it off (zrm_task_done); there is nothing to upload. */
 export interface ZrmTask {
   title: string;
   detail: string | null;
@@ -207,4 +213,59 @@ export function validateRunInput(
   }
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, title, subtitle, days };
+}
+
+/** Every day is completed: the workshop certificate can be issued. */
+export const allDaysCompleted = (states: ZrmDayState[]) =>
+  states.length === DAY_COUNT && states.every((s) => s === 'done' || s === 'recording_pending');
+
+// ── Get-ready checklist and the sales page ──────────────────────────────────
+
+/** Ids of ticked "get ready" items (the ids live in user-web zrmContent.ts). */
+export function cleanPrepItems(input: unknown): string[] | null {
+  if (!Array.isArray(input) || input.length > 20) return null;
+  const out: string[] = [];
+  for (const x of input) {
+    if (typeof x !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(x)) return null;
+    if (!out.includes(x)) out.push(x);
+  }
+  return out;
+}
+
+export interface ZrmTestimonial {
+  name: string;
+  business: string | null;
+  quote: string;
+}
+export const MAX_TESTIMONIALS = 8;
+
+/** What the admin enters for the page before paying: a preview video and real member quotes. */
+export function validateSalesPage(input: unknown):
+  | { ok: true; previewVideoUrl: string | null; testimonials: ZrmTestimonial[] }
+  | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const body = (input ?? {}) as { previewVideoUrl?: unknown; testimonials?: unknown };
+  const url = cleanUrl(body.previewVideoUrl);
+  if (url === 'bad') errors.previewVideoUrl = 'Enter a full https:// link.';
+  const raw = Array.isArray(body.testimonials) ? body.testimonials : [];
+  const testimonials: ZrmTestimonial[] = [];
+  raw.forEach((t, i) => {
+    const r = (t ?? {}) as Record<string, unknown>;
+    const name = cleanText(r.name, 80);
+    const business = cleanText(r.business, 120) || null;
+    const quote = cleanText(r.quote, 600);
+    if (!name && !quote && !business) return;
+    if (!name) errors[`testimonials.${i + 1}.name`] = "Enter the person's name.";
+    if (!quote) errors[`testimonials.${i + 1}.quote`] = 'Enter what they said.';
+    if (name && quote) testimonials.push({ name, business, quote });
+  });
+  if (testimonials.length > MAX_TESTIMONIALS) errors.testimonials = `At most ${MAX_TESTIMONIALS} testimonials.`;
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, previewVideoUrl: url === 'bad' ? null : url, testimonials };
+}
+
+/** The stored testimonials, cleaned (bad JSON reads as none). */
+export function testimonialsOf(raw: unknown): ZrmTestimonial[] {
+  const v = validateSalesPage({ testimonials: Array.isArray(raw) ? raw : [] });
+  return v.ok ? v.testimonials : [];
 }

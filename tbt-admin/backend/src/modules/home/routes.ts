@@ -26,10 +26,14 @@ export async function homeRoutes(fastify: FastifyInstance) {
   // The same workshop on the ZRM course page (member session; bought course unlocks it).
   fastify.get('/member/zrm', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberGetHandler);
   fastify.post<{ Params: { dayNumber: string } }>('/member/zrm/days/:dayNumber/answer', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberAnswerHandler);
+  fastify.put<{ Params: { dayNumber: string } }>('/member/zrm/days/:dayNumber/tasks', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberTaskHandler);
+  fastify.put<{ Body: { items?: unknown } }>('/member/zrm/prep', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberPrepHandler);
+  fastify.get('/member/zrm/certificate', { preHandler: [fastify.authenticateUser] }, zrm.zrmMemberCertificateHandler);
   await fastify.register(async (scope) => {
     scope.addHook('preHandler', fastify.authenticate);
     scope.get('/settings', zrm.zrmAdminGetSettingsHandler);
     scope.put('/settings', zrm.zrmAdminSaveSettingsHandler);
+    scope.put('/sales-page', zrm.zrmAdminSaveSalesPageHandler);
     scope.get('/runs', zrm.zrmAdminListRunsHandler);
     scope.post('/runs', zrm.zrmAdminCreateRunHandler);
     scope.put('/runs/:id', zrm.zrmAdminUpdateRunHandler);

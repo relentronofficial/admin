@@ -1639,7 +1639,7 @@ export async function getCertificateEligibilityHandler(request: FastifyRequest, 
   });
 }
 
-async function buildCourseCertificatePdf(
+export async function buildCourseCertificatePdf(
   memberName: string,
   courseTitle: string,
   completedAt: string,
