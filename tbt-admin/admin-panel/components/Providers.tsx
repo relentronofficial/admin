@@ -95,6 +95,15 @@ function AuthInterceptor() {
       socket.on('admin:workshop_access_request', () => { invalidateAdminNotifs(); });
       socket.on('admin:course_access_request', () => { invalidateAdminNotifs(); });
       socket.on('admin:member_joined', () => { invalidateAdminNotifs(); });
+      // Trym → ZRM payment webhook: refresh the Trym payments tab; the bell gets
+      // a notification only when a payment needs attention.
+      socket.on('admin:trym_zrm_payment', (p: { outcome?: string }) => {
+        queryClient.invalidateQueries({ queryKey: ['zrm', 'trym'] });
+        if (p?.outcome !== 'granted') {
+          toast('Trym payment needs attention (ZRM → Trym payments)', { icon: '⚠️' });
+          invalidateAdminNotifs();
+        }
+      });
       // Fires when the @zacx BSP returns INSUFFICIENT_BALANCE — no
       // more OTPs can be delivered until the wallet is topped up.
       // Show a persistent error toast (not the default success/info
@@ -129,6 +138,7 @@ function AuthInterceptor() {
         s.off('admin:workshop_access_request');
         s.off('admin:course_access_request');
         s.off('admin:member_joined');
+        s.off('admin:trym_zrm_payment');
         s.off('admin:whatsapp_low_balance');
         s.off('admin:ai_provider_low_balance');
         s.off('admin:onboarding_meeting_scheduled');

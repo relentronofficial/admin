@@ -106,6 +106,22 @@ export const TRYM_ZRM_DDL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_trym_zrm_pending_phone ON trym_zrm_payments (phone_e164) WHERE status = 'pending'`,
   `CREATE INDEX IF NOT EXISTS idx_trym_zrm_pending_contact ON trym_zrm_payments (contact_id) WHERE status = 'pending'`,
   `ALTER TABLE members ADD COLUMN IF NOT EXISTS trym_contact_id TEXT`,
+  // Admin actions (Trym payments tab on /zrm-workshop).
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS reviewed_by UUID REFERENCES admins(id) ON DELETE SET NULL`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS granted_by UUID REFERENCES admins(id) ON DELETE SET NULL`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS admin_note TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_zrm_paid_at ON trym_zrm_payments (paid_at DESC)`,
+  // Refused webhook calls: reason + time + caller, never the secret or body.
+  `CREATE TABLE IF NOT EXISTS trym_webhook_rejections (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reason      VARCHAR(40) NOT NULL,
+    detail      TEXT,
+    ip          TEXT,
+    user_agent  TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_webhook_rejections_at ON trym_webhook_rejections (received_at DESC)`,
 ];
 
 // ZRM workshop on /home (modules/home/zrm.controller.ts, lib/zrmLogic.ts):

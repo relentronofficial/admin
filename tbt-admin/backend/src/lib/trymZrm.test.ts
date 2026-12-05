@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   PLACEHOLDER_SECRET, TRYM_LOCATION_ID, ZRM_PRODUCT_NAME,
+  attentionReason, buildPaymentListWhere, checkSecret, needsAttention, parsePaymentListFilters,
   claimPendingTrymZrm, cleanValue, maskEmail, maskPhone, normEmail, normPhone, parseAmount, parsePaidAt,
   parseTrymPayment, processTrymPayment, secretOk,
   type PaymentStatus, type StoredPayment, type TrymPayment, type TrymZrmStore,
@@ -210,7 +211,7 @@ describe('processTrymPayment', () => {
 
   it('unlocks the course for a member matched by email and remembers the contact id', async () => {
     const s = memStore({ members: [{ ...member }] });
-    expect(await processTrymPayment(s.store, parse(), body(), log())).toBe('granted');
+    expect((await processTrymPayment(s.store, parse(), body(), log())).outcome).toBe('granted');
     expect(s.grants).toEqual([{ memberId: 'm1', paymentId: 'pay_1' }]);
     expect(s.rows[0]).toMatchObject({ status: 'granted', memberId: 'm1' });
     expect(s.members[0].contactId).toBe('c_123');
@@ -219,23 +220,23 @@ describe('processTrymPayment', () => {
   it('a duplicate notice changes nothing', async () => {
     const s = memStore({ members: [{ ...member }] });
     await processTrymPayment(s.store, parse(), body(), log());
-    expect(await processTrymPayment(s.store, parse(), body(), log())).toBe('duplicate');
+    expect((await processTrymPayment(s.store, parse(), body(), log())).outcome).toBe('duplicate');
     expect(s.rows).toHaveLength(1);
     expect(s.grants).toHaveLength(1);
   });
 
   it('matches by phone when the email differs, then by contact id', async () => {
     const s = memStore({ members: [{ ...member, email: 'other@x.com' }] });
-    expect(await processTrymPayment(s.store, parse(), body(), log())).toBe('granted');
+    expect((await processTrymPayment(s.store, parse(), body(), log())).outcome).toBe('granted');
     const s2 = memStore({ members: [{ id: 'm2', email: null, phoneE164: null, contactId: 'c_123' }] });
-    expect(await processTrymPayment(s2.store, parse({ transactionId: 't2' }), body(), log())).toBe('granted');
+    expect((await processTrymPayment(s2.store, parse({ transactionId: 't2' }), body(), log())).outcome).toBe('granted');
     expect(s2.grants[0].memberId).toBe('m2');
   });
 
   it('a different product is stored but never unlocked', async () => {
     const s = memStore({ members: [{ ...member }] });
     const l = log();
-    expect(await processTrymPayment(s.store, parse({ productName: 'Other' }), body(), l)).toBe('held_product');
+    expect((await processTrymPayment(s.store, parse({ productName: 'Other' }), body(), l)).outcome).toBe('held_product');
     expect(s.rows[0].status).toBe('held_product');
     expect(s.grants).toHaveLength(0);
     expect(l.warn).toHaveBeenCalled();
@@ -244,13 +245,13 @@ describe('processTrymPayment', () => {
   it('unlocks anyway on an unexpected amount, with a warning', async () => {
     const s = memStore({ members: [{ ...member }] });
     const l = log();
-    expect(await processTrymPayment(s.store, parse({ amount: '499' }), body(), l)).toBe('granted');
+    expect((await processTrymPayment(s.store, parse({ amount: '499' }), body(), l)).outcome).toBe('granted');
     expect(l.warn).toHaveBeenCalled();
   });
 
   it('leaves it pending when no ZRM course is configured', async () => {
     const s = memStore({ members: [{ ...member }], courseConfigured: false });
-    expect(await processTrymPayment(s.store, parse(), body(), log())).toBe('pending');
+    expect((await processTrymPayment(s.store, parse(), body(), log())).outcome).toBe('pending');
     expect(s.rows[0].status).toBe('pending');
   });
 
@@ -265,7 +266,7 @@ describe('processTrymPayment', () => {
 
   it('no member yet → pending → unlocked when they sign up / log in', async () => {
     const s = memStore();
-    expect(await processTrymPayment(s.store, parse(), body(), log())).toBe('pending');
+    expect((await processTrymPayment(s.store, parse(), body(), log())).outcome).toBe('pending');
     expect(s.rows[0].status).toBe('pending');
     expect(s.grants).toHaveLength(0);
 
@@ -284,5 +285,62 @@ describe('processTrymPayment', () => {
     await processTrymPayment(s.store, parse(), body(), log()); // pending, different person
     expect(await claimPendingTrymZrm(s.store, 'x', log())).toBe(0);
     expect(s.rows[0].status).toBe('pending');
+  });
+});
+
+// ── Admin tab helpers ───────────────────────────────────────────────────────
+
+describe('checkSecret (reason for the refused-requests list)', () => {
+  it('names why a call was refused', () => {
+    expect(checkSecret('abc', 'abc')).toBe('ok');
+    expect(checkSecret('abc', undefined)).toBe('not_configured');
+    expect(checkSecret('abc', PLACEHOLDER_SECRET)).toBe('not_configured');
+    expect(checkSecret(undefined, 'abc')).toBe('missing_secret');
+    expect(checkSecret(PLACEHOLDER_SECRET, 'abc')).toBe('placeholder_secret');
+    expect(checkSecret('nope', 'abc')).toBe('wrong_secret');
+  });
+});
+
+describe('needsAttention / attentionReason', () => {
+  const clean = { needsReview: false, warnings: [] as string[] };
+  it('alerts on anything not unlocked automatically, or flagged; never on duplicates', () => {
+    expect(needsAttention({ outcome: 'granted', paymentId: 'p' }, clean)).toBe(false);
+    expect(needsAttention({ outcome: 'granted', paymentId: 'p' }, { needsReview: true })).toBe(true);
+    expect(needsAttention({ outcome: 'pending', paymentId: 'p' }, clean)).toBe(true);
+    expect(needsAttention({ outcome: 'held_product', paymentId: 'p' }, clean)).toBe(true);
+    expect(needsAttention({ outcome: 'duplicate', paymentId: null }, { needsReview: true })).toBe(false);
+  });
+  it('explains in plain words', () => {
+    expect(attentionReason({ outcome: 'pending', paymentId: 'p' }, clean)).toMatch(/no TBT account/);
+    expect(attentionReason({ outcome: 'held_product', paymentId: 'p' }, clean)).toMatch(/different product/);
+    expect(attentionReason({ outcome: 'granted', paymentId: 'p' }, { needsReview: true, warnings: ['no_transaction_id'] })).toMatch(/no transaction ID/);
+  });
+});
+
+describe('admin list filters', () => {
+  it('parses and bounds the query', () => {
+    expect(parsePaymentListFilters({})).toEqual({ status: null, needsReview: false, search: null, from: null, to: null, page: 1, limit: 25 });
+    const f = parsePaymentListFilters({ status: 'pending', review: '1', search: '  kavi ', from: '2026-12-01', to: 'bad', page: '3', limit: '500' });
+    expect(f).toMatchObject({ status: 'pending', needsReview: true, search: 'kavi', from: '2026-12-01', to: null, page: 3, limit: 100 });
+    expect(parsePaymentListFilters({ status: 'DROP TABLE' }).status).toBeNull();
+  });
+  it('builds a parameterised WHERE — values never in the SQL', () => {
+    expect(buildPaymentListWhere(parsePaymentListFilters({}))).toEqual({ where: '', params: [] });
+    const { where, params } = buildPaymentListWhere(parsePaymentListFilters({
+      status: 'pending', review: '1', search: "98765 o'brien%", from: '2026-12-01', to: '2026-12-05',
+    }));
+    expect(where).toContain('p.status = $1');
+    expect(where).toContain('p.needs_review = TRUE AND p.reviewed_at IS NULL');
+    expect(where).not.toContain("o'brien");
+    expect(params[0]).toBe('pending');
+    expect(params[1]).toBe(String.raw`%98765 o'brien\%%`);
+    expect(params[2]).toBe('%98765%');
+    expect(params.slice(3)).toEqual(['2026-12-01', '2026-12-05']);
+    expect(where).toContain("AT TIME ZONE 'Asia/Kolkata'");
+  });
+  it('skips the phone clause when the search has under 4 digits', () => {
+    const { where, params } = buildPaymentListWhere(parsePaymentListFilters({ search: 'kavi' }));
+    expect(where).not.toContain('phone_e164 LIKE');
+    expect(params).toEqual(['%kavi%']);
   });
 });

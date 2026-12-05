@@ -6,9 +6,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../../config/env.js';
 import { phoneLookupVariants, normalizePhone } from '../../lib/phoneNumber.js';
 import {
-  claimPendingTrymZrm, parseTrymPayment, processTrymPayment, secretOk,
+  attentionReason, checkSecret, claimPendingTrymZrm, needsAttention, parseTrymPayment, processTrymPayment,
   type Logger, type StoredPayment, type TrymZrmStore,
 } from '../../lib/trymZrm.js';
+import { createAdminNotification } from '../../lib/adminNotifications.js';
 
 type Prisma = any;
 
@@ -126,17 +127,56 @@ export async function claimTrymZrmFor(fastify: FastifyInstance, memberId: string
   }
 }
 
+/**
+ * Logs a refused webhook call for the admin "Refused requests" list — reason,
+ * time, caller IP and user agent; never the secret or the body. At most 30 a
+ * minute are kept, so a flood can't fill the table.
+ */
+async function recordRejection(req: FastifyRequest, reason: string, detail: string | null) {
+  try {
+    const fwd = req.headers['x-forwarded-for'];
+    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim() || req.ip || null;
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 200) || null;
+    await req.server.prisma.$executeRawUnsafe(
+      `INSERT INTO trym_webhook_rejections (reason, detail, ip, user_agent)
+       SELECT $1, $2, $3, $4
+       WHERE (SELECT COUNT(*) FROM trym_webhook_rejections WHERE received_at > NOW() - INTERVAL '1 minute') < 30`,
+      reason, detail, ip, ua,
+    );
+  } catch (err) {
+    req.log.warn({ err }, 'trym zrm webhook: could not log rejection');
+  }
+}
+
 export async function trymZrmPaymentHandler(req: FastifyRequest, reply: FastifyReply) {
   reply.header('Cache-Control', 'no-store');
-  if (!secretOk(req.headers['x-tbt-secret'], env.TRYM_ZRM_SECRET)) {
-    if (!env.TRYM_ZRM_SECRET) req.log.warn('trym zrm webhook: TRYM_ZRM_SECRET is not set — rejecting');
+  const verdict = checkSecret(req.headers['x-tbt-secret'], env.TRYM_ZRM_SECRET);
+  if (verdict !== 'ok') {
+    if (verdict === 'not_configured') req.log.warn('trym zrm webhook: TRYM_ZRM_SECRET is not set — rejecting');
+    await recordRejection(req, verdict, null);
     return reply.status(401).send({ ok: false, error: 'Unauthorized' });
   }
   const parsed = parseTrymPayment(req.body, new Date());
-  if (!parsed.ok) return reply.status(400).send({ ok: false, error: parsed.error });
+  if (!parsed.ok) {
+    await recordRejection(req, 'bad_payload', parsed.error);
+    return reply.status(400).send({ ok: false, error: parsed.error });
+  }
   try {
-    const outcome = await processTrymPayment(prismaTrymZrmStore(req.server.prisma), parsed.payment, req.body, logOf(req.log));
-    return reply.send({ ok: true, result: outcome });
+    const p = parsed.payment;
+    const result = await processTrymPayment(prismaTrymZrmStore(req.server.prisma), p, req.body, logOf(req.log));
+    if (result.outcome !== 'duplicate') {
+      req.server.io?.to('admin').emit('admin:trym_zrm_payment', { paymentId: result.paymentId, outcome: result.outcome });
+      if (needsAttention(result, p)) {
+        const who = [p.firstName, p.lastName].filter(Boolean).join(' ') || 'A buyer';
+        void createAdminNotification(req.server.prisma, {
+          title: 'Trym payment needs attention',
+          body: `${who} paid${p.amount != null ? ` ₹${p.amount}` : ''} for ZRM: ${attentionReason(result, p)}.`,
+          type: 'trym_zrm_payment',
+          metadata: { paymentId: result.paymentId, outcome: result.outcome },
+        });
+      }
+    }
+    return reply.send({ ok: true, result: result.outcome });
   } catch (err) {
     req.log.error({ err, dedupeKey: parsed.payment.dedupeKey }, 'trym zrm webhook failed');
     return reply.status(500).send({ ok: false, error: 'Could not record the payment' });

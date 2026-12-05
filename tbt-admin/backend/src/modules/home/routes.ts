@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import * as home from './controller.js';
 import * as zrm from './zrm.controller.js';
+import * as trymAdmin from './trymAdmin.controller.js';
 
 /**
  * Sign-in for the /home page only (`/api/home`). It has its own codes, its own
@@ -45,5 +46,12 @@ export async function homeRoutes(fastify: FastifyInstance) {
     scope.put('/days/:dayId/bonus-videos/reorder', zrm.zrmAdminReorderBonusHandler);
     scope.put('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminUpdateBonusHandler);
     scope.delete('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminDeleteBonusHandler);
+    // Trym payments (Trym → ZRM course unlock webhook; trymAdmin.controller.ts)
+    scope.get('/trym/payments', trymAdmin.trymAdminListHandler);
+    scope.get('/trym/payments/:id', trymAdmin.trymAdminGetHandler);
+    scope.post('/trym/payments/:id/grant', trymAdmin.trymAdminGrantHandler);
+    scope.post('/trym/payments/:id/rematch', trymAdmin.trymAdminRematchHandler);
+    scope.post('/trym/payments/:id/review', trymAdmin.trymAdminReviewHandler);
+    scope.get('/trym/rejections', trymAdmin.trymAdminRejectionsHandler);
   }, { prefix: '/admin/zrm' });
 }

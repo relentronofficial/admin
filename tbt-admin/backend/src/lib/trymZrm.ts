@@ -28,12 +28,20 @@ export const PLACEHOLDER_SECRET = 'PASTE_SECRET_HERE';
 
 const digest = (s: string) => createHash('sha256').update(s, 'utf8').digest();
 
+export type SecretVerdict = 'ok' | 'not_configured' | 'missing_secret' | 'placeholder_secret' | 'wrong_secret';
+
+/** Constant-time check of X-TBT-Secret, with the reason when it fails (for the rejection log). */
+export function checkSecret(header: unknown, expected: string | undefined | null): SecretVerdict {
+  if (!expected || expected.trim() === PLACEHOLDER_SECRET) return 'not_configured';
+  const got = Array.isArray(header) ? header[0] : header;
+  if (typeof got !== 'string' || !got) return 'missing_secret';
+  if (got.trim() === PLACEHOLDER_SECRET) return 'placeholder_secret';
+  return timingSafeEqual(digest(got), digest(expected)) ? 'ok' : 'wrong_secret';
+}
+
 /** Constant-time check of X-TBT-Secret. The placeholder word is never accepted. */
 export function secretOk(header: unknown, expected: string | undefined | null): boolean {
-  const got = Array.isArray(header) ? header[0] : header;
-  if (typeof got !== 'string' || !got || got.trim() === PLACEHOLDER_SECRET) return false;
-  if (!expected || expected.trim() === PLACEHOLDER_SECRET) return false;
-  return timingSafeEqual(digest(got), digest(expected));
+  return checkSecret(header, expected) === 'ok';
 }
 
 // ── Field cleaning ───────────────────────────────────────────────────────────
@@ -260,11 +268,27 @@ export interface Logger {
 }
 
 export type ProcessOutcome = 'duplicate' | 'held_product' | 'granted' | 'pending';
+export interface ProcessResult { outcome: ProcessOutcome; paymentId: string | null }
+
+/** An admin should look at it: not unlocked automatically, or flagged. */
+export function needsAttention(r: ProcessResult, p: Pick<TrymPayment, 'needsReview'>): boolean {
+  if (r.outcome === 'duplicate') return false;
+  return r.outcome !== 'granted' || p.needsReview;
+}
+
+/** Plain-words reason for the admin alert. */
+export function attentionReason(r: ProcessResult, p: Pick<TrymPayment, 'needsReview' | 'warnings'>): string {
+  if (r.outcome === 'held_product') return 'a different product was paid for, so the course was not unlocked';
+  if (r.outcome === 'pending') return 'no TBT account has this email or phone yet, so it is waiting';
+  if (p.warnings.includes('no_transaction_id')) return 'Trym sent no transaction ID; please check it';
+  if (p.warnings.includes('no_contact_details')) return 'Trym sent no email, phone or contact ID';
+  return 'it was flagged for review';
+}
 
 /** Stores one parsed payment and, when possible, unlocks the course. */
 export async function processTrymPayment(
   store: TrymZrmStore, p: TrymPayment, raw: unknown, log: Logger,
-): Promise<ProcessOutcome> {
+): Promise<ProcessResult> {
   const logCtx = {
     dedupeKey: p.dedupeKey, email: maskEmail(p.email), phone: maskPhone(p.phoneE164),
     amount: p.amount, currency: p.currency, warnings: p.warnings,
@@ -272,11 +296,12 @@ export async function processTrymPayment(
   const stored = await store.insertPayment(p, raw, p.productOk ? 'pending' : 'held_product');
   if (!stored) {
     log.info(logCtx, 'trym zrm payment: duplicate ignored');
-    return 'duplicate';
+    return { outcome: 'duplicate', paymentId: null };
   }
+  const done = (outcome: ProcessOutcome): ProcessResult => ({ outcome, paymentId: stored.id });
   if (!p.productOk) {
     log.warn({ ...logCtx, productName: p.productName }, 'trym zrm payment: product mismatch — stored, not unlocked');
-    return 'held_product';
+    return done('held_product');
   }
   if (p.warnings.some((w) => w === 'amount_unexpected' || w === 'currency_unexpected')) {
     log.warn(logCtx, 'trym zrm payment: unexpected amount/currency — unlocking anyway');
@@ -285,17 +310,72 @@ export async function processTrymPayment(
   const memberId = await store.findMember({ email: p.email, phoneE164: p.phoneE164, contactId: p.contactId });
   if (!memberId) {
     log.info(logCtx, 'trym zrm payment: no member yet — pending');
-    return 'pending';
+    return done('pending');
   }
   const granted = await store.grantZrm(memberId, stored);
   if (!granted) {
     log.error(logCtx, 'trym zrm payment: no ZRM course configured — left pending');
-    return 'pending';
+    return done('pending');
   }
   await store.markGranted(stored.id, memberId);
   if (p.contactId) await store.setMemberContactId(memberId, p.contactId);
   log.info({ ...logCtx, memberId }, 'trym zrm payment: course unlocked');
-  return 'granted';
+  return done('granted');
+}
+
+// ── Admin list (Trym payments tab on /zrm-workshop) ──────────────────────────
+
+export const PAYMENT_STATUSES = ['granted', 'pending', 'held_product'] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
+
+export interface PaymentListFilters {
+  status: (typeof PAYMENT_STATUSES)[number] | null;
+  needsReview: boolean;
+  search: string | null;
+  /** IST calendar dates YYYY-MM-DD, inclusive, on paid_at. */
+  from: string | null;
+  to: string | null;
+  page: number;
+  limit: number;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function parsePaymentListFilters(q: Record<string, unknown>): PaymentListFilters {
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const status = str(q.status);
+  const page = Math.max(1, Math.floor(Number(q.page) || 1));
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(q.limit) || 25)));
+  return {
+    status: (PAYMENT_STATUSES as readonly string[]).includes(status ?? '') ? (status as PaymentListFilters['status']) : null,
+    needsReview: q.review === '1' || q.review === 'true' || q.review === true,
+    search: str(q.search)?.slice(0, 100) ?? null,
+    from: DATE_RE.test(str(q.from) ?? '') ? str(q.from) : null,
+    to: DATE_RE.test(str(q.to) ?? '') ? str(q.to) : null,
+    page,
+    limit,
+  };
+}
+
+/** WHERE clause (on alias p) and its params for the admin list. */
+export function buildPaymentListWhere(f: PaymentListFilters): { where: string; params: unknown[] } {
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  if (f.status) parts.push(`p.status = ${add(f.status)}`);
+  if (f.needsReview) parts.push(`p.needs_review = TRUE AND p.reviewed_at IS NULL`);
+  if (f.search) {
+    const like = add(`%${f.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const digits = f.search.replace(/\D/g, '');
+    const phone = digits.length >= 4 ? ` OR p.phone_e164 LIKE ${add(`%${digits.slice(-10)}%`)}` : '';
+    parts.push(`(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'') ILIKE ${like}
+      OR p.email ILIKE ${like} OR p.phone_raw ILIKE ${like} OR p.transaction_id ILIKE ${like}
+      OR p.order_id ILIKE ${like}${phone})`);
+  }
+  if (f.from) parts.push(`p.paid_at >= (${add(f.from)}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+  if (f.to) parts.push(`p.paid_at < ((${add(f.to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+  return { where: parts.length ? `WHERE ${parts.join(' AND ')}` : '', params };
 }
 
 /** A member logged in / was added: unlock any ZRM payment waiting for their email or phone. */
