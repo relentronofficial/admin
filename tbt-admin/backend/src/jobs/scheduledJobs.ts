@@ -12,6 +12,7 @@ import { liveLifelineRazorpayReader } from '../lib/lifelineCredit.js';
 import { previewCourseExpiryReminder, runCourseExpiryReminder } from './courseExpiryReminder.js';
 import { previewDisappearingSweep, runDisappearingSweep } from './disappearingMessages.js';
 import { previewEscalationSweep, runEscalationSweep } from './helpdeskEscalation.js';
+import { previewTrymAgeing, runTrymAgeing, runTrymCheck } from '../modules/home/trymCheck.js';
 import { RECONCILE_EXPIRE_DAYS, RECONCILE_MIN_AGE_MINUTES, runLifelineReconciliation } from './lifelineReconcile.js';
 
 export interface JobContext {
@@ -63,6 +64,31 @@ async function previewBatchReport(fastify: FastifyInstance): Promise<JobPreview>
 const MONDAY_REPORT_KEY = 'monday_course_report';
 
 export const SCHEDULED_JOBS: ScheduledJob[] = [
+  {
+    key: 'trym_payment_check',
+    name: 'Trym payment check',
+    description: 'Asks Trym for ZRM payments of the last 3 days and adds any the webhook missed (unlocking the course when the buyer has an account).',
+    scheduleText: 'Daily 7:00 AM',
+    schedule: { kind: 'daily', hour: 7, minute: 0, catchUpMinutes: 240 },
+    messagesMembers: false,
+    unavailable: (e) => (e.TRYM_API_KEY ? null : 'TRYM_API_KEY is not set.'),
+    run: async ({ fastify, now }) => ({ ...(await runTrymCheck(fastify, now)) }),
+    preview: async () => ({
+      count: 0,
+      unit: 'payments (unknown until Trym is asked)',
+      notes: ['The preview does not call Trym. Use "Check Trym now" on ZRM → Trym payments to see results.'],
+    }),
+  },
+  {
+    key: 'trym_payment_ageing',
+    name: 'Trym payment ageing alert',
+    description: 'Alerts admins once about each ZRM payment still waiting for a member after 24 hours.',
+    scheduleText: 'Every hour',
+    schedule: { kind: 'every', minutes: 60 },
+    messagesMembers: false,
+    run: async ({ fastify }) => ({ ...(await runTrymAgeing(fastify)) }),
+    preview: (fastify) => previewTrymAgeing(fastify),
+  },
   {
     key: 'lifeline_reconcile',
     name: 'Lifeline payment check',

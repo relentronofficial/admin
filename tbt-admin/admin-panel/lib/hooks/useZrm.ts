@@ -230,9 +230,50 @@ export interface TrymPayment {
   reviewedAt: string | null;
   reviewedByName: string | null;
   adminNote: string | null;
+  /** webhook = Trym called us; trym_check = found by the daily check against Trym. */
+  source: "webhook" | "trym_check";
+  /** Waiting for a member over 24 hours. */
+  overdue: boolean;
+  /** Members an admin took this payment away from (never matched again). */
+  blockedMemberIds: string[];
   /** Detail only: exactly what Trym sent. */
   raw?: unknown;
+  /** Detail only: what happened to it, oldest first. */
+  events?: TrymPaymentEvent[];
 }
+
+export interface TrymPaymentEvent {
+  id: string;
+  at: string;
+  kind: string;
+  detail: Record<string, any>;
+  adminName: string | null;
+  memberName: string | null;
+}
+
+export interface TrymSuggestion {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  memberCode: string | null;
+  status: string | null;
+  score: number;
+  reasons: string[];
+}
+
+export interface TrymHealth { level: "ok" | "quiet" | "refusing" | "never"; text: string }
+
+export interface TrymSettings {
+  expectedAmount: number;
+  whatsappEnabled: boolean;
+  apiKeySet: boolean;
+  lastCheckAt: string | null;
+  lastCheck: { ok: boolean; error?: string; checked: number; found: number; unlocked: number; waiting: number } | null;
+}
+
+export interface TrymDay { day: string; granted: number; pending: number; held: number; amount: number }
 
 export interface TrymSummary {
   total: number;
@@ -243,11 +284,15 @@ export interface TrymSummary {
   today: number;
   amountTotal: number;
   lastReceivedAt: string | null;
+  amountUnexpected: number;
+  overdue: number;
+  foundByCheck: number;
 }
 
 export interface TrymPaymentFilters {
   status?: TrymPaymentStatus;
   review?: boolean;
+  flag?: "amount" | "overdue" | "found_by_check";
   search?: string;
   from?: string;
   to?: string;
@@ -266,21 +311,29 @@ export interface TrymRejection {
 
 const TRYM_KEY = ["zrm", "trym"];
 
+export function trymQuery(f: TrymPaymentFilters) {
+  const q = new URLSearchParams();
+  if (f.status) q.set("status", f.status);
+  if (f.review) q.set("review", "1");
+  if (f.flag) q.set("flag", f.flag);
+  if (f.search) q.set("search", f.search);
+  if (f.from) q.set("from", f.from);
+  if (f.to) q.set("to", f.to);
+  q.set("page", String(f.page ?? 1));
+  q.set("limit", String(f.limit ?? 25));
+  return q;
+}
+
 export const useTrymPayments = (f: TrymPaymentFilters) =>
   useQuery({
     queryKey: [...TRYM_KEY, "payments", f],
     queryFn: async () => {
-      const q = new URLSearchParams();
-      if (f.status) q.set("status", f.status);
-      if (f.review) q.set("review", "1");
-      if (f.search) q.set("search", f.search);
-      if (f.from) q.set("from", f.from);
-      if (f.to) q.set("to", f.to);
-      q.set("page", String(f.page ?? 1));
-      q.set("limit", String(f.limit ?? 25));
-      return (await apiClient.get(`${BASE}/trym/payments?${q}`)) as unknown as {
+      return (await apiClient.get(`${BASE}/trym/payments?${trymQuery(f)}`)) as unknown as {
         data: TrymPayment[];
-        meta: { total: number; page: number; limit: number; totalPages: number; summary: TrymSummary };
+        meta: {
+          total: number; page: number; limit: number; totalPages: number; summary: TrymSummary;
+          health: TrymHealth; settings: TrymSettings;
+        };
       };
     },
     placeholderData: keepPreviousData,
@@ -303,7 +356,7 @@ export const useTrymRejections = (enabled: boolean) =>
     refetchInterval: 60_000,
   });
 
-const useTrymMutation = <V,>(fn: (v: V) => Promise<unknown>) => {
+const useTrymMutation = <V, R = unknown>(fn: (v: V) => Promise<R>) => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: TRYM_KEY }) });
 };
@@ -321,3 +374,57 @@ export const useRematchTrymPayment = () =>
 export const useReviewTrymPayment = () =>
   useTrymMutation(({ id, note }: { id: string; note?: string }) =>
     apiClient.post(`${BASE}/trym/payments/${id}/review`, { note: note || null }));
+
+export const useTrymSuggestions = (id: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: [...TRYM_KEY, "suggestions", id],
+    enabled: !!id && enabled,
+    queryFn: async () =>
+      ((await apiClient.get(`${BASE}/trym/payments/${id}/suggestions`)) as unknown as { data: TrymSuggestion[] }).data,
+  });
+
+export const useTrymDaily = (days = 30) =>
+  useQuery({
+    queryKey: [...TRYM_KEY, "daily", days],
+    queryFn: async () => ((await apiClient.get(`${BASE}/trym/daily?days=${days}`)) as unknown as { data: TrymDay[] }).data,
+    refetchInterval: 300_000,
+  });
+
+/** Creates a pending member from the buyer's details and unlocks the course for them. */
+export const useCreateMemberFromTrymPayment = () =>
+  useTrymMutation(({ id, ...body }: { id: string; firstName: string; lastName?: string; email: string; phone: string }) =>
+    apiClient.post(`${BASE}/trym/payments/${id}/create-member`, body));
+
+/** Takes an unlock back; the payment waits again and never matches that member again. */
+export const useUndoTrymPayment = () =>
+  useTrymMutation(async ({ id, reason }: { id: string; reason: string }) =>
+    ((await apiClient.post(`${BASE}/trym/payments/${id}/undo`, { reason })) as unknown as {
+      data: { accessRemoved: boolean; accessKeptReason: string | null };
+    }).data);
+
+/** Asks Trym now for payments the webhook missed (last 7 days). */
+export const useRunTrymCheck = () =>
+  useTrymMutation(async (_: void) =>
+    ((await apiClient.post(`${BASE}/trym/check`)) as unknown as {
+      data: { checked: number; found: number; unlocked: number; waiting: number };
+    }).data);
+
+export const useUpdateTrymSettings = () =>
+  useTrymMutation((body: { expectedAmount?: number; whatsappEnabled?: boolean }) =>
+    apiClient.put(`${BASE}/trym/settings`, body));
+
+/** Downloads the filtered list as CSV (up to 5000 rows). */
+export async function downloadTrymCsv(f: TrymPaymentFilters) {
+  const q = trymQuery({ ...f, page: 1 });
+  q.delete("page");
+  q.delete("limit");
+  const blob = (await apiClient.get(`${BASE}/trym/payments/export.csv?${q}`, { responseType: "blob" })) as unknown as Blob;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `trym-payments-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

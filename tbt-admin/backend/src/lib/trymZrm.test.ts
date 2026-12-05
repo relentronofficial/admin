@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   PLACEHOLDER_SECRET, TRYM_LOCATION_ID, ZRM_PRODUCT_NAME,
+  csvCell, isZrmTxn, istStamp, pickMissedTransactions, rankSuggestions, signupMessage, toCsv, txnToPayment,
+  unlockMessage, webhookHealth,
   attentionReason, buildPaymentListWhere, checkSecret, needsAttention, parsePaymentListFilters,
   claimPendingTrymZrm, cleanValue, maskEmail, maskPhone, normEmail, normPhone, parseAmount, parsePaidAt,
   parseTrymPayment, processTrymPayment, secretOk,
@@ -30,24 +32,27 @@ function body(over: Record<string, unknown> = {}) {
 
 // ── In-memory store ─────────────────────────────────────────────────────────
 
-interface Row extends StoredPayment { p: TrymPayment; status: PaymentStatus; memberId: string | null }
+interface Row extends StoredPayment { p: TrymPayment; status: PaymentStatus; memberId: string | null; blocked: string[] }
 interface Member { id: string; email: string | null; phoneE164: string | null; contactId: string | null }
 
 function memStore(opts: { members?: Member[]; courseConfigured?: boolean } = {}) {
   const rows: Row[] = [];
   const members: Member[] = opts.members ?? [];
   const grants: Array<{ memberId: string; paymentId: string }> = [];
+  const events: Array<{ paymentId: string; kind: string; detail?: Record<string, unknown> }> = [];
   const store: TrymZrmStore = {
     async insertPayment(p, _raw, status) {
       if (rows.some((r) => r.dedupeKey === p.dedupeKey)) return null;
-      const r: Row = { id: `pay_${rows.length + 1}`, dedupeKey: p.dedupeKey, transactionId: p.transactionId, paidAt: p.paidAt, contactId: p.contactId, p, status, memberId: null };
+      if (rows.some((r) => p.altIds.some((id) => r.p.altIds.includes(id) || r.transactionId === id))) return null;
+      const r: Row = { id: `pay_${rows.length + 1}`, dedupeKey: p.dedupeKey, transactionId: p.transactionId, paidAt: p.paidAt, contactId: p.contactId, p, status, memberId: null, blocked: [] };
       rows.push(r);
       return r;
     },
-    async findMember({ email, phoneE164, contactId }) {
-      return (email && members.find((m) => m.email === email)?.id)
-        || (phoneE164 && members.find((m) => m.phoneE164 === phoneE164)?.id)
-        || (contactId && members.find((m) => m.contactId === contactId)?.id)
+    async findMember({ email, phoneE164, contactId }, exclude = []) {
+      const ok = members.filter((m) => !exclude.includes(m.id));
+      return (email && ok.find((m) => m.email === email)?.id)
+        || (phoneE164 && ok.find((m) => m.phoneE164 === phoneE164)?.id)
+        || (contactId && ok.find((m) => m.contactId === contactId)?.id)
         || null;
     },
     async grantZrm(memberId, p) {
@@ -68,12 +73,15 @@ function memStore(opts: { members?: Member[]; courseConfigured?: boolean } = {})
       const m = members.find((x) => x.id === memberId);
       return m ? { email: m.email, phoneE164: m.phoneE164, contactId: m.contactId } : null;
     },
-    async pendingFor({ email, phoneE164, contactId }) {
-      return rows.filter((r) => r.status === 'pending' && !r.memberId && (
+    async recordEvent(paymentId, kind, detail) {
+      events.push({ paymentId, kind, detail });
+    },
+    async pendingFor({ memberId, email, phoneE164, contactId }) {
+      return rows.filter((r) => r.status === 'pending' && !r.memberId && !r.blocked.includes(memberId) && (
         (email && r.p.email === email) || (phoneE164 && r.p.phoneE164 === phoneE164) || (contactId && r.contactId === contactId)));
     },
   };
-  return { store, rows, members, grants };
+  return { store, rows, members, grants, events };
 }
 
 const log = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
@@ -319,8 +327,11 @@ describe('needsAttention / attentionReason', () => {
 
 describe('admin list filters', () => {
   it('parses and bounds the query', () => {
-    expect(parsePaymentListFilters({})).toEqual({ status: null, needsReview: false, search: null, from: null, to: null, page: 1, limit: 25 });
+    expect(parsePaymentListFilters({})).toEqual({ status: null, needsReview: false, flag: null, search: null, from: null, to: null, page: 1, limit: 25 });
     const f = parsePaymentListFilters({ status: 'pending', review: '1', search: '  kavi ', from: '2026-12-01', to: 'bad', page: '3', limit: '500' });
+    expect(parsePaymentListFilters({ flag: 'overdue' }).flag).toBe('overdue');
+    expect(parsePaymentListFilters({ flag: 'drop table' }).flag).toBeNull();
+    expect(buildPaymentListWhere({ ...parsePaymentListFilters({ flag: 'amount' }) }).where).toContain("warnings ? 'amount_unexpected'");
     expect(f).toMatchObject({ status: 'pending', needsReview: true, search: 'kavi', from: '2026-12-01', to: null, page: 3, limit: 100 });
     expect(parsePaymentListFilters({ status: 'DROP TABLE' }).status).toBeNull();
   });
@@ -342,5 +353,123 @@ describe('admin list filters', () => {
     const { where, params } = buildPaymentListWhere(parsePaymentListFilters({ search: 'kavi' }));
     expect(where).not.toContain('phone_e164 LIKE');
     expect(params).toEqual(['%kavi%']);
+  });
+});
+
+describe('payment history events', () => {
+  it('records received → auto_unlocked, and received → waiting → claimed', async () => {
+    const a = memStore({ members: [{ id: 'm1', email: 'kavi.raj@example.com', phoneE164: null, contactId: null }] });
+    await processTrymPayment(a.store, parse(), {}, log());
+    expect(a.events.map((e) => e.kind)).toEqual(['received', 'auto_unlocked']);
+
+    const b = memStore();
+    await processTrymPayment(b.store, parse(), {}, log());
+    b.members.push({ id: 'm9', email: 'kavi.raj@example.com', phoneE164: null, contactId: null });
+    await claimPendingTrymZrm(b.store, 'm9', log());
+    expect(b.events.map((e) => e.kind)).toEqual(['received', 'waiting', 'claimed']);
+  });
+
+  it('an undone unlock is never claimed again by the same member', async () => {
+    const b = memStore();
+    await processTrymPayment(b.store, parse(), {}, log());
+    b.rows[0].blocked.push('m9');
+    b.members.push({ id: 'm9', email: 'kavi.raj@example.com', phoneE164: null, contactId: null });
+    expect(await claimPendingTrymZrm(b.store, 'm9', log())).toBe(0);
+  });
+});
+
+describe('expected amount setting', () => {
+  it('flags against the price set in the tab', () => {
+    const r = parseTrymPayment(body({ amount: '699' }), RECEIVED, { expectedAmount: 699 });
+    expect(r.ok && r.payment.warnings).not.toContain('amount_unexpected');
+    const r2 = parseTrymPayment(body({ amount: '588.82' }), RECEIVED, { expectedAmount: 699 });
+    expect(r2.ok && r2.payment.warnings).toContain('amount_unexpected');
+  });
+  it('a webhook payment carries its ids for de-duplication', () => {
+    expect(parse({ orderId: 'ord_1' }).altIds).toEqual(['txn_abc', 'ord_1']);
+  });
+});
+
+describe('webhookHealth', () => {
+  const now = new Date('2026-12-05T10:00:00Z');
+  it('ok / quiet / refusing / never', () => {
+    expect(webhookHealth({ lastReceivedAt: new Date('2026-12-05T09:00:00Z'), refusedLastHour: 0, now }).level).toBe('ok');
+    expect(webhookHealth({ lastReceivedAt: new Date('2026-12-01T09:00:00Z'), refusedLastHour: 0, now }).level).toBe('quiet');
+    expect(webhookHealth({ lastReceivedAt: now, refusedLastHour: 5, now }).level).toBe('refusing');
+    expect(webhookHealth({ lastReceivedAt: null, refusedLastHour: 0, now }).level).toBe('never');
+  });
+});
+
+describe('rankSuggestions', () => {
+  const buyer = { firstName: 'Kavi', lastName: 'Raj', email: 'kavi.raj@gmail.com', phoneE164: '+919876543210' };
+  const c = (id: string, over: Partial<{ firstName: string; lastName: string; email: string; phone: string }>) => ({
+    id, firstName: null, lastName: null, email: null, phone: null, memberCode: null, status: 'active', ...over,
+  });
+  it('ranks by phone, email and name, with reasons, and drops weak matches', () => {
+    const out = rankSuggestions(buyer, [
+      c('name', { firstName: 'Kavi', lastName: 'Raj', email: 'x@y.com' }),
+      c('phone', { phone: '9876543210', firstName: 'K' }),
+      c('email', { email: 'kavi.raj@yahoo.com' }),
+      c('weak', { firstName: 'Kavi', email: 'z@z.com' }),
+    ]);
+    expect(out.map((s) => s.id)).toEqual(['phone', 'email', 'name']);
+    expect(out[0].reasons).toContain('Same phone number');
+    expect(out[1].reasons).toContain('Same email name, different domain');
+  });
+});
+
+describe('daily check against Trym', () => {
+  const txn = (over: Record<string, unknown> = {}) => ({
+    _id: 't1', chargeId: 'ch_1', entityId: 'ord_1', contactId: 'c_9', contactName: 'Priya Devi Kumar',
+    contactEmail: 'Priya@Example.com', currency: 'INR', amount: 588.82, status: 'succeeded', liveMode: true,
+    entitySourceName: 'ZRM payment link', createdAt: '2026-12-05T08:00:00Z', ...over,
+  });
+  it('keeps paid, live, unrefunded ZRM payments', () => {
+    expect(isZrmTxn(txn(), 588.82)).toBe(true);
+    expect(isZrmTxn(txn({ amount: 100, entitySourceName: 'Zero Rupee Marketing' }), 588.82)).toBe(true);
+    expect(isZrmTxn(txn({ amount: 100, entitySourceName: 'Other' }), 588.82)).toBe(false);
+    expect(isZrmTxn(txn({ status: 'failed' }), 588.82)).toBe(false);
+    expect(isZrmTxn(txn({ status: { status: 'succeeded' } }), 588.82)).toBe(true);
+    expect(isZrmTxn(txn({ liveMode: false }), 588.82)).toBe(false);
+    expect(isZrmTxn(txn({ amountRefunded: 588.82 }), 588.82)).toBe(false);
+  });
+  it('skips transactions already known by any id', () => {
+    const t = [txn(), txn({ _id: 't2', chargeId: 'ch_2', entityId: null }), txn({ _id: 't3', chargeId: null, entityId: null })];
+    expect(pickMissedTransactions(t, new Set(['ord_1', 'ch_2']), 588.82).map((x) => x._id)).toEqual(['t3']);
+  });
+  it('turns a transaction into a payment flagged for review', () => {
+    const p = txnToPayment(txn(), 588.82, RECEIVED);
+    expect(p).toMatchObject({
+      dedupeKey: 'txn:t1', transactionId: 't1', orderId: 'ord_1', firstName: 'Priya', lastName: 'Devi Kumar',
+      email: 'priya@example.com', productOk: true, needsReview: true, source: 'trym_check', amount: 588.82,
+    });
+    expect(p.warnings).toEqual(['found_by_check']);
+    expect(p.altIds).toEqual(['t1', 'ch_1', 'ord_1']);
+    expect(p.paidAt.toISOString()).toBe('2026-12-05T08:00:00.000Z');
+  });
+  it('is stored once even when the webhook delivers it later under the charge id', async () => {
+    const m = memStore();
+    await processTrymPayment(m.store, txnToPayment(txn(), 588.82, RECEIVED), {}, log());
+    const r = await processTrymPayment(m.store, parse({ transactionId: 'ch_1' }), {}, log());
+    expect(r.outcome).toBe('duplicate');
+    expect(m.rows).toHaveLength(1);
+  });
+});
+
+describe('CSV export', () => {
+  it('quotes, escapes and defuses formulas', () => {
+    expect(csvCell('a,b')).toBe('"a,b"');
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell(null)).toBe('');
+    expect(toCsv(['A', 'B'], [[1, 'x']])).toBe('A,B\r\n1,x\r\n');
+  });
+  it('stamps in IST', () => expect(istStamp('2026-12-05T09:40:00Z')).toBe('2026-12-05 15:10'));
+});
+
+describe('buyer WhatsApp messages', () => {
+  it('names the buyer and links to the app', () => {
+    expect(unlockMessage('Kavi', 'https://app.x')).toContain('https://app.x/courses');
+    expect(signupMessage(null, 'https://app.x')).toMatch(/^Hi there, .*https:\/\/app\.x\/signup/);
   });
 });
