@@ -21,7 +21,7 @@ import {
   fetchFreshMemberOverview, useAddMemberCoins, useCreateMemberFollowUp, useMemberBrief, useMemberCallNotes, useMemberOverview,
   useMemberSupportQuota, useRevealMemberContact, useSaveMemberCallNote, useUpdateMemberFollowUp,
 } from "@/lib/hooks/useTbt";
-import { useReviewTaskSubmission } from "@/lib/hooks/useTasks";
+import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
 import { useReplyHelpdeskTicket } from "@/lib/hooks/useHelpdesk";
 import { cn } from "@/lib/utils";
 
@@ -437,25 +437,11 @@ function QuizInsightSection({ o }: { o: any }) {
 }
 
 function Tasks({ o, memberId }: { o: any; memberId: string }) {
-  const review = useReviewTaskSubmission();
   const qc = useQueryClient();
-  const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const t = o.tasks;
   if (isErr(t)) return <Section title="Tasks" icon={ClipboardList} id="tasks"><Unavailable /></Section>;
-  const act = async (subId: string, action: "approve" | "reject") => {
-    let feedback: string | undefined;
-    if (action === "reject") {
-      const f = window.prompt("Why is it sent back? The member sees this.");
-      if (f === null) return;
-      feedback = f;
-    }
-    setBusy(subId);
-    try {
-      await review.mutateAsync({ subId, action, feedback });
-      toast.success(action === "approve" ? "Approved" : "Sent back");
-      qc.invalidateQueries({ queryKey: ["member-overview", memberId] });
-    } catch (e: any) { toast.error(e?.message || "Could not review"); } finally { setBusy(null); }
-  };
+  const done = () => { setOpen(null); qc.invalidateQueries({ queryKey: ["member-overview", memberId] }); };
   return (
     <Section title="Tasks" icon={ClipboardList} id="tasks">
       <div className="grid grid-cols-4 gap-2 mb-3">
@@ -467,17 +453,24 @@ function Tasks({ o, memberId }: { o: any; memberId: string }) {
       {t.latest.length === 0 ? <p className="text-[12px] text-[#a0a0a0]">No task submitted yet.</p> : (
         <ul className="space-y-1.5">
           {t.latest.map((s: any) => (
-            <li key={s.id} className="flex items-center gap-2 text-[12px]">
+            <li key={s.id} className="text-[12px]">
+              <div className="flex items-center gap-2">
               <span className="flex-1 min-w-0">
                 <span className="text-[#e5e5e5] truncate block">{s.title}{s.dayNumber ? <span className="text-[#707070]"> · day {s.dayNumber}</span> : null}</span>
                 <span className="text-[10px] text-[#707070]">{ago(s.submittedAt)}{s.feedback ? ` · "${s.feedback}"` : ""}{s.proofUrl ? " · " : ""}{s.proofUrl && <a href={s.proofUrl} target="_blank" rel="noreferrer" className="text-[#60a5fa] hover:underline">proof</a>}</span>
               </span>
               {s.status === "pending" ? (
-                <span className="flex gap-1 shrink-0">
-                  <button type="button" disabled={busy === s.id} onClick={() => act(s.id, "approve")} className="h-6 px-2 rounded bg-[rgba(34,197,94,0.15)] text-[#4ade80] text-[10px] font-bold disabled:opacity-40">Approve</button>
-                  <button type="button" disabled={busy === s.id} onClick={() => act(s.id, "reject")} className="h-6 px-2 rounded bg-[rgba(220,38,38,0.15)] text-[#f87171] text-[10px] font-bold disabled:opacity-40">Send back</button>
-                </span>
+                <button type="button" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}
+                  className="h-6 px-2 rounded bg-[rgba(250,204,21,0.12)] text-[#facc15] text-[10px] font-bold shrink-0">
+                  {open === s.id ? "Close" : "Review"}
+                </button>
               ) : <Pill tone={s.status === "approved" ? "green" : "red"}>{human(s.status)}</Pill>}
+              </div>
+              {open === s.id && (
+                <div className="mt-2 mb-1 rounded-lg border border-[#2a2a2a] bg-[#141414] p-2.5">
+                  <TaskReviewBox subId={s.id} compact onDone={done} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

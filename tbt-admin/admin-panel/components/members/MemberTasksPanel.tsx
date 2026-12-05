@@ -7,6 +7,7 @@ import {
   Loader2, MessageSquare, Search, UserCheck,
 } from "lucide-react";
 import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
+import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
 import { useListAllTaskSubmissions } from "@/lib/hooks/useTasks";
 
 // Member page → Tasks tab: every task this member submitted, newest first —
@@ -40,7 +41,7 @@ function sourceOf(s: any): { icon: typeof BookOpen; text: string } {
   return { icon: CalendarDays, text: day ? `Day ${day}` : "Task" };
 }
 
-function SubmissionItem({ sub }: { sub: any }) {
+export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (action: "approve" | "reject") => void }) {
   const [open, setOpen] = useState(false);
   const meta = STATUS_META[sub.status] ?? STATUS_META.pending;
   const src = sourceOf(sub);
@@ -104,6 +105,12 @@ function SubmissionItem({ sub }: { sub: any }) {
           </li>
         )}
       </ol>
+
+      {sub.status === "pending" && (
+        <div className="mt-3 border-t border-[#2a2a2a] pt-3">
+          <TaskReviewBox subId={sub.id} onDone={onReviewed} />
+        </div>
+      )}
     </li>
   );
 }

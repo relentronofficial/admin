@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Activity, Loader2, RefreshCcw } from "lucide-react";
+import { Activity, ExternalLink, Loader2, RefreshCcw, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useMarkMemberActivitySeen, useMemberActivity, useMemberActivityUnread, type MemberActivityItem } from "@/lib/hooks/useMemberActivity";
 import { useMyWorkspaceMembers } from "@/lib/hooks/useTbt";
+import { useTaskSubmission } from "@/lib/hooks/useTasks";
+import { SubmissionItem } from "@/components/members/MemberTasksPanel";
 import { Card, EmptyState, ErrorState, FilterTabs, LoadingRow, Pill, WorkspaceHeader, ago, memberName, useQueryState } from "@/components/my-workspace/WorkspaceUi";
 
 const GROUPS = [
@@ -53,6 +55,37 @@ const hrefFor = (a: MemberActivityItem) =>
     : a.kind === "weekly_report" ? `/course-weekly-reports?tab=feedback&open=${a.ref}`
       : `/members/${a.memberId}`;
 
+/** A submitted task opens here, in a side panel, so it can be reviewed without leaving the page. */
+function TaskPanel({ item, onClose }: { item: MemberActivityItem; onClose: () => void }) {
+  const { data: sub, isLoading, isError, refetch } = useTaskSubmission(item.ref);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose} role="dialog" aria-modal="true" aria-label="Task submission">
+      <div className="h-full w-full max-w-xl overflow-y-auto bg-[#141414] border-l border-[#2a2a2a] p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-widest font-rajdhani text-[#606060]">Task submission</p>
+            <h2 className="text-lg font-bold text-[#f0f0f0] truncate">{item.memberName || "Member"}</h2>
+            <Link href={`/members/${item.memberId}`} className="inline-flex items-center gap-1 text-[12px] text-[#a0a0a0] hover:text-white underline">
+              Open member page <ExternalLink size={11} />
+            </Link>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-[#a0a0a0] hover:text-white"><X size={18} /></button>
+        </div>
+        {isLoading ? <LoadingRow /> : isError ? <ErrorState onRetry={() => refetch()} /> : !sub ? (
+          <EmptyState text="This submission no longer exists." />
+        ) : (
+          <ul><SubmissionItem sub={sub} onReviewed={() => refetch()} /></ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const IST = "Asia/Kolkata";
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: IST, hour: "numeric", minute: "2-digit" });
@@ -60,6 +93,7 @@ const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { time
 export default function MemberActivityPage() {
   const [group, setGroup] = useQueryState("group", "all", GROUPS.map((g) => g.key));
   const [member, setMember] = useState("");
+  const [openTask, setOpenTask] = useState<MemberActivityItem | null>(null);
   const { data, isLoading, isError, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = useMemberActivity({
     group: group === "all" ? undefined : group,
     memberId: member || undefined,
@@ -126,7 +160,11 @@ export default function MemberActivityPage() {
                 <ul>
                   {d.items.map((a) => (
                     <li key={`${a.kind}-${a.ref}-${a.memberId}-${a.at}`} className="border-b border-[#222] last:border-0">
-                      <Link href={hrefFor(a)} className="flex items-start gap-4 px-4 py-3 hover:bg-[#1f1f1f]">
+                      <Link href={hrefFor(a)} className="flex items-start gap-4 px-4 py-3 hover:bg-[#1f1f1f]"
+                        onClick={(e) => {
+                          // A submitted task opens in the side panel; ctrl/cmd-click still opens the member page.
+                          if (a.kind === "task_submitted" && a.ref && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setOpenTask(a); }
+                        }}>
                         <span className="w-16 flex-shrink-0 text-[12px] tabular-nums text-[#a0a0a0] mt-px" title={ago(a.at)}>{timeOf(a.at)}</span>
                         <div className="min-w-0 flex-1">
                           <p className="text-[13px] text-[#a0a0a0] break-words">
@@ -159,6 +197,7 @@ export default function MemberActivityPage() {
           </>
         )}
       </Card>
+      {openTask && <TaskPanel item={openTask} onClose={() => setOpenTask(null)} />}
     </DashboardLayout>
   );
 }
