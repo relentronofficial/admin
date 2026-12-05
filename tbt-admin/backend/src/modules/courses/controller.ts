@@ -11,6 +11,7 @@ import { notifyMembers } from '../../lib/notifications.js';
 import { validateCoursePrice } from '../../lib/coursePriceValidation.js';
 import { planEpisodeOrder, sectionPositions, parseEpisodePosition, type OrderChange } from '../../lib/episodeOrdering.js';
 import { storedProofItems } from '../../lib/taskProofItems.js';
+import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 
 // Any course/episode edit can change what the home sections and the /courses
 // catalog render (thumbnail, title, price, publish state, episode count and
@@ -124,11 +125,19 @@ export async function repairPackageAccessHandler(req: FastifyRequest, reply: Fas
 
 // ── COURSES ───────────────────────────────────────────────────────────
 
+// Course switched to "free for approved members" -> every member already approved
+// after onboarding gets lifetime access now (lib/approvedMemberCourses.ts).
+function unlockForApprovedMembers(req: FastifyRequest, courseId: string) {
+  void grantFreeCoursesToApprovedMembers(req.server.prisma, { courseId })
+    .then((n) => req.log.info({ courseId, granted: n }, 'free course granted to approved members'))
+    .catch((err) => req.log.error({ err, courseId }, 'free course grant to approved members failed'));
+}
+
 // Mini-course purchase page + bundle columns (raw SQL, not in Prisma). The admin
 // edit form is filled from the list/detail responses, so they must carry these —
 // otherwise the form opens blank and Save wipes the saved values.
 const PURCHASE_COLS = `purchase_headline, video_preview_url, thank_you_note, key_highlights,
-  bundle_course_ids, bundle_price, all_access_price, original_price`;
+  bundle_course_ids, bundle_price, all_access_price, original_price, free_for_approved_members`;
 function purchaseFields(r: any) {
   return {
     purchaseHeadline: r?.purchase_headline ?? null,
@@ -139,6 +148,7 @@ function purchaseFields(r: any) {
     bundlePrice: r?.bundle_price != null ? Number(r.bundle_price) : null,
     allAccessPrice: r?.all_access_price != null ? Number(r.all_access_price) : null,
     originalPrice: r?.original_price != null ? Number(r.original_price) : null,
+    freeForApprovedMembers: r?.free_for_approved_members === true,
   };
 }
 
@@ -243,12 +253,15 @@ export async function createCourseHandler(req: FastifyRequest, reply: FastifyRep
     if (body.bundlePrice !== undefined) { rawSets.push(`bundle_price = $${rawVals.length + 1}`); rawVals.push(body.bundlePrice != null && body.bundlePrice !== '' ? Number(body.bundlePrice) : null); }
     if (body.allAccessPrice !== undefined) { rawSets.push(`all_access_price = $${rawVals.length + 1}`); rawVals.push(body.allAccessPrice != null && body.allAccessPrice !== '' ? Number(body.allAccessPrice) : null); }
     if (body.originalPrice !== undefined) { rawSets.push(`original_price = $${rawVals.length + 1}`); rawVals.push(body.originalPrice != null && body.originalPrice !== '' ? Number(body.originalPrice) : null); }
+    const freeForApprovedMembers = body.freeForApprovedMembers === true;
+    rawSets.push(`free_for_approved_members = $${rawVals.length + 1}`); rawVals.push(freeForApprovedMembers);
     rawVals.push(course.id);
     await req.server.prisma.$executeRawUnsafe(
       `UPDATE courses SET ${rawSets.join(', ')} WHERE id = $${rawVals.length}::uuid`, ...rawVals,
     );
+    if (freeForApprovedMembers) unlockForApprovedMembers(req, course.id);
     bustHome(req);
-    return reply.status(201).send({ success: true, data: { ...course, module, applicableBusinessTypes, batchVisibilityIds, courseType }, error: null });
+    return reply.status(201).send({ success: true, data: { ...course, module, applicableBusinessTypes, batchVisibilityIds, courseType, freeForApprovedMembers }, error: null });
   } catch (err: any) {
     req.log.error({ err }, 'createCourseHandler failed');
     return reply.status(500).send({ success: false, data: null, error: err?.message ?? 'Failed to create course' });
@@ -333,6 +346,7 @@ export async function updateCourseHandler(req: FastifyRequest, reply: FastifyRep
     if ('bundlePrice' in body) { rawSets.push(`bundle_price = $${rawVals.length + 1}`); rawVals.push(body.bundlePrice != null && body.bundlePrice !== '' ? Number(body.bundlePrice) : null); }
     if ('allAccessPrice' in body) { rawSets.push(`all_access_price = $${rawVals.length + 1}`); rawVals.push(body.allAccessPrice != null && body.allAccessPrice !== '' ? Number(body.allAccessPrice) : null); }
     if ('originalPrice' in body) { rawSets.push(`original_price = $${rawVals.length + 1}`); rawVals.push(body.originalPrice != null && body.originalPrice !== '' ? Number(body.originalPrice) : null); }
+    if ('freeForApprovedMembers' in body) { rawSets.push(`free_for_approved_members = $${rawVals.length + 1}`); rawVals.push(body.freeForApprovedMembers === true); }
     if (rawSets.length) {
       rawVals.push(id);
       await req.server.prisma.$executeRawUnsafe(
@@ -343,13 +357,15 @@ export async function updateCourseHandler(req: FastifyRequest, reply: FastifyRep
     const rawRows = await req.server.prisma.$queryRawUnsafe<any[]>(
       `SELECT module, applicable_business_types, batch_visibility_ids, course_type,
               purchase_headline, video_preview_url, thank_you_note, key_highlights,
-              bundle_course_ids, bundle_price, all_access_price, original_price
+              bundle_course_ids, bundle_price, all_access_price, original_price, free_for_approved_members
        FROM courses WHERE id = $1::uuid`, id,
     ).catch(() => []);
     module = rawRows[0]?.module ?? null;
     applicableBusinessTypes = rawRows[0]?.applicable_business_types ?? null;
     batchVisibilityIds = (rawRows[0]?.batch_visibility_ids as string[] | null) ?? null;
     const courseType = rawRows[0]?.course_type ?? 'mentorship';
+    const freeForApprovedMembers = rawRows[0]?.free_for_approved_members === true;
+    if (body.freeForApprovedMembers === true && freeForApprovedMembers) unlockForApprovedMembers(req, id);
     bustHome(req);
     return reply.send({ success: true, data: {
       ...course, module, applicableBusinessTypes, batchVisibilityIds, courseType,
@@ -361,6 +377,7 @@ export async function updateCourseHandler(req: FastifyRequest, reply: FastifyRep
       bundlePrice: rawRows[0]?.bundle_price != null ? Number(rawRows[0].bundle_price) : null,
       allAccessPrice: rawRows[0]?.all_access_price != null ? Number(rawRows[0].all_access_price) : null,
       originalPrice: rawRows[0]?.original_price != null ? Number(rawRows[0].original_price) : null,
+      freeForApprovedMembers,
     }, error: null });
   } catch (err: any) {
     req.log.error({ err, courseId: id }, 'updateCourseHandler failed');

@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { env } from '../config/env.js';
 import { AI_CREDITS_DDL } from '../lib/aiCredits.js';
 import { MEMBER_OVERVIEW_DDL } from '../lib/memberOverviewDdl.js';
+import { buildFreeForApprovedSeedSql, grantFreeCoursesToApprovedMembers } from '../lib/approvedMemberCourses.js';
 
 // lifeline_razorpay_orders — DDL for Extra Lifeline Razorpay orders (raw SQL, no Prisma model).
 //
@@ -3610,6 +3611,16 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(
       `UPDATE nav_items SET href = '/mentorship' WHERE href = '/courses' AND label != 'Courses'`
     ).catch(() => {});
+
+    // ── Free courses for approved members (lib/approvedMemberCourses.ts, 2026-12-05)
+    //    NULL = not decided yet → seeded once (Canva, CapCut, Google My Business on);
+    //    then backfill access for members approved before this shipped.
+    await safeAlter(`ALTER TABLE courses ADD COLUMN IF NOT EXISTS free_for_approved_members BOOLEAN`);
+    await prisma.$executeRawUnsafe(buildFreeForApprovedSeedSql()).catch((err) =>
+      fastify.log.warn({ err }, 'free_for_approved_members seed failed'));
+    await grantFreeCoursesToApprovedMembers(prisma)
+      .then((n) => fastify.log.info(`Free courses for approved members: ${n} access row(s) granted`))
+      .catch((err) => fastify.log.warn({ err }, 'free course backfill for approved members failed'));
 
     fastify.log.info('✅ Column safety net complete');
     await ddlPrisma.$disconnect().catch(() => {});
