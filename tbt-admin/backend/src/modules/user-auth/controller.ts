@@ -36,6 +36,7 @@ import {
 } from '../../plugins/jwt.js';
 import { classifyLoginSessions } from '../../lib/sessionRevocation.js';
 import crypto from 'crypto';
+import { claimTrymZrmFor } from '../pub/trymZrm.js';
 
 // In-memory fallback for login_pending tokens — same resilience pattern as OTP store.
 // Protects against Upstash ETIMEDOUT spikes where the Redis SET silently fails but
@@ -125,6 +126,8 @@ async function findLoginConflicts(fastify: FastifyInstance, memberId: string, de
 // carrying the old access token aren't invalidated mid-flight. Leave undefined
 // on a new login (generates a fresh loginId and updates active_login in Redis).
 async function issueTokens(fastify: FastifyInstance, reply: any, memberId: string, meta?: SessionMeta, existingLoginId?: string) {
+  // A fresh login (not a token refresh): unlock a ZRM course paid on Trym with this email/phone.
+  if (!existingLoginId) void claimTrymZrmFor(fastify, memberId);
   const loginId = existingLoginId ?? crypto.randomBytes(16).toString('hex');
   const accessToken: string = await (fastify as any).jwt.sign({ memberId, loginId }, { expiresIn: 900 });
   const refreshToken = generateRefreshToken();

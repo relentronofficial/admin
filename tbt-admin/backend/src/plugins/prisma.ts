@@ -71,6 +71,43 @@ export const SCHEDULED_JOBS_DDL: readonly string[] = [
   )`,
 ];
 
+// Trym → ZRM course unlock (modules/pub/trymZrm.ts, lib/trymZrm.ts): every payment
+// notice Trym sends, unique per transaction (dedupe_key), and the Trym contact id
+// remembered on the member. status: 'granted' | 'pending' (no member yet) |
+// 'held_product' (not the ZRM product — stored, never unlocked).
+export const TRYM_ZRM_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS trym_zrm_payments (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dedupe_key     TEXT NOT NULL UNIQUE,
+    transaction_id TEXT,
+    order_id       TEXT,
+    contact_id     TEXT,
+    first_name     TEXT,
+    last_name      TEXT,
+    email          TEXT,
+    phone_raw      TEXT,
+    phone_e164     TEXT,
+    product_name   TEXT,
+    product_ok     BOOLEAN NOT NULL,
+    amount_raw     TEXT,
+    amount         NUMERIC(12,2),
+    currency       VARCHAR(10),
+    paid_at_raw    TEXT,
+    paid_at        TIMESTAMPTZ NOT NULL,
+    needs_review   BOOLEAN NOT NULL DEFAULT FALSE,
+    warnings       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    raw            JSONB NOT NULL,
+    status         VARCHAR(20) NOT NULL,
+    member_id      UUID REFERENCES members(id) ON DELETE SET NULL,
+    granted_at     TIMESTAMPTZ,
+    received_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_zrm_pending_email ON trym_zrm_payments (email) WHERE status = 'pending'`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_zrm_pending_phone ON trym_zrm_payments (phone_e164) WHERE status = 'pending'`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_zrm_pending_contact ON trym_zrm_payments (contact_id) WHERE status = 'pending'`,
+  `ALTER TABLE members ADD COLUMN IF NOT EXISTS trym_contact_id TEXT`,
+];
+
 // ZRM workshop on /home (modules/home/zrm.controller.ts, lib/zrmLogic.ts):
 // runs of 3 days, bonus videos, and each /home person's answers and attendance
 // (keyed by the /home sign-in phone). Also run by zrm.pg.test.ts.
@@ -3469,6 +3506,7 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       expires_at TIMESTAMPTZ NOT NULL
     )`);
     for (const ddl of ZRM_DDL) await safeAlter(ddl);
+    for (const ddl of TRYM_ZRM_DDL) await safeAlter(ddl);
     // Skills / growth profile fields — members is at the 1600-column limit, so
     // the members ALTERs above never apply in production. lib/memberProfileExtras.ts.
     await safeAlter(`CREATE TABLE IF NOT EXISTS member_profile_extras (
