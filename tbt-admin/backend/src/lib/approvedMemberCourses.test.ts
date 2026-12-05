@@ -5,28 +5,34 @@ import {
   buildFreeCourseGrantSql,
   buildFreeForApprovedSeedSql,
   grantFreeCoursesToApprovedMembers,
-  isApprovedOnboardedMember,
+  isEligibleForFreeCourses,
 } from './approvedMemberCourses.js';
 
 const MEMBER = '11111111-2222-3333-4444-555555555555';
 const COURSE = 'fa616594-52b4-4f10-8300-883ecb6064f9';
 
-describe('isApprovedOnboardedMember', () => {
-  it('needs the onboarding form done AND admin approval', () => {
-    expect(isApprovedOnboardedMember({ onboardingCompleted: true, verificationStatus: 'verified' })).toBe(true);
-    expect(isApprovedOnboardedMember({ onboardingCompleted: false, verificationStatus: 'verified' })).toBe(false);
-    expect(isApprovedOnboardedMember({ onboardingCompleted: true, verificationStatus: 'under_review' })).toBe(false);
-    expect(isApprovedOnboardedMember({ onboardingCompleted: true, verificationStatus: 'rejected' })).toBe(false);
-    expect(isApprovedOnboardedMember({})).toBe(false);
+describe('isEligibleForFreeCourses', () => {
+  it('approved after onboarding', () => {
+    expect(isEligibleForFreeCourses({ status: 'paused', onboardingCompleted: true, verificationStatus: 'verified' })).toBe(true);
+  });
+  it('admin-created / active members who never filled the form', () => {
+    expect(isEligibleForFreeCourses({ status: 'active', onboardingCompleted: false, verificationStatus: 'awaiting_kyc' })).toBe(true);
+    expect(isEligibleForFreeCourses({ status: 'active', onboardingCompleted: false, verificationStatus: 'verified' })).toBe(true);
+  });
+  it('not self-signups still waiting, inactive members, or rejected members', () => {
+    expect(isEligibleForFreeCourses({ status: 'pending', onboardingCompleted: false, verificationStatus: 'under_review' })).toBe(false);
+    expect(isEligibleForFreeCourses({ status: 'inactive', onboardingCompleted: false, verificationStatus: 'awaiting_kyc' })).toBe(false);
+    expect(isEligibleForFreeCourses({ status: 'active', onboardingCompleted: false, verificationStatus: 'rejected' })).toBe(false);
+    expect(isEligibleForFreeCourses({})).toBe(false);
   });
 });
 
 describe('buildFreeCourseGrantSql', () => {
-  it('only grants flagged courses to onboarded + verified members', () => {
+  it('only grants flagged courses to approved or active members, never rejected', () => {
     const { sql, params } = buildFreeCourseGrantSql();
     expect(sql).toContain('c.free_for_approved_members = TRUE');
-    expect(sql).toContain('m.onboarding_completed = TRUE');
-    expect(sql).toContain("m.verification_status = 'verified'");
+    expect(sql).toContain("((m.onboarding_completed = TRUE AND m.verification_status = 'verified') OR m.status = 'active')");
+    expect(sql).toContain("m.verification_status <> 'rejected'");
     expect(params).toEqual([FREE_COURSE_NOTE]);
   });
 

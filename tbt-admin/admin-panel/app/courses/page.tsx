@@ -710,7 +710,7 @@ export default function CoursesPage() {
                     </span>
                   </label>
                   <p className="text-[10px] text-[#666] mt-1 leading-snug">
-                    Members who filled the onboarding form and were approved get lifetime access without paying — on approval, and right away for members already approved. Turning this off later does not remove access already given.
+                    Approved members (after the onboarding form) and active members added by an admin get lifetime access without paying — when they are approved or added, and right away for members already in. Turning this off later does not remove access already given.
                   </p>
                 </div>
               </div>
