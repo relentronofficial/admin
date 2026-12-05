@@ -303,7 +303,8 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
 }
 
 // ── Task submissions across all batches (admin Tasks → Submissions tab) ──────
-// GET /api/tasks/submissions?batchId=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&dayNumber=&search=&limit=&page=&order=
+// GET /api/tasks/submissions?batchId=&memberId=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&dayNumber=&search=&limit=&page=&order=
+// memberId: one member's submissions (admin member page → Tasks tab).
 // batchId: a batch uuid, or "none" for submissions with no batch at all.
 // order: "batch" (default — batch name, then newest) or "recent" (newest first).
 // page: 1-based; rows are offset by (page-1)*limit.
@@ -316,7 +317,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function listAllTaskSubmissionsHandler(request: FastifyRequest, reply: FastifyReply) {
   const q = request.query as {
-    batchId?: string; status?: string; from?: string; to?: string;
+    batchId?: string; memberId?: string; status?: string; from?: string; to?: string;
     dayNumber?: string; search?: string; limit?: string; page?: string; order?: string;
   };
 
@@ -325,6 +326,9 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
   }
   if (q.batchId && q.batchId !== 'none' && !UUID_RE.test(q.batchId)) {
     return reply.status(400).send({ success: false, data: null, error: 'batchId must be a batch id or "none"' });
+  }
+  if (q.memberId && !UUID_RE.test(q.memberId)) {
+    return reply.status(400).send({ success: false, data: null, error: 'memberId must be a member id' });
   }
   if (q.status && !SUBMISSION_STATUSES.includes(q.status)) {
     return reply.status(400).send({ success: false, data: null, error: `status must be one of ${SUBMISSION_STATUSES.join(', ')}` });
@@ -352,6 +356,7 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
   else if (q.batchId) where.push(`COALESCE(ts.batch_id, m.batch_id) = ${p(q.batchId)}::uuid`);
   if (q.from) where.push(`ts.created_at >= (${p(q.from)}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`);
   if (q.to) where.push(`ts.created_at < ((${p(q.to)}::date + 1))::timestamp AT TIME ZONE 'Asia/Kolkata'`);
+  if (q.memberId) where.push(`ts.member_id = ${p(q.memberId)}::uuid`);
   if (dayNumber) where.push(`ts.day_number = ${p(dayNumber)}::int`);
   if (search) {
     const s = p(search);
@@ -365,7 +370,10 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
      JOIN members m ON m.id = ts.member_id
      LEFT JOIN batches b ON b.id = COALESCE(ts.batch_id, m.batch_id)
      LEFT JOIN admins r ON r.id = ts.reviewed_by
-     LEFT JOIN admins am ON am.id = m.account_manager_id`;
+     LEFT JOIN admins am ON am.id = m.account_manager_id
+     LEFT JOIN programs pg ON pg.id = t.program_id
+     LEFT JOIN course_episodes ce ON ce.id = t.course_episode_id
+     LEFT JOIN courses c ON c.id = ce.course_id`;
 
   const countParams = [...params];
   const rowWhere = q.status
@@ -390,7 +398,9 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
               m.first_name AS "firstName", m.last_name AS "lastName", m.phone AS "memberPhone",
               m.member_id AS "memberCode", m.profile_photo_url AS "profilePhotoUrl",
               am.id AS "accountManagerId", am.full_name AS "accountManagerName",
-              b.id AS "batchId", b.name AS "batchName"
+              b.id AS "batchId", b.name AS "batchName",
+              t.day_number AS "taskDayNumber", pg.name AS "programName",
+              ce.id AS "lessonId", ce.title AS "lessonTitle", c.id AS "courseId", c.title AS "courseTitle"
        ${fromSql}
        ${rowWhere}
        ORDER BY ${orderBy}
