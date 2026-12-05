@@ -135,6 +135,24 @@ export const ZRM_DDL: readonly string[] = [
   // 'home' = account created by the /home sign-in: Courses and Community only
   // until it becomes a platform member (lib/homeMember.ts isCourseOnlyMember).
   `ALTER TABLE members ADD COLUMN IF NOT EXISTS signup_source VARCHAR(20)`,
+  // Tasks a person ticked off, by task title (titles are unique enough within a
+  // day and survive the admin reordering the list).
+  `CREATE TABLE IF NOT EXISTS zrm_task_done (
+    phone_e164 VARCHAR(20) NOT NULL,
+    day_id     UUID NOT NULL REFERENCES zrm_days(id) ON DELETE CASCADE,
+    task_title TEXT NOT NULL,
+    done_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (phone_e164, day_id, task_title)
+  )`,
+  // The "Get ready for Day 1" ticks, kept with the person instead of one browser.
+  `CREATE TABLE IF NOT EXISTS zrm_prep (
+    phone_e164 VARCHAR(20) PRIMARY KEY,
+    items      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  // The page before paying: a short preview video and real member quotes.
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS preview_video_url TEXT`,
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS testimonials JSONB NOT NULL DEFAULT '[]'::jsonb`,
 ];
 
 // WhatsApp copies of a group's scheduled messages (jobs/whatsappGroupCopy.ts).

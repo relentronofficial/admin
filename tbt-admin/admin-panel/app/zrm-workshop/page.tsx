@@ -14,7 +14,7 @@ import { useCreateBunnyVideo } from "@/lib/hooks/useAdmin";
 import { useListVodCourses } from "@/lib/hooks/useTbt";
 import {
   useAddZrmBonus, useDeleteZrmBonus, useDeleteZrmRun, useMarkZrmAttendance, useReorderZrmBonus, useSaveZrmRun,
-  useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
+  useSaveZrmSalesPage, useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
   type ZrmBonusVideo, type ZrmDay, type ZrmRun, type ZrmRunInput,
 } from "@/lib/hooks/useZrm";
 
@@ -694,6 +694,83 @@ function CourseLinkCard() {
   );
 }
 
+// ── The page before paying: preview video and member quotes ─────────────────
+
+type QuoteRow = { name: string; business: string; quote: string };
+const blankQuote = (): QuoteRow => ({ name: "", business: "", quote: "" });
+
+function SalesPageCard() {
+  const { data: settings, isLoading } = useZrmSettings();
+  const save = useSaveZrmSalesPage();
+  const [video, setVideo] = useState("");
+  const [quotes, setQuotes] = useState<QuoteRow[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const loaded = JSON.stringify([settings?.previewVideoUrl ?? "", settings?.testimonials ?? []]);
+  useEffect(() => {
+    setVideo(settings?.previewVideoUrl ?? "");
+    setQuotes((settings?.testimonials ?? []).map((t) => ({ name: t.name, business: t.business ?? "", quote: t.quote })));
+    setFields({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const current = JSON.stringify([video.trim(), quotes.filter((q) => q.name.trim() || q.quote.trim() || q.business.trim())
+    .map((q) => ({ name: q.name.trim(), business: q.business.trim() || null, quote: q.quote.trim() }))]);
+  const dirty = !isLoading && current !== loaded;
+  const set = (i: number, k: keyof QuoteRow, v: string) => setQuotes((qs) => qs.map((q, j) => (j === i ? { ...q, [k]: v } : q)));
+
+  return (
+    <Card className="mb-5 p-4">
+      <p className={labelCls}>Page before paying</p>
+      <p className="mt-1 mb-3 text-[12px] text-[#a0a0a0]">
+        Shown to members who have not bought the workshop yet. Leave empty to hide. Only add real quotes from past attendees.
+      </p>
+      <label htmlFor="zrm-preview" className={labelCls}>Preview video embed link (https)</label>
+      <input id="zrm-preview" className={inputCls} placeholder="https://iframe.mediadelivery.net/embed/…" value={video}
+        onChange={(e) => setVideo(e.target.value)} />
+      {fields.previewVideoUrl && <p className="mt-1 text-[12px] text-red-400">{fields.previewVideoUrl}</p>}
+
+      <div className="mt-4 flex items-center justify-between">
+        <p className={labelCls}>{`Testimonials (${quotes.length}/8)`}</p>
+        <button type="button" className={btnCls} disabled={quotes.length >= 8} onClick={() => setQuotes((q) => [...q, blankQuote()])}>
+          <Plus size={13} /> Add
+        </button>
+      </div>
+      <div className="mt-2 grid gap-3">
+        {quotes.map((q, i) => (
+          <div key={i} className="rounded-lg border border-[#2a2a2a] p-3 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+            <input aria-label={`Name ${i + 1}`} className={inputCls} placeholder="Name" value={q.name} onChange={(e) => set(i, "name", e.target.value)} />
+            <input aria-label={`Business ${i + 1}`} className={inputCls} placeholder="Business, city (optional)" value={q.business} onChange={(e) => set(i, "business", e.target.value)} />
+            <button type="button" aria-label={`Remove testimonial ${i + 1}`} className="text-[#a0a0a0] hover:text-red-400 px-2"
+              onClick={() => setQuotes((qs) => qs.filter((_, j) => j !== i))}>
+              <Trash2 size={15} />
+            </button>
+            <textarea aria-label={`Quote ${i + 1}`} className={`${inputCls} md:col-span-3 min-h-[64px] py-2`} placeholder="What they said"
+              value={q.quote} onChange={(e) => set(i, "quote", e.target.value)} />
+            {(fields[`testimonials.${i + 1}.name`] || fields[`testimonials.${i + 1}.quote`]) && (
+              <p className="md:col-span-3 text-[12px] text-red-400">{fields[`testimonials.${i + 1}.name`] ?? fields[`testimonials.${i + 1}.quote`]}</p>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex justify-end">
+        <button type="button" className={btnCls} disabled={!dirty || save.isPending}
+          onClick={async () => {
+            const [previewVideoUrl, testimonials] = JSON.parse(current);
+            try {
+              await save.mutateAsync({ previewVideoUrl: previewVideoUrl || null, testimonials });
+              setFields({});
+              toast.success("Saved");
+            } catch (e) {
+              setFields(errFields(e));
+              toast.error(errMessage(e));
+            }
+          }}>
+          {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Save
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 export default function ZrmWorkshopPage() {
   const [tab, setTab] = useState<"runs" | "attendance">("runs");
   return (
@@ -704,6 +781,7 @@ export default function ZrmWorkshopPage() {
         subtitle="The 3-day Zero Rupee Marketing workshop, sold as a course: dates, Zoom links, recordings, bonus videos and attendance."
       />
       <CourseLinkCard />
+      <SalesPageCard />
       <div className="mb-5">
         <FilterTabs
           options={[{ key: "runs", label: "Workshop & videos" }, { key: "attendance", label: "Attendance" }]}

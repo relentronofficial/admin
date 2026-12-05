@@ -157,9 +157,19 @@ export const useMarkZrmAttendance = () =>
 
 // The course that sells the workshop (₹499 "Zero Rupee Marketing"). Its member
 // page (/courses/:id) shows the workshop; buying it unlocks the 3 days.
+export interface ZrmTestimonial {
+  name: string;
+  business: string | null;
+  quote: string;
+}
+
 export interface ZrmSettings {
   courseId: string | null;
   course: { id: string; title: string; price: string | number | null } | null;
+  /** Shown on the course page before paying (a Bunny or YouTube embed link). */
+  previewVideoUrl: string | null;
+  /** Real member quotes, shown before paying. */
+  testimonials: ZrmTestimonial[];
 }
 
 const SETTINGS_KEY = ["zrm", "settings"];
@@ -174,6 +184,16 @@ export const useSaveZrmSettings = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (courseId: string | null) => apiClient.put(`${BASE}/settings`, { courseId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
+  });
+};
+
+/** The page before paying: preview video and member quotes. */
+export const useSaveZrmSalesPage = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { previewVideoUrl: string | null; testimonials: ZrmTestimonial[] }) =>
+      apiClient.put(`${BASE}/sales-page`, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
   });
 };

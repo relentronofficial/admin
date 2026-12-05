@@ -58,10 +58,12 @@ export interface ZrmBonusVideo {
   thumbnailUrl: string | null;
 }
 
-/** A task to do after the session. Only listed; there is nothing to submit. */
+/** A task to do after the session. The member can tick it off on the ZRM course page. */
 export interface ZrmTask {
   title: string;
   detail: string | null;
+  /** Ticked off by this person. */
+  done?: boolean;
 }
 
 export interface ZrmDay {
@@ -85,6 +87,10 @@ export interface ZrmView {
   run: { id: string; title: string; subtitle: string | null } | null;
   serverNow: string;
   days: ZrmDay[];
+  /** All 3 days completed: the certificate is ready. */
+  allCompleted?: boolean;
+  /** Ticked "get ready" items. */
+  prep?: string[];
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {

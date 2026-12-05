@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAnswer, dayStates, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
+import { allDaysCompleted, canAnswer, cleanPrepItems, dayStates, testimonialsOf, validateSalesPage, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
 
 const at = (s: string) => new Date(s);
 const day = (n: number, start: string, end: string, over: Partial<ZrmDayTimes> = {}): ZrmDayTimes => ({
@@ -28,13 +28,21 @@ describe('dayStates', () => {
     expect(dayStates(DAYS, [], DAYS[0].endsAt!)[0]).toBe('ask');
   });
 
-  it('unlocks each day once the one before is completed, never by date alone', () => {
+  it('unlocks each day once the one before is completed or over', () => {
     const late = at('2026-12-12T00:00:00Z');
-    expect(dayStates(DAYS, [], late)).toEqual(['ask', 'locked', 'locked']);
-    expect(dayStates(DAYS, [done('d1')], late)).toEqual(['done', 'ask', 'locked']);
+    // Nobody answered: each day still opened once the day before it ended.
+    expect(dayStates(DAYS, [], late)).toEqual(['ask', 'ask', 'ask']);
+    expect(dayStates(DAYS, [done('d1')], late)).toEqual(['done', 'ask', 'ask']);
     expect(dayStates(DAYS, [done('d1'), done('d2', { answer: 'no' })], late)).toEqual(['done', 'done', 'ask']);
     // Day 1 completed early: Day 2 is unlocked but waits for its own time.
     expect(dayStates(DAYS, [done('d1')], at('2026-12-09T12:00:00Z'))).toEqual(['done', 'upcoming', 'locked']);
+    // Day 1 over but unanswered: Day 2 opens anyway, Day 3 waits for Day 2.
+    expect(dayStates(DAYS, [], at('2026-12-09T12:00:00Z'))).toEqual(['ask', 'upcoming', 'locked']);
+    expect(dayStates(DAYS, [], at('2026-12-10T03:20:00Z'))).toEqual(['ask', 'live', 'locked']);
+  });
+
+  it('keeps a day locked while the day before has not started', () => {
+    expect(dayStates(DAYS, [], at('2026-12-09T03:00:00Z'))).toEqual(['upcoming', 'locked', 'locked']);
   });
 
   it('counts an admin Attended mark as completing the day', () => {
@@ -146,5 +154,48 @@ describe('validateRunInput', () => {
       expect(r.errors['days.3.date']).toMatch(/after Day 2/);
     }
     expect(validateRunInput({ title: 'x', days: good.days.slice(0, 2) }).ok).toBe(false);
+  });
+});
+
+describe('allDaysCompleted', () => {
+  it('needs all 3 days done (a pending recording counts)', () => {
+    expect(allDaysCompleted(['done', 'recording_pending', 'done'])).toBe(true);
+    expect(allDaysCompleted(['done', 'done', 'ask'])).toBe(false);
+    expect(allDaysCompleted(['done', 'done'])).toBe(false);
+  });
+});
+
+describe('cleanPrepItems', () => {
+  it('keeps known-looking ids once and refuses anything else', () => {
+    expect(cleanPrepItems(['zoom', 'calendar', 'zoom'])).toEqual(['zoom', 'calendar']);
+    expect(cleanPrepItems([])).toEqual([]);
+    expect(cleanPrepItems('zoom')).toBeNull();
+    expect(cleanPrepItems(['Bad Id'])).toBeNull();
+    expect(cleanPrepItems(Array.from({ length: 21 }, (_, i) => `x${i}`))).toBeNull();
+  });
+});
+
+describe('validateSalesPage', () => {
+  it('accepts a preview link and real quotes, dropping empty rows', () => {
+    const v = validateSalesPage({
+      previewVideoUrl: ' https://iframe.mediadelivery.net/embed/1/abc ',
+      testimonials: [{ name: 'Priya', business: 'Cakes, Madurai', quote: 'Got 40 enquiries in a week.' }, { name: '', quote: '' }],
+    });
+    expect(v).toEqual({
+      ok: true,
+      previewVideoUrl: 'https://iframe.mediadelivery.net/embed/1/abc',
+      testimonials: [{ name: 'Priya', business: 'Cakes, Madurai', quote: 'Got 40 enquiries in a week.' }],
+    });
+  });
+
+  it('reports a bad link and half-filled quotes by field', () => {
+    const v = validateSalesPage({ previewVideoUrl: 'http://x.com', testimonials: [{ name: 'A' }, { quote: 'B' }] });
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(Object.keys(v.errors).sort()).toEqual(['previewVideoUrl', 'testimonials.1.quote', 'testimonials.2.name']);
+  });
+
+  it('reads stored testimonials leniently', () => {
+    expect(testimonialsOf(null)).toEqual([]);
+    expect(testimonialsOf([{ name: 'A', quote: 'Q' }, 5])).toEqual([{ name: 'A', business: null, quote: 'Q' }]);
   });
 });

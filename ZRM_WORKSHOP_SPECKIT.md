@@ -58,7 +58,7 @@ The server works out one state per day (§4) and sends it with the day:
 
 | State | When | Card shows |
 |---|---|---|
-| `locked` | The previous day is not completed | Lock icon, "Finish Day N−1 to unlock". **No Zoom link is sent to the browser.** |
+| `locked` | The previous day is neither completed nor over yet | Lock icon, "Opens once Day N−1 is over". **No Zoom link is sent to the browser.** |
 | `upcoming` | Unlocked, more than 15 min before start (Q4) | Date and time, a countdown, an "Add to calendar" `.ics` link. Zoom link hidden. |
 | `live` | Unlocked, from 15 min before start until end | **"Join on Zoom"** button (opens the join link in a new tab). |
 | `ask` | Unlocked, after the end time, not answered yet | **"Did you attend the workshop?" [Yes] [No]** |
@@ -74,6 +74,7 @@ The server works out one state per day (§4) and sends it with the day:
 - **Yes** → plays the **uploaded recording** inside the page. It uses the Bunny Stream iframe player with the embed URL stored at upload (unsigned, like non-DRM course lessons; the URL is only sent once the day is completed). It is never a link out to Zoom.
 - **No** → shows a button to the admin's **Zoom recording link** (new tab), and the uploaded recording below it as a fallback when there is one (Q6).
 - Either answer **completes the day**, which unlocks the next day at once. A Yes answer does **not** make the person "verified". Only an admin does that.
+- **(2026-12-05)** The next day also unlocks by itself once the day before has **ended**, answered or not, so nobody misses a live session for not coming back to answer. The answer is still what opens that day's recording.
 
 ### 3.4 Bonus videos
 
@@ -254,3 +255,17 @@ Order: ZRM-01 → 02 → 03/04/05 → 09/10 (so admins can enter data) → 06/07
 - **The ZRM course.** Admin → ZRM Workshop → "Course that sells this workshop" (`zrm_settings.course_id`, `GET/PUT /api/home/admin/zrm/settings`). That course's `/courses/:id` page renders the workshop (`components/home/ZrmWorkshop.tsx`) instead of the course landing page; `/learning/:id` redirects there.
 - **Paying unlocks it.** `GET /api/home/member/zrm` (member session) returns `{ courseId, hasAccess, run, days }`. Without valid `CourseAccess` to the ZRM course every day is `locked` and no link, recording, task or bonus is sent (`zrmPreview`). The normal course Razorpay checkout grants access; the page then reloads the view in place. `POST /api/home/member/zrm/days/:n/answer` needs access (403 `NOT_PURCHASED`). Progress is keyed by the member's phone in E.164, so it is the same as /home progress.
 - **Known gap.** The Attendance tab lists `home_signups` rows, so a buyer who never signed in on /home (logged in at /login) does not appear there yet.
+
+
+## 7. Course page UX update (2026-12-05)
+
+The ZRM course page (`/courses/:id`, `components/home/ZrmWorkshop.tsx` + `ZrmSections.tsx`) now has two layouts:
+
+- **Before paying** — a sales page: hero with the price card (sticky on desktop; a pay bar stays at the bottom on phones once the card scrolls away), "N business owners have joined" (active `CourseAccess` count, shown from 25), an optional preview video, outcomes, a 3-day agenda, bonus, mentor, testimonials, FAQ.
+- **After paying** — a learner view: progress + "what to do now" (or the certificate card after Day 3), the days as rows that open (only the current one open), the get-ready checklist, and outcomes/bonus/mentor folded into "About this workshop".
+
+It follows the site's light/dark theme tokens (no longer forced dark). Videos load on tap. A "No" answer shows one recording (the player, with Zoom as a fallback link).
+
+New API (member session): `PUT /api/home/member/zrm/days/:dayNumber/tasks { title, done }` (table `zrm_task_done`), `PUT /api/home/member/zrm/prep { items }` (table `zrm_prep`), `GET /api/home/member/zrm/certificate` (PDF once all 3 days are completed; sets the ZRM course enrollment's `completedAt` so `/verify/course/:certId` confirms it). `GET /api/home/member/zrm` adds `allCompleted`, `prep`, `joinedCount`, `previewVideoUrl`, `testimonials`, and `tasks[].done`.
+
+New admin API: `PUT /api/home/admin/zrm/sales-page { previewVideoUrl, testimonials }` (columns on `zrm_settings`), edited on the admin ZRM Workshop page ("Page before paying"). Testimonials must be real quotes; the section is hidden when there are none.

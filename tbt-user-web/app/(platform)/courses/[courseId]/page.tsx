@@ -1442,15 +1442,18 @@ export default function CoursePurchasePage({ params }: { params: Promise<{ cours
     const price = c.price != null && Number(c.price) > 0 ? Number(c.price) : null;
     return (
       <>
-        {/* The workshop page is always dark, full width, like /home was. */}
+        {/* Full width, in the site's own light / dark theme. */}
         <div
-          className="dark bg-black text-white [color-scheme:dark]"
+          className="text-[var(--color-text-primary)]"
           style={{ marginLeft: "calc(50% - 50vw)", marginRight: "calc(50% - 50vw)", width: "100vw", marginTop: "-1.5rem" }}
         >
           <ZrmWorkshop
             firstName={(meData as any)?.firstName || undefined}
             load={zrmCourseService.get}
             answer={zrmCourseService.answer}
+            toggleTask={zrmCourseService.toggleTask}
+            savePrep={zrmCourseService.savePrep}
+            downloadCertificate={zrmCourseService.downloadCertificate}
             purchase={price && isRazorpayEnabled(c) ? { price, buying, onBuy: handleBuy } : undefined}
             reloadKey={zrmReload}
           />

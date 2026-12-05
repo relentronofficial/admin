@@ -7,8 +7,12 @@
  * Member session (the ZRM course, sold at /courses/:id):
  *   GET  /api/home/member/zrm                    preview, or the 3 days once the course is bought
  *   POST /api/home/member/zrm/days/:dayNumber/answer
+ *   PUT  /api/home/member/zrm/days/:dayNumber/tasks   { title, done } tick a task
+ *   PUT  /api/home/member/zrm/prep               { items } the "get ready" ticks
+ *   GET  /api/home/member/zrm/certificate        PDF, once all 3 days are completed
  * Admin (Clerk):
- *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance
+ *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance,
+ *   /settings, /sales-page { previewVideoUrl, testimonials }
  *
  * What a day shows is decided by lib/zrmLogic.ts. Links and videos a person may
  * not see yet are never sent: a locked day has no Zoom link in the response.
@@ -18,11 +22,12 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  canAnswer, dayStates, tasksVisible, validateRunInput,
+  allDaysCompleted, canAnswer, cleanPrepItems, dayStates, tasksVisible, testimonialsOf, validateRunInput, validateSalesPage,
   type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow, type ZrmTask,
 } from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
 import { normalizePhone } from '../../lib/phoneNumber.js';
+import { buildCourseCertificatePdf } from '../user/controller.js';
 
 export interface Db {
   $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
@@ -107,7 +112,7 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
     `SELECT id, title, subtitle, is_live, created_at FROM zrm_runs WHERE is_live LIMIT 1`,
   );
   const run = runs[0];
-  if (!run) return { run: null, days: [], serverNow: now.toISOString() };
+  if (!run) return { run: null, days: [], serverNow: now.toISOString(), allCompleted: false, prep: [] as string[] };
   const days = await loadDays(db, [run.id]);
   const progressRows = await db.$queryRawUnsafe<Array<{
     day_id: string; answer: 'yes' | 'no' | null; completed_at: Date | null; verified: boolean;
@@ -122,10 +127,22 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
   const states = dayStates(days.map(toTimes), progress, now);
   const verifiedDays = progress.filter((p) => p.verified).map((p) => p.dayId);
   const bonus = await loadBonus(db, verifiedDays);
+  const [ticks, prepRows] = phone
+    ? await Promise.all([
+        db.$queryRawUnsafe<Array<{ day_id: string; task_title: string }>>(
+          `SELECT day_id, task_title FROM zrm_task_done WHERE phone_e164 = $1 AND day_id = ANY($2::uuid[])`,
+          phone, days.map((d) => d.id),
+        ),
+        db.$queryRawUnsafe<Array<{ items: unknown }>>(`SELECT items FROM zrm_prep WHERE phone_e164 = $1`, phone),
+      ])
+    : [[], []];
+  const isTicked = (dayId: string, title: string) => ticks.some((t) => t.day_id === dayId && t.task_title === title);
 
   return {
     run: { id: run.id, title: run.title, subtitle: run.subtitle },
     serverNow: now.toISOString(),
+    allCompleted: allDaysCompleted(states),
+    prep: cleanPrepItems(prepRows[0]?.items) ?? [],
     days: days.map((d, i) => {
       const state: ZrmDayState = states[i];
       const p = progress.find((x) => x.dayId === d.id);
@@ -146,7 +163,7 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
         recordingEmbedUrl: watchUpload ? d.recording_embed_url : null,
         zoomRecordingUrl: completed && p?.answer === 'no' ? d.zoom_recording_url : null,
         // With the recording, for people who attended (Yes or admin-marked).
-        tasks: tasksVisible(p) ? tasksOf(d) : [],
+        tasks: tasksVisible(p) ? tasksOf(d).map((t) => ({ ...t, done: isTicked(d.id, t.title) })) : [],
         // Only for people an admin marked attended.
         bonusVideos: p?.verified
           ? bonus.filter((b) => b.day_id === d.id).map((b) => ({
@@ -258,6 +275,8 @@ export function zrmPreview(view: ZrmView): ZrmView {
   if (!view.run) return view;
   return {
     ...view,
+    allCompleted: false,
+    prep: [],
     days: view.days.map((d) => ({
       ...d,
       state: 'locked' as ZrmDayState,
@@ -272,14 +291,129 @@ export function zrmPreview(view: ZrmView): ZrmView {
   };
 }
 
-// GET /api/home/member/zrm → { courseId, hasAccess, run, days, serverNow }
+/** Shown around the workshop on the course page: how many joined, the preview video, quotes. */
+async function salesInfo(req: FastifyRequest, courseId: string | null) {
+  const db = dbOf(req);
+  const [rows, joinedCount] = await Promise.all([
+    db.$queryRawUnsafe<Array<{ preview_video_url: string | null; testimonials: unknown }>>(
+      `SELECT preview_video_url, testimonials FROM zrm_settings WHERE id = 1`,
+    ),
+    courseId
+      ? (req.server.prisma as any).courseAccess.count({ where: { courseId, isActive: true } }) as Promise<number>
+      : Promise.resolve(0),
+  ]);
+  return {
+    joinedCount,
+    previewVideoUrl: rows[0]?.preview_video_url ?? null,
+    testimonials: testimonialsOf(rows[0]?.testimonials),
+  };
+}
+
+// GET /api/home/member/zrm → { courseId, hasAccess, run, days, serverNow, allCompleted, prep, joinedCount, previewVideoUrl, testimonials }
 export async function zrmMemberGetHandler(req: FastifyRequest, reply: FastifyReply) {
   const ctx = await memberZrmContext(req);
   const now = new Date();
   // Without a usable phone there is no progress to read; the preview needs none.
-  const view = await zrmViewFor(dbOf(req), ctx.phone ?? '', now);
+  const [view, sales] = await Promise.all([zrmViewFor(dbOf(req), ctx.phone ?? '', now), salesInfo(req, ctx.courseId)]);
   const paid = ctx.hasAccess && !!ctx.phone;
-  return ok(reply, { courseId: ctx.courseId, hasAccess: paid, ...(paid ? view : zrmPreview(view)) });
+  return ok(reply, { courseId: ctx.courseId, hasAccess: paid, ...sales, ...(paid ? view : zrmPreview(view)) });
+}
+
+/** The member's paid context, or a reply already sent. */
+async function paidContext(req: FastifyRequest, reply: FastifyReply) {
+  const ctx = await memberZrmContext(req);
+  if (!ctx.hasAccess) { fail(reply, 403, 'Buy the workshop to open the days.', { code: 'NOT_PURCHASED' }); return null; }
+  if (!ctx.phone) { fail(reply, 400, 'Your phone number on your profile is not valid. Please contact support.'); return null; }
+  return ctx as typeof ctx & { phone: string; courseId: string };
+}
+
+async function memberView(req: FastifyRequest, ctx: { courseId: string; phone: string }) {
+  const [view, sales] = await Promise.all([zrmViewFor(dbOf(req), ctx.phone, new Date()), salesInfo(req, ctx.courseId)]);
+  return { courseId: ctx.courseId, hasAccess: true, ...sales, ...view };
+}
+
+const taskSchema = z.object({ title: z.string().min(1).max(200), done: z.boolean() });
+
+// PUT /api/home/member/zrm/days/:dayNumber/tasks { title, done }
+export async function zrmMemberTaskHandler(
+  req: FastifyRequest<{ Params: { dayNumber: string } }>,
+  reply: FastifyReply,
+) {
+  const parsed = taskSchema.safeParse(req.body);
+  if (!parsed.success) return fail(reply, 400, 'Choose a task.');
+  const ctx = await paidContext(req, reply);
+  if (!ctx) return reply;
+  const db = dbOf(req);
+  const view = await zrmViewFor(db, ctx.phone, new Date());
+  const day = view.days.find((d) => d.dayNumber === Number(req.params.dayNumber));
+  // Only a task the person can see (it is sent once they attended).
+  if (!view.run || !day || !day.tasks.some((t) => t.title === parsed.data.title)) {
+    return fail(reply, 404, 'This task was not found.');
+  }
+  const row = (await loadDays(db, [view.run.id])).find((d) => d.day_number === day.dayNumber)!;
+  if (parsed.data.done) {
+    await db.$executeRawUnsafe(
+      `INSERT INTO zrm_task_done (phone_e164, day_id, task_title) VALUES ($1, $2::uuid, $3) ON CONFLICT DO NOTHING`,
+      ctx.phone, row.id, parsed.data.title,
+    );
+  } else {
+    await db.$executeRawUnsafe(
+      `DELETE FROM zrm_task_done WHERE phone_e164 = $1 AND day_id = $2::uuid AND task_title = $3`,
+      ctx.phone, row.id, parsed.data.title,
+    );
+  }
+  return ok(reply, await memberView(req, ctx));
+}
+
+// PUT /api/home/member/zrm/prep { items }
+export async function zrmMemberPrepHandler(req: FastifyRequest<{ Body: { items?: unknown } }>, reply: FastifyReply) {
+  const items = cleanPrepItems(req.body?.items);
+  if (!items) return fail(reply, 400, 'Choose from the checklist.');
+  const ctx = await paidContext(req, reply);
+  if (!ctx) return reply;
+  await dbOf(req).$executeRawUnsafe(
+    `INSERT INTO zrm_prep (phone_e164, items, updated_at) VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (phone_e164) DO UPDATE SET items = EXCLUDED.items, updated_at = NOW()`,
+    ctx.phone, JSON.stringify(items),
+  );
+  return ok(reply, { items });
+}
+
+// GET /api/home/member/zrm/certificate → PDF
+// Issued once all 3 days are completed. It is the course certificate of the ZRM
+// course: the enrollment gets its completedAt, so the public
+// /verify/course/:certId page confirms it like any other course certificate.
+export async function zrmMemberCertificateHandler(req: FastifyRequest, reply: FastifyReply) {
+  const ctx = await paidContext(req, reply);
+  if (!ctx) return reply;
+  const view = await zrmViewFor(dbOf(req), ctx.phone, new Date());
+  if (!view.allCompleted) return fail(reply, 403, 'Finish all 3 days to get your certificate.', { code: 'NOT_COMPLETED' });
+  const prisma = req.server.prisma as any;
+  const [course, member] = await Promise.all([
+    prisma.course.findUnique({ where: { id: ctx.courseId }, select: { id: true, title: true } }),
+    prisma.member.findUnique({ where: { id: req.memberId }, select: { id: true, firstName: true, lastName: true } }),
+  ]);
+  if (!course || !member) return fail(reply, 404, 'Course not found.');
+  const existing = await prisma.courseEnrollment.findUnique({
+    where: { memberId_courseId: { memberId: member.id, courseId: course.id } },
+    select: { completedAt: true },
+  });
+  const completedAt: Date = existing?.completedAt ?? new Date();
+  if (!existing) {
+    await prisma.courseEnrollment.create({ data: { memberId: member.id, courseId: course.id, completedAt, progressPercentage: 100 } });
+  } else if (!existing.completedAt) {
+    await prisma.courseEnrollment.update({
+      where: { memberId_courseId: { memberId: member.id, courseId: course.id } },
+      data: { completedAt, progressPercentage: 100 },
+    });
+  }
+  const certId = Buffer.from(`${member.id}:${course.id}`).toString('base64url');
+  const name = `${member.firstName}${member.lastName ? ` ${member.lastName}` : ''}`;
+  const pdf = await buildCourseCertificatePdf(name, course.title, new Date(completedAt).toISOString(), certId.slice(0, 16).toUpperCase());
+  reply.header('Content-Type', 'application/pdf');
+  reply.header('Content-Disposition', `attachment; filename="zrm-certificate.pdf"`);
+  reply.header('X-Certificate-Id', certId);
+  return reply.send(pdf);
 }
 
 // POST /api/home/member/zrm/days/:dayNumber/answer { attended }
@@ -291,7 +425,7 @@ export async function zrmMemberAnswerHandler(
   if (!ctx.hasAccess) return fail(reply, 403, 'Buy the workshop to open the days.', { code: 'NOT_PURCHASED' });
   if (!ctx.phone) return fail(reply, 400, 'Your phone number on your profile is not valid. Please contact support.');
   const done = await answerFor(req, reply, ctx.phone);
-  return done && 'view' in done ? ok(reply, { courseId: ctx.courseId, hasAccess: true, ...done.view }) : reply;
+  return done && 'view' in done ? ok(reply, { courseId: ctx.courseId, hasAccess: true, ...(await salesInfo(req, ctx.courseId)), ...done.view }) : reply;
 }
 
 // ── Admin ───────────────────────────────────────────────────────────────────
@@ -600,13 +734,31 @@ export async function zrmAdminMarkAttendanceHandler(
   return ok(reply, { changed });
 }
 
-// GET /api/home/admin/zrm/settings → { courseId, course }
+// GET /api/home/admin/zrm/settings → { courseId, course, previewVideoUrl, testimonials }
 export async function zrmAdminGetSettingsHandler(req: FastifyRequest, reply: FastifyReply) {
   const courseId = await zrmCourseId(dbOf(req));
-  const course = courseId
-    ? await (req.server.prisma as any).course.findUnique({ where: { id: courseId }, select: { id: true, title: true, price: true } })
-    : null;
-  return ok(reply, { courseId: course ? courseId : null, course });
+  const [course, sales] = await Promise.all([
+    courseId
+      ? (req.server.prisma as any).course.findUnique({ where: { id: courseId }, select: { id: true, title: true, price: true } })
+      : null,
+    salesInfo(req, null),
+  ]);
+  return ok(reply, {
+    courseId: course ? courseId : null, course, previewVideoUrl: sales.previewVideoUrl, testimonials: sales.testimonials,
+  });
+}
+
+// PUT /api/home/admin/zrm/sales-page { previewVideoUrl, testimonials }
+export async function zrmAdminSaveSalesPageHandler(req: FastifyRequest, reply: FastifyReply) {
+  const v = validateSalesPage(req.body);
+  if (!v.ok) return fail(reply, 400, 'Please fix the highlighted fields.', { fields: v.errors });
+  await dbOf(req).$executeRawUnsafe(
+    `INSERT INTO zrm_settings (id, preview_video_url, testimonials, updated_at) VALUES (1, $1, $2::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET preview_video_url = EXCLUDED.preview_video_url,
+       testimonials = EXCLUDED.testimonials, updated_at = NOW()`,
+    v.previewVideoUrl, JSON.stringify(v.testimonials),
+  );
+  return ok(reply, { previewVideoUrl: v.previewVideoUrl, testimonials: v.testimonials });
 }
 
 const settingsSchema = z.object({ courseId: z.string().uuid().nullable() });
