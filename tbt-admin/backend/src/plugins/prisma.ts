@@ -143,6 +143,10 @@ export const TRYM_ZRM_DDL: readonly string[] = [
   `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_whatsapp_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
   `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_check_last_at TIMESTAMPTZ`,
   `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_check_last_result JSONB`,
+  // Trym sent the word "null" for empty fields before cleanValue caught it.
+  `UPDATE trym_zrm_payments SET order_id = NULL WHERE LOWER(order_id) IN ('null', 'undefined')`,
+  `UPDATE trym_zrm_payments SET transaction_id = NULL WHERE LOWER(transaction_id) IN ('null', 'undefined')`,
+  `UPDATE trym_zrm_payments SET contact_id = NULL WHERE LOWER(contact_id) IN ('null', 'undefined')`,
 ];
 
 // ZRM workshop on /home (modules/home/zrm.controller.ts, lib/zrmLogic.ts):

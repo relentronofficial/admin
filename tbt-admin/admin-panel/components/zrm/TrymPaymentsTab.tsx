@@ -31,6 +31,11 @@ const labelCls = "text-[10px] font-bold uppercase tracking-widest font-rajdhani 
 
 const when = (d?: string | null) =>
   d ? new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+/** Trym often sends only a date ("December 5, 2026"): then show the date, not a made-up 12:00 am. */
+const hasTime = (raw: string | null) => !raw || /\d{1,2}:\d{2}|T\d{2}|^\d{10}(\d{3})?$/.test(raw.trim());
+const day = (d: string) =>
+  new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
+const paidWhen = (p: TrymPayment) => (hasTime(p.paidAtRaw) ? when(p.paidAt) : day(p.paidAt));
 const money = (n: number | null, cur: string | null) =>
   n == null ? "—" : `${cur === "INR" || !cur ? "₹" : `${cur} `}${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const errMessage = (e: any) => e?.response?.data?.error || e?.message || "Something went wrong";
@@ -353,7 +358,7 @@ function PaymentDetail({ id, expected, onClose }: { id: string; expected: number
 
             <div className="divide-y divide-[#222]">
               {row("Amount", money(p.amount, p.currency))}
-              {row("Paid", <>{when(p.paidAt)}{p.paidAtRaw && <span className="block text-[11px] text-[#606060]">Trym sent: {p.paidAtRaw}</span>}</>)}
+              {row("Paid", <>{paidWhen(p)}{!hasTime(p.paidAtRaw) && <span className="text-[#808080]"> (Trym sent no time)</span>}{p.paidAtRaw && <span className="block text-[11px] text-[#606060]">Trym sent: {p.paidAtRaw}</span>}</>)}
               {row("Received", `${when(p.receivedAt)}${p.source === "trym_check" ? " (daily check)" : ""}`)}
               {row("Email", p.email)}
               {row("Phone", p.phone ?? p.phoneRaw)}
@@ -695,7 +700,7 @@ export function TrymPaymentsTab({ openId, onOpenChange }: { openId: string | nul
                     className={`cursor-pointer hover:bg-[#1c1c1c] ${p.overdue ? "bg-red-500/5" : ""}`}
                     tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpenChange(p.id); }}>
                     <td className={`py-2.5 px-3 whitespace-nowrap border-l-2 ${p.overdue ? "border-red-500 text-red-300" : "border-transparent text-[#a0a0a0]"}`}>
-                      {when(p.paidAt)}
+                      {paidWhen(p)}
                       {p.overdue && <span className="block text-[11px]">{`waiting ${waitingFor(p.receivedAt)}`}</span>}
                     </td>
                     <td className="py-2.5 pr-3">
