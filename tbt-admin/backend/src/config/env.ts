@@ -72,6 +72,8 @@ const envSchema = z.object({
   // Trym 'ZRM payment → unlock course' webhook (POST /api/pub/trym/zrm-payment) — X-TBT-Secret value.
   // Unset → the webhook rejects every call (401).
   TRYM_ZRM_SECRET: z.string().optional().or(z.literal('')),
+  // Trym private-integration key (scope payments/transactions.readonly) for the daily check against Trym.
+  TRYM_API_KEY: z.string().optional().or(z.literal('')),
   // Admin Assistant (/api/admin-assistant); off without it. Set from Secret Manager in ci-cd.yml.
   OPENROUTER_API_KEY: z.string().optional().or(z.literal('')),
   CRON_SECRET: z.string().optional().or(z.literal('')),

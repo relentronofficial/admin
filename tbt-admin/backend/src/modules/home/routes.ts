@@ -53,5 +53,12 @@ export async function homeRoutes(fastify: FastifyInstance) {
     scope.post('/trym/payments/:id/rematch', trymAdmin.trymAdminRematchHandler);
     scope.post('/trym/payments/:id/review', trymAdmin.trymAdminReviewHandler);
     scope.get('/trym/rejections', trymAdmin.trymAdminRejectionsHandler);
+    scope.get('/trym/payments/export.csv', trymAdmin.trymAdminExportHandler);
+    scope.get('/trym/payments/:id/suggestions', trymAdmin.trymAdminSuggestionsHandler);
+    scope.post('/trym/payments/:id/create-member', trymAdmin.trymAdminCreateMemberHandler);
+    scope.post('/trym/payments/:id/undo', trymAdmin.trymAdminUndoHandler);
+    scope.get('/trym/daily', trymAdmin.trymAdminDailyHandler);
+    scope.post('/trym/check', trymAdmin.trymAdminCheckHandler);
+    scope.put('/trym/settings', trymAdmin.trymAdminSettingsHandler);
   }, { prefix: '/admin/zrm' });
 }

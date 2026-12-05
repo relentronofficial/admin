@@ -122,6 +122,27 @@ export const TRYM_ZRM_DDL: readonly string[] = [
     user_agent  TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_trym_webhook_rejections_at ON trym_webhook_rejections (received_at DESC)`,
+  // Trym tab improvements: where a payment came from, other ids, undo, alerts, history, settings.
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'webhook'`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS alt_ids TEXT[] NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS blocked_member_ids UUID[] NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS ageing_alerted_at TIMESTAMPTZ`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS unlock_notified_at TIMESTAMPTZ`,
+  `ALTER TABLE trym_zrm_payments ADD COLUMN IF NOT EXISTS signup_notified_at TIMESTAMPTZ`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_zrm_alt_ids ON trym_zrm_payments USING GIN (alt_ids)`,
+  `CREATE TABLE IF NOT EXISTS trym_payment_events (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_id UUID NOT NULL REFERENCES trym_zrm_payments(id) ON DELETE CASCADE,
+    at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    kind       VARCHAR(30) NOT NULL,
+    admin_id   UUID REFERENCES admins(id) ON DELETE SET NULL,
+    detail     JSONB NOT NULL DEFAULT '{}'::jsonb
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_trym_payment_events_payment ON trym_payment_events (payment_id, at)`,
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_expected_amount NUMERIC(12,2)`,
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_whatsapp_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_check_last_at TIMESTAMPTZ`,
+  `ALTER TABLE zrm_settings ADD COLUMN IF NOT EXISTS trym_check_last_result JSONB`,
 ];
 
 // ZRM workshop on /home (modules/home/zrm.controller.ts, lib/zrmLogic.ts):
