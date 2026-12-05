@@ -52,7 +52,15 @@ export function cleanValue(v: unknown): string | null {
   const s = String(v).trim();
   if (!s) return null;
   if (/^\{\{[^}]*\}\}$/.test(s)) return null;
+  // Trym writes an empty merge field as the word "null" / "undefined".
+  if (/^(null|undefined)$/i.test(s)) return null;
   return s;
+}
+
+/** True when Trym's paid-at text has a time of day (not just a date like "December 5, 2026"). */
+export function paidAtHasTime(raw: string | null | undefined): boolean {
+  if (!raw) return true; // no text: the time of receipt was used, which has a time
+  return /\d{1,2}:\d{2}|T\d{2}|^\d{10}(\d{3})?$/.test(raw.trim());
 }
 
 /** "588.82", "₹588.82", "1,588.82", "INR 588.82" → number; null when there is no number. */

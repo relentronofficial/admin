@@ -18,7 +18,7 @@
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
-  OVERDUE_HOURS, ZRM_EXPECTED_AMOUNT, buildPaymentListWhere, istStamp, isUuid, normEmail, normPhone,
+  OVERDUE_HOURS, ZRM_EXPECTED_AMOUNT, buildPaymentListWhere, istStamp, isUuid, normEmail, normPhone, paidAtHasTime,
   parsePaymentListFilters, rankSuggestions, toCsv, webhookHealth, type StoredPayment,
 } from '../../lib/trymZrm.js';
 import { insertEvent, logOf, prismaTrymZrmStore } from '../pub/trymZrm.js';
@@ -285,7 +285,8 @@ export async function trymAdminExportHandler(req: FastifyRequest, reply: Fastify
       'Transaction ID', 'Order ID', 'Member', 'Member code', 'Unlocked at (IST)', 'Unlocked by', 'Source',
       'Warnings', 'Reviewed at (IST)', 'Reviewed by', 'Admin note'],
     rows.map((r) => [
-      istStamp(r.paid_at), istStamp(r.received_at), STATUS[r.status] ?? r.status,
+      paidAtHasTime(r.paid_at_raw) ? istStamp(r.paid_at) : istStamp(r.paid_at).slice(0, 10),
+      istStamp(r.received_at), STATUS[r.status] ?? r.status,
       [r.first_name, r.last_name].filter(Boolean).join(' '), r.email, r.phone_e164 ?? r.phone_raw,
       r.amount == null ? '' : Number(r.amount).toFixed(2), r.currency, r.product_name, r.transaction_id, r.order_id,
       r.member_name, r.member_code, istStamp(r.granted_at), r.granted_by_name,

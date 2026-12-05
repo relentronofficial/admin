@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   PLACEHOLDER_SECRET, TRYM_LOCATION_ID, ZRM_PRODUCT_NAME,
-  csvCell, isZrmTxn, istStamp, pickMissedTransactions, rankSuggestions, signupMessage, toCsv, txnToPayment,
+  csvCell, isZrmTxn, paidAtHasTime, istStamp, pickMissedTransactions, rankSuggestions, signupMessage, toCsv, txnToPayment,
   unlockMessage, webhookHealth,
   attentionReason, buildPaymentListWhere, checkSecret, needsAttention, parsePaymentListFilters,
   claimPendingTrymZrm, cleanValue, maskEmail, maskPhone, normEmail, normPhone, parseAmount, parsePaidAt,
@@ -471,5 +471,28 @@ describe('buyer WhatsApp messages', () => {
   it('names the buyer and links to the app', () => {
     expect(unlockMessage('Kavi', 'https://app.x')).toContain('https://app.x/courses');
     expect(signupMessage(null, 'https://app.x')).toMatch(/^Hi there, .*https:\/\/app\.x\/signup/);
+  });
+});
+
+describe('Trym empty fields and date-only times', () => {
+  it('treats the word "null" / "undefined" as missing', () => {
+    expect(cleanValue('null')).toBeNull();
+    expect(cleanValue(' NULL ')).toBeNull();
+    expect(cleanValue('undefined')).toBeNull();
+    expect(parse({ orderId: 'null' }).orderId).toBeNull();
+  });
+  it('a "null" transaction id is not used as the dedupe key', () => {
+    const p = parse({ transactionId: 'null' });
+    expect(p.transactionId).toBeNull();
+    expect(p.dedupeKey.startsWith('hash:')).toBe(true);
+    expect(p.altIds).not.toContain('null');
+  });
+  it('knows when Trym sent only a date', () => {
+    expect(paidAtHasTime('December 5, 2026')).toBe(false);
+    expect(paidAtHasTime('05-12-2026')).toBe(false);
+    expect(paidAtHasTime('Dec 5, 2026 2:30 PM')).toBe(true);
+    expect(paidAtHasTime('2026-12-05T09:30:00Z')).toBe(true);
+    expect(paidAtHasTime('1764927000')).toBe(true);
+    expect(paidAtHasTime(null)).toBe(true);
   });
 });
