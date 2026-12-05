@@ -230,7 +230,15 @@ function Attention({ o, memberId, context, sessionId }: { o: any; memberId: stri
   const brief = useMemberBrief(memberId);
   const [text, setText] = useState<string | null>(null);
   const since = o.sinceLastCall;
-  const SINCE_LABEL: Record<string, string> = { lessonsCompleted: "lessons completed", quizzes: "quizzes taken", tasksSubmitted: "tasks submitted", ticketsRaised: "tickets raised", revenueReports: "revenue reports" };
+  // [one, many] so a count of 1 reads "1 quiz taken", not "1 quizzes taken".
+  const SINCE_LABEL: Record<string, [string, string]> = {
+    lessonsCompleted: ["lesson completed", "lessons completed"],
+    quizzes: ["quiz taken", "quizzes taken"],
+    tasksSubmitted: ["task submitted", "tasks submitted"],
+    ticketsRaised: ["ticket raised", "tickets raised"],
+    revenueReports: ["revenue report", "revenue reports"],
+  };
+  const sinceLabel = (k: string, v: number) => { const l = SINCE_LABEL[k]; return `${v} ${l ? l[v === 1 ? 0 : 1] : k}`; };
   const run = async () => {
     try { const r = await brief.mutateAsync({ context, sessionId }); setText(r.brief); } catch (e: any) { toast.error(e?.message || "Could not make the brief"); }
   };
@@ -252,7 +260,7 @@ function Attention({ o, memberId, context, sessionId }: { o: any; memberId: stri
         {!since ? <p className="text-[12px] text-[#a0a0a0]">First call with this member.</p> : (
           <p className="text-[12px] text-[#e5e5e5]">
             {fmtDate(since.since, "d MMM")}:{" "}
-            {Object.keys(since.counts).length === 0 ? "no activity since." : Object.entries(since.counts).map(([k, v]) => `${v} ${SINCE_LABEL[k] ?? k}`).join(", ")}
+            {Object.keys(since.counts).length === 0 ? "no activity since." : Object.entries(since.counts).map(([k, v]) => sinceLabel(k, Number(v))).join(", ")}
           </p>
         )}
       </div>
