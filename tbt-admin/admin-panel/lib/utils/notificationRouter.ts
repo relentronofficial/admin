@@ -56,6 +56,10 @@ export function resolveNotificationRoute(notification: {
     case "support_call_booked":
       return "/support-calls";
 
+    // Trym → ZRM course unlock webhook: a payment that wasn't unlocked automatically.
+    case "trym_zrm_payment":
+      return m.paymentId ? `/zrm-workshop?tab=trym&open=${m.paymentId}` : "/zrm-workshop?tab=trym";
+
     case "support_call_missed":
     case "support_call_usage":
       return "/support-calls?view=history";

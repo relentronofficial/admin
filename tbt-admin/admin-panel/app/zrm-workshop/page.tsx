@@ -17,6 +17,7 @@ import {
   useSaveZrmSalesPage, useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
   type ZrmBonusVideo, type ZrmDay, type ZrmRun, type ZrmRunInput,
 } from "@/lib/hooks/useZrm";
+import { TrymPaymentsTab } from "@/components/zrm/TrymPaymentsTab";
 
 const labelCls = "block text-[11px] font-bold uppercase tracking-widest text-[#a0a0a0] font-rajdhani mb-1";
 const inputCls = "w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626]";
@@ -771,8 +772,20 @@ function SalesPageCard() {
   );
 }
 
+type ZrmTab = "runs" | "attendance" | "trym";
+
 export default function ZrmWorkshopPage() {
-  const [tab, setTab] = useState<"runs" | "attendance">("runs");
+  const [tab, setTab] = useState<ZrmTab>("runs");
+  const [openPayment, setOpenPayment] = useState<string | null>(null);
+  // ?tab=trym&open=<paymentId> — from the admin bell ("Trym payment needs attention").
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("tab");
+    if (t === "trym" || t === "attendance" || t === "runs") setTab(t);
+    const open = q.get("open");
+    if (open) setOpenPayment(open);
+    if (t || open) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   return (
     <DashboardLayout>
       <WorkspaceHeader
@@ -784,12 +797,16 @@ export default function ZrmWorkshopPage() {
       <SalesPageCard />
       <div className="mb-5">
         <FilterTabs
-          options={[{ key: "runs", label: "Workshop & videos" }, { key: "attendance", label: "Attendance" }]}
+          options={[
+            { key: "runs", label: "Workshop & videos" }, { key: "attendance", label: "Attendance" },
+            { key: "trym", label: "Trym payments" },
+          ]}
           value={tab}
-          onChange={(k) => setTab(k as "runs" | "attendance")}
+          onChange={(k) => setTab(k as ZrmTab)}
         />
       </div>
-      {tab === "runs" ? <RunsTab /> : <AttendanceTab />}
+      {tab === "runs" ? <RunsTab /> : tab === "attendance" ? <AttendanceTab />
+        : <TrymPaymentsTab openId={openPayment} onOpenChange={setOpenPayment} />}
     </DashboardLayout>
   );
 }

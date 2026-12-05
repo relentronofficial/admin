@@ -197,3 +197,127 @@ export const useSaveZrmSalesPage = () => {
     onSuccess: () => void qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
   });
 };
+
+// ── Trym payments (Trym → ZRM course unlock webhook) ─────────────────────────
+// Backend: /api/home/admin/zrm/trym/* (modules/home/trymAdmin.controller.ts).
+
+export type TrymPaymentStatus = "granted" | "pending" | "held_product";
+
+export interface TrymPayment {
+  id: string;
+  transactionId: string | null;
+  orderId: string | null;
+  contactId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phoneRaw: string | null;
+  phone: string | null;
+  productName: string | null;
+  productOk: boolean;
+  amount: number | null;
+  amountRaw: string | null;
+  currency: string | null;
+  paidAt: string;
+  paidAtRaw: string | null;
+  receivedAt: string;
+  status: TrymPaymentStatus;
+  needsReview: boolean;
+  warnings: string[];
+  member: { id: string; name: string | null; code: string | null } | null;
+  grantedAt: string | null;
+  grantedByName: string | null;
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+  adminNote: string | null;
+  /** Detail only: exactly what Trym sent. */
+  raw?: unknown;
+}
+
+export interface TrymSummary {
+  total: number;
+  granted: number;
+  pending: number;
+  heldProduct: number;
+  needsReview: number;
+  today: number;
+  amountTotal: number;
+  lastReceivedAt: string | null;
+}
+
+export interface TrymPaymentFilters {
+  status?: TrymPaymentStatus;
+  review?: boolean;
+  search?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface TrymRejection {
+  id: string;
+  receivedAt: string;
+  reason: string;
+  detail: string | null;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+const TRYM_KEY = ["zrm", "trym"];
+
+export const useTrymPayments = (f: TrymPaymentFilters) =>
+  useQuery({
+    queryKey: [...TRYM_KEY, "payments", f],
+    queryFn: async () => {
+      const q = new URLSearchParams();
+      if (f.status) q.set("status", f.status);
+      if (f.review) q.set("review", "1");
+      if (f.search) q.set("search", f.search);
+      if (f.from) q.set("from", f.from);
+      if (f.to) q.set("to", f.to);
+      q.set("page", String(f.page ?? 1));
+      q.set("limit", String(f.limit ?? 25));
+      return (await apiClient.get(`${BASE}/trym/payments?${q}`)) as unknown as {
+        data: TrymPayment[];
+        meta: { total: number; page: number; limit: number; totalPages: number; summary: TrymSummary };
+      };
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+
+export const useTrymPayment = (id: string | null) =>
+  useQuery({
+    queryKey: [...TRYM_KEY, "payment", id],
+    enabled: !!id,
+    queryFn: async () => ((await apiClient.get(`${BASE}/trym/payments/${id}`)) as unknown as { data: TrymPayment }).data,
+  });
+
+export const useTrymRejections = (enabled: boolean) =>
+  useQuery({
+    queryKey: [...TRYM_KEY, "rejections"],
+    enabled,
+    queryFn: async () =>
+      (await apiClient.get(`${BASE}/trym/rejections?limit=50`)) as unknown as { data: TrymRejection[]; meta: { last24h: number } },
+    refetchInterval: 60_000,
+  });
+
+const useTrymMutation = <V,>(fn: (v: V) => Promise<unknown>) => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: TRYM_KEY }) });
+};
+
+/** Unlock the ZRM course for a chosen member from this payment. */
+export const useGrantTrymPayment = () =>
+  useTrymMutation(({ id, memberId }: { id: string; memberId: string }) =>
+    apiClient.post(`${BASE}/trym/payments/${id}/grant`, { memberId }));
+
+/** Try email → phone → Trym contact id again. */
+export const useRematchTrymPayment = () =>
+  useTrymMutation(async (id: string) =>
+    ((await apiClient.post(`${BASE}/trym/payments/${id}/rematch`)) as unknown as { data: { matched: boolean } }).data);
+
+export const useReviewTrymPayment = () =>
+  useTrymMutation(({ id, note }: { id: string; note?: string }) =>
+    apiClient.post(`${BASE}/trym/payments/${id}/review`, { note: note || null }));
