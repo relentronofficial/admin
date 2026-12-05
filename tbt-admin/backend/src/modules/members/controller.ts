@@ -28,6 +28,7 @@ import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { istWeekStart } from '../../lib/weeklyReportGate.js';
 import { buildMemberAnalyticsCountQuery, buildMemberAnalyticsQuery, parseMemberAnalyticsFilters } from '../../lib/memberAnalyticsQuery.js';
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
+import { claimTrymZrmFor } from '../pub/trymZrm.js';
 
 // ── Daily Time Spent (admin view) ─────────────────────────────────────────────
 // GET /api/members/:id/daily-activity?days=30  (Clerk admin auth via route hook)
@@ -540,6 +541,8 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
     // Admin-created members skip the onboarding form → free courses unlock now.
     void grantFreeCoursesToApprovedMembers(request.server.prisma, { memberId: member.id })
       .catch((err) => request.log.error({ err, memberId: member.id }, 'free course grant on create failed'));
+    // A ZRM course already paid on Trym with this email/phone unlocks now.
+    void claimTrymZrmFor(request.server, member.id);
 
     return reply.status(201).send({ success: true, data: member, error: null });
   } catch (err: any) {
@@ -804,6 +807,7 @@ export async function updateMemberHandler(request: FastifyRequest, reply: Fastif
     // A member made active again (or otherwise now eligible) → free courses unlock.
     void grantFreeCoursesToApprovedMembers(request.server.prisma, { memberId: id })
       .catch((err) => request.log.error({ err, memberId: id }, 'free course grant on update failed'));
+    void claimTrymZrmFor(request.server, id);
 
     return reply.send({ success: true, data: { ...member, ...responseExtra }, meta: { previousBatchProgressDays }, error: null });
   } catch (err: any) {

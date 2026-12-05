@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { pubSiteConfigHandler, pubNavItemsHandler, pubUiStringsHandler, pubMemberSyncHandler, livekitWebhookHandler, pubSessionCheckHandler, pubHomeHeroHandler, pubHomeSectionsHandler, pubCourseCertVerifyHandler, pubLegalPageHandler, pubEbookPreviewHandler, whatsappIntakeHandler, pubCourseFaqsHandler, pubModuleFaqsHandler } from './controller.js';
+import { trymZrmPaymentHandler } from './trymZrm.js';
 
 export async function pubRoutes(fastify: FastifyInstance) {
   fastify.get('/config/site', pubSiteConfigHandler);
@@ -17,6 +18,8 @@ export async function pubRoutes(fastify: FastifyInstance) {
     done(null, body);
   });
   fastify.post('/workshops/livekit/webhook', livekitWebhookHandler);
+  // Trym → ZRM course unlock (X-TBT-Secret; lib/trymZrm.ts)
+  fastify.post('/trym/zrm-payment', trymZrmPaymentHandler);
 
   fastify.get('/certificates/course/:certId', pubCourseCertVerifyHandler);
   fastify.get('/ebooks/:slug', pubEbookPreviewHandler);

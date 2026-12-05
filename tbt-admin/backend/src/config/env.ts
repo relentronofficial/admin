@@ -69,6 +69,9 @@ const envSchema = z.object({
   WABA_TEMPLATE_LANGUAGE: z.string().default('en'),
   WABA_API_BASE_URL: z.string().url().default('https://graph.facebook.com/v21.0'),
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal('')),
+  // Trym 'ZRM payment → unlock course' webhook (POST /api/pub/trym/zrm-payment) — X-TBT-Secret value.
+  // Unset → the webhook rejects every call (401).
+  TRYM_ZRM_SECRET: z.string().optional().or(z.literal('')),
   // Admin Assistant (/api/admin-assistant); off without it. Set from Secret Manager in ci-cd.yml.
   OPENROUTER_API_KEY: z.string().optional().or(z.literal('')),
   CRON_SECRET: z.string().optional().or(z.literal('')),
