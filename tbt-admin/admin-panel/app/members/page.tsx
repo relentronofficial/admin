@@ -32,7 +32,8 @@ import {
   Trophy,
   MessageSquare,
   UploadCloud,
-  Camera
+  Camera,
+  UserCheck
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -647,6 +648,7 @@ export default function MembersListPage() {
                   <tr className="bg-[#1a1a1a] border-b border-[#2a2a2a]">
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Member Profile</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Member ID</th>
+                    <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Account Manager</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani text-center">Status</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Plan</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani text-right">Joined Date</th>
@@ -682,6 +684,18 @@ export default function MembersListPage() {
                         <span className="font-rajdhani font-bold text-[12px] tracking-[1px] text-[#a0a0a0] bg-[#1a1a1a] px-2 py-1 rounded border border-[#333]">
                           {member.memberId}
                         </span>
+                      </td>
+                      <td className="px-6 py-4" data-testid="member-account-manager">
+                        {member.accountManager?.fullName ? (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <UserCheck size={13} className="text-[#a0a0a0] shrink-0" />
+                            <span className="text-[12.5px] text-[#e0e0e0] font-medium truncate max-w-[160px]" title={member.accountManager.fullName}>
+                              {member.accountManager.fullName}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#666] italic">Unassigned</span>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-center">
                         <div className={cn(
