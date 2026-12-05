@@ -537,6 +537,10 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
       metadata: { memberId: member.id },
     });
 
+    // Admin-created members skip the onboarding form → free courses unlock now.
+    void grantFreeCoursesToApprovedMembers(request.server.prisma, { memberId: member.id })
+      .catch((err) => request.log.error({ err, memberId: member.id }, 'free course grant on create failed'));
+
     return reply.status(201).send({ success: true, data: member, error: null });
   } catch (err: any) {
     if (err.name === 'ZodError') {
@@ -797,6 +801,10 @@ export async function updateMemberHandler(request: FastifyRequest, reply: Fastif
     if (businessCategories !== undefined) {
       responseExtra.businessCategories = Array.isArray(businessCategories) ? businessCategories : [];
     }
+    // A member made active again (or otherwise now eligible) → free courses unlock.
+    void grantFreeCoursesToApprovedMembers(request.server.prisma, { memberId: id })
+      .catch((err) => request.log.error({ err, memberId: id }, 'free course grant on update failed'));
+
     return reply.send({ success: true, data: { ...member, ...responseExtra }, meta: { previousBatchProgressDays }, error: null });
   } catch (err: any) {
     if (err.name === 'ZodError') {

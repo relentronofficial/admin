@@ -2,12 +2,16 @@
 //
 // A course with `courses.free_for_approved_members = true` (raw SQL column,
 // startup DDL in plugins/prisma.ts; admin toggle on the course form) is
-// unlocked — lifetime CourseAccess, no payment — for every member who filled
-// the onboarding form and was approved by an admin: `onboarding_completed = true`
-// AND `verification_status = 'verified'` (both set only by approveMemberHandler).
+// unlocked — lifetime CourseAccess, no payment — for every member an admin let in:
+//   - filled the onboarding form and was approved (`onboarding_completed = true`
+//     AND `verification_status = 'verified'`, both set by approveMemberHandler), or
+//   - is active (`status = 'active'`): admin-created members never fill the form,
+//     and a self-signed-up member stays 'pending' until an admin approves them.
+// Never a rejected member.
 //
 // Granted:
 //   - when an admin approves a member      → grantFreeCoursesToApprovedMembers(prisma, { memberId })
+//   - when an admin creates or edits one   → same (e.g. a member made active again)
 //   - when an admin switches a course on   → grantFreeCoursesToApprovedMembers(prisma, { courseId })
 //   - at every server start (backfill)     → grantFreeCoursesToApprovedMembers(prisma)
 //
@@ -33,12 +37,14 @@ export interface FreeCourseScope {
   courseId?: string;
 }
 
-/** The member is eligible: filled the onboarding form and an admin approved it. */
-export function isApprovedOnboardedMember(m: {
+/** The member is eligible: approved after onboarding, or active (admin let them in); never rejected. */
+export function isEligibleForFreeCourses(m: {
+  status?: string | null;
   onboardingCompleted?: boolean | null;
   verificationStatus?: string | null;
 }): boolean {
-  return m.onboardingCompleted === true && m.verificationStatus === 'verified';
+  if (m.verificationStatus === 'rejected') return false;
+  return (m.onboardingCompleted === true && m.verificationStatus === 'verified') || m.status === 'active';
 }
 
 /** One INSERT … SELECT that grants every missing (member, course) pair in scope. */
@@ -46,8 +52,8 @@ export function buildFreeCourseGrantSql(scope: FreeCourseScope = {}): { sql: str
   const params: string[] = [FREE_COURSE_NOTE];
   const where = [
     `c.free_for_approved_members = TRUE`,
-    `m.onboarding_completed = TRUE`,
-    `m.verification_status = 'verified'`,
+    `m.verification_status <> 'rejected'`,
+    `((m.onboarding_completed = TRUE AND m.verification_status = 'verified') OR m.status = 'active')`,
   ];
   if (scope.memberId) {
     if (!UUID_RE.test(scope.memberId)) throw new Error('invalid memberId');
