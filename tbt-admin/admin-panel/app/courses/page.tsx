@@ -74,6 +74,7 @@ const EMPTY_COURSE = {
   bundlePrice: "",
   allAccessPrice: "",
   originalPrice: "",
+  freeForApprovedMembers: false,
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const secsToTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -266,6 +267,7 @@ export default function CoursesPage() {
       bundlePrice: c.bundlePrice != null ? String(c.bundlePrice) : "",
       allAccessPrice: c.allAccessPrice != null ? String(c.allAccessPrice) : "",
       originalPrice: c.originalPrice != null ? String(c.originalPrice) : "",
+      freeForApprovedMembers: c.freeForApprovedMembers === true,
     });
     setEditingCourse(c); setShowCourseForm(true);
   };
@@ -299,6 +301,7 @@ export default function CoursesPage() {
     payload.bundlePrice = (courseForm as any).bundlePrice !== "" ? Number((courseForm as any).bundlePrice) : null;
     payload.allAccessPrice = (courseForm as any).allAccessPrice !== "" ? Number((courseForm as any).allAccessPrice) : null;
     payload.originalPrice = (courseForm as any).originalPrice !== "" ? Number((courseForm as any).originalPrice) : null;
+    payload.freeForApprovedMembers = !!courseForm.freeForApprovedMembers;
     try {
       if (editingCourse) {
         const updated = await updateCourse.mutateAsync({ id: editingCourse.id, data: payload });
@@ -693,6 +696,22 @@ export default function CoursesPage() {
                   <input value={courseForm.paymentLinkUrl} onChange={e => setCourseField("paymentLinkUrl", e.target.value)} placeholder="https://tamilbusinesstribe.com/pay/..."
                     className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-3 text-white outline-none focus:border-[#dc2626] text-sm" />
                   <p className="text-[10px] text-[#555] mt-1 font-rajdhani">Members will be redirected here when they click "Buy Now". Leave blank to use the default site.</p>
+                </div>
+                <div className="mt-3">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={courseForm.freeForApprovedMembers}
+                      onChange={(e) => setCourseField("freeForApprovedMembers", e.target.checked)}
+                      className="w-4 h-4 accent-[#dc2626]"
+                    />
+                    <span className="text-[11px] font-bold text-[#f0f0f0] uppercase tracking-widest font-rajdhani">
+                      Free for approved members
+                    </span>
+                  </label>
+                  <p className="text-[10px] text-[#666] mt-1 leading-snug">
+                    Members who filled the onboarding form and were approved get lifetime access without paying — on approval, and right away for members already approved. Turning this off later does not remove access already given.
+                  </p>
                 </div>
               </div>
 

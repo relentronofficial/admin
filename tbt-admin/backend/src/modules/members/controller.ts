@@ -27,6 +27,7 @@ import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 
 import { istWeekStart } from '../../lib/weeklyReportGate.js';
 import { buildMemberAnalyticsCountQuery, buildMemberAnalyticsQuery, parseMemberAnalyticsFilters } from '../../lib/memberAnalyticsQuery.js';
+import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 
 // ── Daily Time Spent (admin view) ─────────────────────────────────────────────
 // GET /api/members/:id/daily-activity?days=30  (Clerk admin auth via route hook)
@@ -1871,6 +1872,12 @@ export async function approveMemberHandler(request: FastifyRequest, reply: Fasti
         },
       });
     }
+
+    // Approved after onboarding → courses marked "free for approved members"
+    // (Canva, CapCut, Google My Business …) unlock without payment.
+    await grantFreeCoursesToApprovedMembers(request.server.prisma, { memberId: id })
+      .then(() => invalidateCache(request.server.redis ?? null, `courses:personalization:v3:${id}`))
+      .catch((err) => request.log.error({ err, memberId: id }, 'free course grant on approval failed'));
 
     void invalidateCache(request.server.redis ?? null, `me:${id}`);
     request.server.io.to('admin').emit('admin:member_approved', { memberId: id });
