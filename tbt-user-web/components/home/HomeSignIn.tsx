@@ -12,8 +12,7 @@ import {
 } from "@/components/auth/PhoneInput";
 import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
 import { homeService, type HomePerson } from "@/lib/api/services/home.service";
-import { aboutLine, EMPTY_FORM, pageErrors, questions, readUtm, toAnswers, type HomeForm, type Question } from "./homeProfile";
-import { MemberCard } from "./MemberCard";
+import { EMPTY_FORM, pageErrors, questions, readUtm, toAnswers, type HomeForm, type Question } from "./homeProfile";
 import css from "./homeLogin.module.css";
 
 type Step = "phone" | "code" | "about" | "more";
@@ -315,23 +314,12 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const asking = step === "about" || step === "more";
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:py-0 lg:min-h-[calc(100vh-76px)] flex items-center">
-      <div className="w-full grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
-        <div className={`flex-col gap-10 lg:flex min-w-0 ${asking ? "flex" : "hidden"} ${css.side}`}>
-          <p className="hidden lg:block text-[56px] leading-[1.02] font-black tracking-[-0.03em] text-balance">
-            <span className={css.headline}>Your business has a </span>
-            <span className={css.accentWord}>tribe.</span>
-          </p>
-          <div className={css.cardFloat}>
-            <MemberCard name={form.fullName} line={aboutLine(form)} place={[form.city, form.state].filter(Boolean).join(", ")} />
-          </div>
-        </div>
-
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:min-h-[calc(100vh-76px)] flex items-center justify-center">
         <form
           ref={formRef}
           onSubmit={submit}
           noValidate
-          className={`w-full max-w-[460px] mx-auto lg:mx-0 lg:justify-self-end p-6 sm:p-9 ${css.card}`}
+          className={`w-full max-w-[460px] mx-auto p-6 sm:p-9 ${css.card}`}
         >
           {/* Step progress: phone, code, then the two question pages */}
           <div aria-hidden className={`${css.progress} mb-7`}>
@@ -445,7 +433,6 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
           </div>
           </div>
         </form>
-      </div>
     </div>
   );
 }

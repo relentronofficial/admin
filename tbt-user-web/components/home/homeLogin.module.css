@@ -174,34 +174,6 @@
   animation: spin 0.7s linear infinite;
 }
 
-/* Left column */
-.headline {
-  background: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0.62) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.accentWord {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--color-accent, #c70000) 70%, #fff),
-    var(--color-accent, #c70000)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.side {
-  animation: rise 0.8s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.cardFloat {
-  animation: float 7s ease-in-out infinite;
-  filter: drop-shadow(0 30px 50px rgba(0, 0, 0, 0.6));
-}
-
 @keyframes rise {
   from {
     opacity: 0;
@@ -226,16 +198,6 @@
   }
 }
 
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-1.5deg);
-  }
-  50% {
-    transform: translateY(-10px) rotate(-0.5deg);
-  }
-}
-
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -245,8 +207,6 @@
 @media (prefers-reduced-motion: reduce) {
   .card,
   .step,
-  .side,
-  .cardFloat,
   .spinner {
     animation: none;
   }
