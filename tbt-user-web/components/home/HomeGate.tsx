@@ -10,6 +10,8 @@ import css from "./homeLogin.module.css";
 
 /** Where everyone goes once signed in: the course list (the ZRM workshop is one of the courses). */
 export const AFTER_SIGN_IN = "/courses";
+/** Mentorship (batch) members go straight to the full app, where the mentorship courses are. */
+export const MENTORSHIP_HOME = "/mentorship";
 
 /**
  * /home is the login page: mobile number, code, then the questions. Once they
@@ -22,23 +24,27 @@ export function HomeGate() {
   const [person, setPerson] = useState<HomePerson | null>(null);
   const [error, setError] = useState("");
 
-  const leave = useCallback(() => {
-    setState("leaving");
-    router.replace(AFTER_SIGN_IN);
-  }, [router]);
+  const leave = useCallback(
+    (to: string) => {
+      setState("leaving");
+      router.replace(to);
+    },
+    [router],
+  );
 
   /** Signed in with the questions answered: start the member session if needed, then go. */
   const enter = useCallback(
     async (p: HomePerson) => {
       setPerson(p);
       setError("");
-      if (!p.profile) {
+      // Mentorship members skip the questions; everyone else answers them first.
+      if (!p.profile && !p.mentorship) {
         setState("ready");
         return;
       }
       try {
         const started = p.memberSession ?? (await homeService.enter()).memberSession;
-        if (started) return leave();
+        if (started) return leave(p.mentorship ? MENTORSHIP_HOME : AFTER_SIGN_IN);
         setError("We could not open your account. Please contact support.");
       } catch (e) {
         setError((e as Error).message);
@@ -104,7 +110,7 @@ export function HomeGate() {
               Try again
             </button>
           </div>
-        ) : person?.profile ? (
+        ) : person?.profile || person?.mentorship ? (
           <div className="pt-[30vh] px-4 text-center">
             <button
               type="button"

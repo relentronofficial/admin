@@ -251,6 +251,23 @@ describe('/api/home sign-in', () => {
     expect(memberSession.started).toEqual(['m2', 'm2']);
   });
 
+  it('marks a member with a mentorship batch, signs them in to the platform, and never creates an account', async () => {
+    members = [{ id: 'm3', phone: PHONE, status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, firstName: 'Batch', batchId: 'b1' }];
+    const r = await signIn();
+    expect(r.body.data).toMatchObject({ mentorship: true, profile: null, memberSession: true });
+    expect(memberSession.started).toEqual(['m3']);
+    expect(memberWrites).toBe(0);
+    expect((await call('GET', '/me', undefined, r.cookie)).body.data.mentorship).toBe(true);
+  });
+
+  it('does not mark a member without a batch, or a new person, as mentorship', async () => {
+    members = [{ id: 'm1', phone: PHONE, status: 'active', firstName: 'Arun', batchId: null }];
+    expect((await signIn()).body.data.mentorship).toBe(false);
+    members = [];
+    kv.clear();
+    expect((await signIn()).body.data.mentorship).toBe(false);
+  });
+
   it('asks again someone who signed up before the questions existed', async () => {
     signups.set(PHONE, { fullName: 'Old Name', city: 'Salem', email: null, path: 'CoachX', answered: false });
     const r = await signIn();

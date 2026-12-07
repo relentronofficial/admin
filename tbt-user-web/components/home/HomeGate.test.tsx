@@ -254,6 +254,24 @@ describe("/home is the login page", () => {
     expect(router.replace).toHaveBeenCalledWith("/courses");
   });
 
+  it("sends a mentorship (batch) member straight to /mentorship without the questions", async () => {
+    home.verify.mockResolvedValue({ ...newPerson, isMember: true, mentorship: true, memberSession: true });
+    await toCode();
+    type("6-digit code", "123456");
+    press("Continue");
+    await screen.findByText("Opening your courses…");
+    expect(screen.queryByText("Help Us To Understand You Better")).toBeNull();
+    expect(router.replace).toHaveBeenCalledWith("/mentorship");
+  });
+
+  it("sends a mentorship member already signed in on /home straight to /mentorship", async () => {
+    home.me.mockResolvedValue({ ...newPerson, isMember: true, mentorship: true });
+    render(<HomeGate />);
+    await screen.findByText("Opening your courses…");
+    expect(home.enter).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith("/mentorship");
+  });
+
   it("says so when the account could not be opened, and can sign out", async () => {
     home.me.mockResolvedValue({ phone: PHONE, isMember: false, profile, details: {} });
     home.enter.mockResolvedValue({ memberSession: false });

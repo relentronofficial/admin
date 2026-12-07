@@ -8,7 +8,7 @@ import { normalizePhone, phoneLookupVariants } from '../../lib/phoneNumber.js';
 import { aboutSchema, cleanSurvey, cleanUtm, type HomeAbout, type HomeSurvey } from '../../lib/homeSurvey.js';
 import { checkRateLimit } from '../../lib/rateLimit.js';
 import { sendOtpWhatsapp } from '../../lib/whatsapp.js';
-import { isPlatformMember } from '../../lib/homeMember.js';
+import { isMentorshipMember, isPlatformMember } from '../../lib/homeMember.js';
 import { endMemberSessionFromHome, startMemberSessionFromHome } from '../user-auth/controller.js';
 
 export const HOME_COOKIE = 'tbt_home';
@@ -70,7 +70,7 @@ async function memberByPhone(prisma: any, phone: string) {
     where: { phone: { in: phoneLookupVariants(phone) }, deletedAt: null },
     select: {
       id: true, status: true, firstName: true, lastName: true, businessName: true, state: true, city: true,
-      verificationStatus: true, onboardingSubmittedAt: true,
+      verificationStatus: true, onboardingSubmittedAt: true, batchId: true,
     },
   });
 }
@@ -92,7 +92,7 @@ async function saveSignup(
 
 type Person =
   | { blocked: string }
-  | { phone: string; isMember: boolean; profile: Profile | null; details: Partial<HomeAbout> };
+  | { phone: string; isMember: boolean; mentorship: boolean; profile: Profile | null; details: Partial<HomeAbout> };
 
 /**
  * Who this phone is to /home. `profile` is set once the questions are answered.
@@ -110,7 +110,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
   ))[0];
   if (saved?.answered) {
     const { answered: _answered, ...profile } = saved;
-    return { phone, isMember: isPlatformMember(member), profile, details: {} };
+    return { phone, isMember: isPlatformMember(member), mentorship: isMentorshipMember(member), profile, details: {} };
   }
   const clean = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').slice(0, 100);
   const details = {
@@ -119,7 +119,7 @@ async function loadPerson(prisma: any, phone: string): Promise<Person> {
     state: clean(saved?.state) || clean(member?.state),
     city: clean(saved?.city) || clean(member?.city),
   };
-  return { phone, isMember: isPlatformMember(member), profile: null, details };
+  return { phone, isMember: isPlatformMember(member), mentorship: isMentorshipMember(member), profile: null, details };
 }
 
 const blockedMessage = (status: string) => `Account is ${status}. Please contact admin.`;

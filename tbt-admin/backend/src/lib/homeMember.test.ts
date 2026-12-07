@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCourseOnlyMember, isPlatformMember } from './homeMember.js';
+import { isCourseOnlyMember, isMentorshipMember, isPlatformMember } from './homeMember.js';
 
 describe('isPlatformMember', () => {
   it('counts approved members, also older ones who never submitted the form', () => {
@@ -28,9 +28,21 @@ describe('isCourseOnlyMember', () => {
     expect(isCourseOnlyMember({ ...fresh, status: 'active', signupSource: 'home' })).toBe(false);
     expect(isCourseOnlyMember({ ...fresh, verificationStatus: 'under_review', signupSource: 'home' })).toBe(false);
   });
+  it('is false for a /home account an admin put in a mentorship batch', () => {
+    expect(isCourseOnlyMember({ ...fresh, signupSource: 'home', batchId: 'b1' })).toBe(false);
+  });
   it('is false for every other account, and for nobody', () => {
     expect(isCourseOnlyMember({ ...fresh, signupSource: null })).toBe(false);
     expect(isCourseOnlyMember({ ...fresh })).toBe(false);
     expect(isCourseOnlyMember(null)).toBe(false);
+  });
+});
+
+describe('isMentorshipMember', () => {
+  it('is true only when the member has a batch', () => {
+    expect(isMentorshipMember({ batchId: 'b1' })).toBe(true);
+    expect(isMentorshipMember({ batchId: null })).toBe(false);
+    expect(isMentorshipMember({})).toBe(false);
+    expect(isMentorshipMember(null)).toBe(false);
   });
 });
