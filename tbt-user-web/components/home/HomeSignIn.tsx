@@ -303,7 +303,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
     more: "A little more about you",
   }[step];
   const intro = {
-    phone: "We will send you a 6-digit code on WhatsApp or SMS. Members get Home, Mentorship and Courses.",
+    phone: "We will send you a 6-digit code on WhatsApp.",
     code: `We sent a 6-digit code to ${formatPhoneInternational(phone)}.`,
     about: "Page 1 of 2. Your WhatsApp number is the one you signed in with.",
     more: "Page 2 of 2.",
