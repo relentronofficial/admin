@@ -14,17 +14,17 @@ import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
 import { homeService, type HomePerson } from "@/lib/api/services/home.service";
 import { aboutLine, EMPTY_FORM, pageErrors, questions, readUtm, toAnswers, type HomeForm, type Question } from "./homeProfile";
 import { MemberCard } from "./MemberCard";
+import css from "./homeLogin.module.css";
 
 type Step = "phone" | "code" | "about" | "more";
 const OTHER_CITY = "__other__";
 const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const RESEND_SECONDS = 60;
 
-const FIELD =
-  "w-full h-12 rounded-lg border bg-white/[0.06] px-4 text-[16px] text-white placeholder-white/50 outline-none focus:border-white/70 disabled:opacity-50";
+const FIELD = `w-full h-[52px] rounded-xl border bg-white/[0.04] px-4 text-[16px] text-white placeholder-white/40 outline-none disabled:opacity-50 ${css.input}`;
 
-const TEXTAREA =
-  "w-full min-h-28 rounded-lg border bg-white/[0.06] px-4 py-3 text-[16px] text-white placeholder-white/50 outline-none focus:border-white/70";
+const TEXTAREA = `w-full min-h-28 rounded-xl border bg-white/[0.04] px-4 py-3 text-[16px] text-white placeholder-white/40 outline-none ${css.input}`;
+const STEPS: Step[] = ["phone", "code", "about", "more"];
 
 interface FieldA11y {
   id: string;
@@ -47,7 +47,7 @@ function Field({
   const id = useId();
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="block text-[14px] font-bold mb-2">
+      <label htmlFor={id} className="block text-[13px] font-semibold tracking-wide text-white/80 mb-2">
         {label}
         {required && (
           <span aria-hidden className="text-red-300">
@@ -59,7 +59,7 @@ function Field({
         id,
         "aria-invalid": !!error,
         "aria-describedby": error ? `${id}-e` : undefined,
-        className: `${FIELD} ${error ? "border-red-400" : "border-white/20"}`,
+        className: `${FIELD} ${error ? "border-red-400" : "border-white/10"}`,
       })}
       {error && (
         <p id={`${id}-e`} className="mt-1.5 text-[13px] text-red-300">
@@ -277,7 +277,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
             id={a.id}
             aria-invalid={a["aria-invalid"]}
             aria-describedby={a["aria-describedby"]}
-            className={`${TEXTAREA} ${errors[q.key] ? "border-red-400" : "border-white/20"}`}
+            className={`${TEXTAREA} ${errors[q.key] ? "border-red-400" : "border-white/10"}`}
             value={form[q.key]}
             maxLength={1000}
             onChange={(e) => set({ [q.key]: e.target.value })}
@@ -315,24 +315,43 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
   const asking = step === "about" || step === "more";
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 lg:py-14">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
-        <div className={`flex-col gap-8 lg:flex min-w-0 ${asking ? "flex" : "hidden"}`}>
-          <p className="hidden lg:block text-[44px] leading-[1.1] font-black text-balance">Your business has a tribe.</p>
-          <MemberCard name={form.fullName} line={aboutLine(form)} place={[form.city, form.state].filter(Boolean).join(", ")} />
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:py-0 lg:min-h-[calc(100vh-76px)] flex items-center">
+      <div className="w-full grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
+        <div className={`flex-col gap-10 lg:flex min-w-0 ${asking ? "flex" : "hidden"} ${css.side}`}>
+          <p className="hidden lg:block text-[56px] leading-[1.02] font-black tracking-[-0.03em] text-balance">
+            <span className={css.headline}>Your business has a </span>
+            <span className={css.accentWord}>tribe.</span>
+          </p>
+          <div className={css.cardFloat}>
+            <MemberCard name={form.fullName} line={aboutLine(form)} place={[form.city, form.state].filter(Boolean).join(", ")} />
+          </div>
         </div>
 
-        <form ref={formRef} onSubmit={submit} noValidate className="w-full max-w-[440px] lg:justify-self-end">
-          <h1 className="text-[28px] sm:text-[32px] leading-tight font-extrabold text-balance">{heading}</h1>
-          <p className="mt-3 mb-8 text-[15px] leading-relaxed text-white/75">{intro}</p>
+        <form
+          ref={formRef}
+          onSubmit={submit}
+          noValidate
+          className={`w-full max-w-[460px] mx-auto lg:mx-0 lg:justify-self-end p-6 sm:p-9 ${css.card}`}
+        >
+          {/* Step progress: phone, code, then the two question pages */}
+          <div aria-hidden className={`${css.progress} mb-7`}>
+            {STEPS.map((s, i) => (
+              <div key={s} className={css.progressBar} data-on={i <= STEPS.indexOf(step)}>
+                <span />
+              </div>
+            ))}
+          </div>
+          <div key={step} className={css.step}>
+            <h1 className="text-[28px] sm:text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] text-balance">{heading}</h1>
+            <p className="mt-3 mb-8 text-[15px] leading-relaxed text-white/60">{intro}</p>
 
           {step === "phone" && (
             <div>
-              <p className="text-[14px] font-bold mb-2" aria-hidden>
+              <p className="text-[13px] font-semibold tracking-wide text-white/80 mb-2" aria-hidden>
                 Mobile number
               </p>
               <div
-                className={`rounded-lg border bg-white/[0.06] focus-within:border-white/70 [&_input]:!text-[16px] [&_input]:placeholder-white/50 [&_select]:!max-w-[88px] ${errors.phone ? "border-red-400" : "border-white/20"}`}
+                className={`rounded-xl border bg-white/[0.04] min-h-[52px] flex items-center ${css.input} [&>*]:w-full [&_input]:!text-[16px] [&_input]:placeholder-white/40 [&_select]:!max-w-[88px] ${errors.phone ? "border-red-400" : "border-white/10"}`}
               >
                 <PhoneInput
                   value={phone}
@@ -363,7 +382,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
                     setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
                     setErrors({});
                   }}
-                  className={`${a.className} font-mono !text-[22px] tracking-[0.4em]`}
+                  className={`${a.className} font-mono !h-16 text-center !text-[26px] tracking-[0.55em]`}
                 />
               )}
             </Field>
@@ -379,17 +398,23 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="mt-8 w-full min-h-12 rounded-lg px-5 text-[16px] font-bold text-white disabled:opacity-60 hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            style={{ background: "var(--color-accent, #c70000)" }}
+            className={`mt-8 w-full min-h-[52px] rounded-xl px-5 inline-flex items-center justify-center gap-2 text-[16px] font-bold text-white disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${css.primary}`}
           >
+            {busy && <span aria-hidden className={css.spinner} />}
             {label}
+            {!busy && (
+              <span aria-hidden className={css.arrow}>
+                →
+              </span>
+            )}
           </button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-6">
           {step === "code" && (
             <button
               type="button"
               disabled={busy || wait > 0}
               onClick={() => sent && sendCode(sent.phone)}
-              className="mt-3 mr-6 min-h-11 text-[14px] text-white/75 underline underline-offset-4 hover:text-white disabled:no-underline disabled:hover:text-white/75"
+              className="min-h-11 text-[14px] text-white/60 underline decoration-white/25 underline-offset-4 hover:text-white hover:decoration-[var(--color-accent,#c70000)] transition-colors disabled:no-underline disabled:hover:text-white/75"
             >
               {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
             </button>
@@ -402,7 +427,7 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
                 setErrors({});
                 setPage(1);
               }}
-              className="mt-3 mr-6 min-h-11 text-[14px] text-white/75 underline underline-offset-4 hover:text-white"
+              className="min-h-11 text-[14px] text-white/60 underline decoration-white/25 underline-offset-4 hover:text-white hover:decoration-[var(--color-accent,#c70000)] transition-colors"
             >
               Back
             </button>
@@ -412,11 +437,13 @@ export function HomeSignIn({ known, onPerson, onSignOut }: Props) {
               type="button"
               disabled={busy}
               onClick={() => (known ? void run(onSignOut) : go("phone"))}
-              className="mt-3 min-h-11 text-[14px] text-white/75 underline underline-offset-4 hover:text-white"
+              className="min-h-11 text-[14px] text-white/60 underline decoration-white/25 underline-offset-4 hover:text-white hover:decoration-[var(--color-accent,#c70000)] transition-colors"
             >
               Change mobile number
             </button>
           )}
+          </div>
+          </div>
         </form>
       </div>
     </div>
