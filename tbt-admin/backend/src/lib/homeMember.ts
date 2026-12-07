@@ -29,8 +29,20 @@ export function isPlatformMember(m: HomeMemberFacts | null | undefined): boolean
  * it) it is a full member like any other.
  */
 export function isCourseOnlyMember(
-  m: (HomeMemberFacts & { signupSource?: string | null }) | null | undefined,
+  m: (HomeMemberFacts & { signupSource?: string | null; batchId?: string | null }) | null | undefined,
 ): boolean {
   if (!m || m.signupSource !== 'home') return false;
+  if (isMentorshipMember(m)) return false;
   return !isPlatformMember(m);
+}
+
+/**
+ * Enrolled in the mentorship program: an admin assigned the member a batch.
+ * On /home they skip the questions and go straight to the full app
+ * (/mentorship). The usual onboarding gate still applies there: a pending
+ * member who has not filled the onboarding form is sent to it, then waits for
+ * admin approval as before; approved members go straight in.
+ */
+export function isMentorshipMember(m: { batchId?: string | null } | null | undefined): boolean {
+  return !!m?.batchId;
 }

@@ -36,6 +36,8 @@ export interface HomeAnswers extends HomeDetails {
 export interface HomePerson {
   phone: string;
   isMember: boolean;
+  /** Has a mentorship batch: skips the questions and goes straight to /mentorship. */
+  mentorship?: boolean;
   /** Null until the questions are answered. */
   profile: HomeProfile | null;
   /** What we already know, to start the form with. */
