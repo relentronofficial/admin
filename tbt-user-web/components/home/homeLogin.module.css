@@ -1,0 +1,376 @@
+/* /home login page: background and form styling only. */
+
+.page {
+  position: relative;
+  isolation: isolate;
+  overflow-x: hidden;
+  background: #050505;
+}
+
+/* ── Background ─────────────────────────────────────────── */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform;
+}
+
+.glowA {
+  composes: glow;
+  width: 46vmax;
+  height: 46vmax;
+  top: -18vmax;
+  right: -12vmax;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-accent, #c70000) 55%, transparent) 0%,
+    transparent 70%
+  );
+  animation: driftA 22s ease-in-out infinite alternate;
+}
+
+.glowB {
+  composes: glow;
+  width: 38vmax;
+  height: 38vmax;
+  bottom: -20vmax;
+  left: -14vmax;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-accent, #c70000) 30%, transparent) 0%,
+    transparent 70%
+  );
+  animation: driftB 28s ease-in-out infinite alternate;
+}
+
+.glowC {
+  composes: glow;
+  width: 24vmax;
+  height: 24vmax;
+  top: 40%;
+  left: 45%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.07) 0%,
+    transparent 70%
+  );
+  animation: driftA 34s ease-in-out infinite alternate-reverse;
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(
+    ellipse 70% 60% at 50% 40%,
+    #000 20%,
+    transparent 75%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 70% 60% at 50% 40%,
+    #000 20%,
+    transparent 75%
+  );
+}
+
+.grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    transparent 40%,
+    rgba(0, 0, 0, 0.75) 100%
+  );
+}
+
+@keyframes driftA {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-6vmax, 5vmax, 0) scale(1.12);
+  }
+}
+
+@keyframes driftB {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(7vmax, -4vmax, 0) scale(1.08);
+  }
+}
+
+/* ── Header ─────────────────────────────────────────────── */
+.header {
+  background: rgba(10, 10, 10, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* ── Form card ──────────────────────────────────────────── */
+.card {
+  position: relative;
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 22, 22, 0.82) 0%,
+    rgba(10, 10, 10, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    0 30px 80px -20px rgba(0, 0, 0, 0.85),
+    0 0 120px -40px
+      color-mix(in srgb, var(--color-accent, #c70000) 55%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Thin red hairline along the top edge */
+.card::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 24px;
+  right: 24px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent, #c70000),
+    transparent
+  );
+}
+
+.step {
+  animation: stepIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.progress {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 6px;
+}
+
+.progressBar {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.progressBar > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--color-accent, #c70000);
+  transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.progressBar[data-on="true"] > span {
+  width: 100%;
+}
+
+/* Field focus ring */
+.input {
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.input:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.input:focus,
+.input:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--color-accent, #c70000) 80%,
+    #fff
+  ) !important;
+  background-color: rgba(255, 255, 255, 0.075);
+  box-shadow: 0 0 0 4px
+    color-mix(in srgb, var(--color-accent, #c70000) 22%, transparent);
+}
+
+/* Primary button */
+.primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-accent, #c70000) 85%, #fff) 0%,
+    var(--color-accent, #c70000) 45%,
+    color-mix(in srgb, var(--color-accent, #c70000) 75%, #000) 100%
+  );
+  box-shadow:
+    0 10px 30px -10px
+      color-mix(in srgb, var(--color-accent, #c70000) 80%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s,
+    filter 0.2s;
+}
+
+.primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+}
+
+.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow:
+    0 16px 40px -12px
+      color-mix(in srgb, var(--color-accent, #c70000) 90%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.primary:hover:not(:disabled)::after {
+  transform: translateX(120%);
+  transition: transform 0.8s ease;
+}
+
+.primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.arrow {
+  display: inline-block;
+  transition: transform 0.2s;
+}
+
+.primary:hover:not(:disabled) .arrow {
+  transform: translateX(3px);
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.7s linear infinite;
+}
+
+/* Left column */
+.headline {
+  background: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0.62) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.accentWord {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent, #c70000) 70%, #fff),
+    var(--color-accent, #c70000)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.side {
+  animation: rise 0.8s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.cardFloat {
+  animation: float 7s ease-in-out infinite;
+  filter: drop-shadow(0 30px 50px rgba(0, 0, 0, 0.6));
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(-0.5deg);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glowA,
+  .glowB,
+  .glowC,
+  .card,
+  .step,
+  .side,
+  .cardFloat,
+  .spinner {
+    animation: none;
+  }
+  .primary,
+  .primary::after,
+  .arrow,
+  .progressBar > span,
+  .input {
+    transition: none;
+  }
+}
