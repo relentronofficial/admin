@@ -2067,6 +2067,30 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(`
       ALTER TABLE course_sections ADD COLUMN IF NOT EXISTS timer_seconds INT
     `).catch(() => {});
+    // Restrict Access (admin-only): mentorship videos released in monthly sets.
+    // access_set on a chapter = which set it belongs to (NULL = Set 1). See lib/restrictedAccess.ts.
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE course_sections ADD COLUMN IF NOT EXISTS access_set INT
+    `).catch(() => {});
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS member_access_restrictions (
+        member_id  UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        enabled    BOOLEAN NOT NULL DEFAULT false,
+        enabled_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by TEXT
+      )
+    `).catch((err) => { fastify.log.warn({ err }, 'member_access_restrictions CREATE failed'); });
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS member_course_access_sets (
+        member_id       UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        course_id       UUID NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        unlocked_set    INT NOT NULL DEFAULT 1,
+        set_unlocked_at TIMESTAMPTZ,
+        unlocked_by     TEXT,
+        PRIMARY KEY (member_id, course_id)
+      )
+    `).catch((err) => { fastify.log.warn({ err }, 'member_course_access_sets CREATE failed'); });
     // timer_seconds on episodes was added to the parallel block but may have been
     // skipped if the parallel block failed; ensure it exists here too.
     await prisma.$executeRawUnsafe(`

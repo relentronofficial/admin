@@ -110,6 +110,7 @@ import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { handleLifelineWebhookEvent } from './lifelinePurchase.js';
 import { loadProgramVideoProgress } from '../../lib/programVideoProgress.js';
 import { normalizeProofItems, storedProofItems } from '../../lib/taskProofItems.js';
+import { loadSetLockedEpisodeIds } from '../../lib/restrictedAccess.js';
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -1106,6 +1107,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     episodeModuleRows,
     episodeTaskRows,
     moduleAccess,
+    setLockedEpisodeIds,
   ] = await Promise.all([
     prisma.course.findUnique({
       where: { id },
@@ -1170,6 +1172,9 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
        GROUP BY t.course_episode_id`, id,
     ).catch(() => [] as { episode_id: string; task_minutes: number }[]),
     loadMemberModuleAccess(prisma, redis, memberId).catch((): ModuleAccess => ({ restricted: false, selection: null, selectable: [], effective: [], selectionRequired: false, businessTypeDerived: false, entitled: null })),
+    // Restrict Access (admin-only, lib/restrictedAccess.ts): episodes in video sets the
+    // admin has not released to this member yet. Empty for everyone else.
+    loadSetLockedEpisodeIds(prisma as any, memberId, id),
   ]);
 
   if (!course) return fail(reply, 404, 'Course not found');
@@ -1329,7 +1334,10 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
   const lessons = course.courseEpisodes.map((ep) => {
     const prog = ep.progress?.[0];
     const lockState = lockStatesByEpisode.get(ep.id);
-    const isLocked = lockState?.locked ?? false;
+    // A set-locked lesson looks like any other locked lesson to the member; only the
+    // neutral lockReason tells the player to say "not available yet".
+    const setLocked = setLockedEpisodeIds.has(ep.id);
+    const isLocked = (lockState?.locked ?? false) || setLocked;
     // Locked lessons never carry a playable URL. Even if a modified
     // client sends the request, the server returns null — the URL is
     // simply not there to intercept. Combined with the POST-progress
@@ -1388,10 +1396,12 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
       // `watchPercent` drives the per-lesson progress bar without any
       // client-side math.
       locked: isLocked,
-      unlocked: lockState?.unlocked ?? true,
+      unlocked: !setLocked && (lockState?.unlocked ?? true),
+      lockReason: setLocked ? 'not_yet_available' : null,
       // The lesson actually holding this one back (see lessonProgression.ts) — lets the
       // player name it instead of always blaming the lesson listed just above.
       lockedBy: (() => {
+        if (setLocked) return null;
         const blocker = lockState?.blockedByEpisodeId
           ? course.courseEpisodes.find((e) => e.id === lockState.blockedByEpisodeId) : null;
         return blocker ? { id: blocker.id, title: blocker.title } : null;
@@ -1851,7 +1861,7 @@ export async function markLessonCompleteHandler(request: FastifyRequest, reply: 
   // Course config is needed for thresholdFraction and the sequential-unlock
   // guard; the all-episodes + all-progress scan is deferred until this call is
   // about to write a NEW completion (see guard below).
-  const [accessRecord, inMemberModules, episode, courseUnlockCfg, existingProgress] = await Promise.all([
+  const [accessRecord, inMemberModules, episode, courseUnlockCfg, existingProgress, setLockedIds] = await Promise.all([
     getCourseAccessRecord(request.server.prisma as any, request.memberId, courseId),
     isCourseInMemberModules(request, courseId),
     request.server.prisma.courseEpisode.findFirst({
@@ -1866,10 +1876,13 @@ export async function markLessonCompleteHandler(request: FastifyRequest, reply: 
       where: { memberId_episodeId: { memberId: request.memberId, episodeId } },
       select: { completed: true, actualWatchedSecs: true, lastWatchedSecs: true, updatedAt: true },
     }),
+    loadSetLockedEpisodeIds(request.server.prisma as any, request.memberId, courseId),
   ]);
   if (!isAccessValid(accessRecord)) return fail(reply, 403, 'Access required for this course');
   if (!inMemberModules) return fail(reply, 403, MODULE_NOT_SELECTED);
   if (!episode) return fail(reply, 404, 'Episode not found in this course');
+  // Restrict Access: a lesson in a set not yet released to this member (lib/restrictedAccess.ts).
+  if (setLockedIds.has(episodeId)) return fail(reply, 403, 'This lesson is not available yet.');
   const requireSequential = courseUnlockCfg?.requireSequential ?? true;
 
   // Daily Time Spent: a validated progress post with real watched seconds is a
@@ -4725,6 +4738,10 @@ export async function getEpisodePlaybackHandler(request: FastifyRequest, reply: 
     if (!isAccessValid(courseAccessRecord)) return fail(reply, 403, 'Access required for this course');
     if (!(await isCourseInMemberModules(request, courseEp.courseId))) return fail(reply, 403, MODULE_NOT_SELECTED);
     if (await isWeeklyReportLocked(request.server.prisma as any, request.memberId)) return fail(reply, 403, WEEKLY_REPORT_REQUIRED);
+    // Restrict Access: no URL for a lesson in a set not yet released to this member.
+    if ((await loadSetLockedEpisodeIds(request.server.prisma as any, request.memberId!, courseEp.courseId)).has(courseEp.id)) {
+      return fail(reply, 403, 'This lesson is not available yet.');
+    }
 
     const cdn = env.BUNNY_CDN_URL
       ? (env.BUNNY_CDN_URL.startsWith('http') ? env.BUNNY_CDN_URL : `https://${env.BUNNY_CDN_URL}`).replace(/\/$/, '')

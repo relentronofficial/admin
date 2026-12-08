@@ -96,6 +96,7 @@ function lessonAlreadyDone(
  * one listed just above it, e.g. when the sidebar shows a single module or section.
  */
 function lessonLockedMessage(lesson: any): string {
+  if (lesson?.lockReason === "not_yet_available") return "This lesson isn’t available yet.";
   const by = lesson?.lockedBy as { id: string; title: string } | null | undefined;
   return by?.title
     ? `Complete “${by.title}” first to unlock this one.`

@@ -189,3 +189,38 @@ export const useCreateManager = () => {
     },
   });
 };
+
+// ── Restrict Access (admin-only monthly mentorship video sets) ──────────────
+export const useMemberRestrictAccess = (memberId: string) => {
+  return useQuery({
+    queryKey: ['member-restrict-access', memberId],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/api/members/${memberId}/restrict-access`);
+      return res.data;
+    },
+    enabled: !!memberId,
+  });
+};
+
+export const useSetMemberRestrictAccess = (memberId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const res: any = await apiClient.put(`/api/members/${memberId}/restrict-access`, { enabled });
+      return res.data;
+    },
+    onSuccess: (data) => queryClient.setQueryData(['member-restrict-access', memberId], data),
+  });
+};
+
+export const useUnlockNextVideoSet = (memberId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ courseId, fromSet }: { courseId: string; fromSet: number }) => {
+      const res: any = await apiClient.post(`/api/members/${memberId}/restrict-access/courses/${courseId}/unlock-next`, { fromSet });
+      return res.data;
+    },
+    onSuccess: (data) => queryClient.setQueryData(['member-restrict-access', memberId], data),
+    onError: () => queryClient.invalidateQueries({ queryKey: ['member-restrict-access', memberId] }),
+  });
+};

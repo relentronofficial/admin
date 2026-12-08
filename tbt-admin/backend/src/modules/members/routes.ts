@@ -40,6 +40,7 @@ import {
   createFollowUpHandler, updateFollowUpHandler, myFollowUpsHandler, memberBriefHandler,
 } from './overview.controller.js';
 import { adminRevokeMemberSessions } from '../user-auth/controller.js';
+import { getRestrictAccessHandler, setRestrictAccessHandler, unlockNextSetHandler } from './restrictAccess.controller.js';
 
 export async function memberRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', fastify.authenticate);
@@ -66,6 +67,10 @@ export async function memberRoutes(fastify: FastifyInstance) {
   fastify.put('/:id/call-notes', saveCallNoteHandler);
   fastify.post('/:id/follow-ups', createFollowUpHandler);
   fastify.post('/:id/brief', memberBriefHandler);
+  // Restrict Access (admin-only monthly video sets) - lib/restrictedAccess.ts
+  fastify.get('/:id/restrict-access', getRestrictAccessHandler);
+  fastify.put('/:id/restrict-access', setRestrictAccessHandler);
+  fastify.post('/:id/restrict-access/courses/:courseId/unlock-next', unlockNextSetHandler);
 
   fastify.get('/export', exportMembersHandler);
   fastify.get('/', listMembersHandler);
