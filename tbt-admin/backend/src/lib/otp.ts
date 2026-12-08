@@ -83,7 +83,7 @@ export async function checkOtpRateLimit(
 
 // Codes are kept per purpose: a code sent for one scope never verifies in
 // another (a /home code must not sign in to a member account).
-export type OtpScope = 'login' | 'home';
+export type OtpScope = 'login' | 'home' | 'mentorship';
 const otpKey = (phone: string, scope: OtpScope) =>
   scope === 'login' ? `otp:${phoneKey(phone)}` : `otp:${scope}:${phoneKey(phone)}`;
 

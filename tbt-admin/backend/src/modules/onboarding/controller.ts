@@ -8,6 +8,8 @@ import { dropUnsetOnboardingFields, onboardingButtonSchema, onboardingContentSch
 import { env } from '../../config/env.js';
 import { readProfileExtras, writeProfileExtras } from '../../lib/memberProfileExtras.js';
 import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
+import bcrypt from 'bcrypt';
+import { passwordProblem, unlockMentorship } from '../../lib/mentorshipLock.js';
 
 const PROFILE_SELECT = {
   phone: true, email: true,
@@ -32,7 +34,7 @@ export async function getOnboardingHandler(req: FastifyRequest, reply: FastifyRe
       where: { id: memberId },
       select: {
         status: true, verificationStatus: true, onboardingCompleted: true,
-        onboardingSubmittedAt: true, onboardingReviewNote: true,
+        onboardingSubmittedAt: true, onboardingReviewNote: true, passwordHash: true,
         ...PROFILE_SELECT,
       } as any,
     }),
@@ -49,11 +51,13 @@ export async function getOnboardingHandler(req: FastifyRequest, reply: FastifyRe
 
   if (!member) return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
 
-  const { status, verificationStatus, onboardingCompleted, onboardingSubmittedAt, onboardingReviewNote, ...profile } = member as any;
+  const { status, verificationStatus, onboardingCompleted, onboardingSubmittedAt, onboardingReviewNote, passwordHash, ...profile } = member as any;
   return reply.send({
     success: true,
     data: {
       status, verificationStatus, onboardingCompleted, onboardingSubmittedAt, onboardingReviewNote,
+      // Never the hash itself: only whether the "Create your password" step is needed.
+      hasPassword: !!passwordHash,
       profile: { ...profile, ...extras, watchedVideoSteps: extras.watchedVideoSteps ?? [] },
       documents,
     },
@@ -537,4 +541,26 @@ export async function adminUpdateOnboardingButtonHandler(req: FastifyRequest<{ P
 export async function adminDeleteOnboardingButtonHandler(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
   await req.server.prisma.$executeRawUnsafe(`DELETE FROM onboarding_buttons WHERE id = $1::uuid`, req.params.id);
   return reply.send({ success: true, data: null, error: null });
+}
+
+// POST /api/onboarding/password { password } — the "Create your password" step.
+// Only for a member who has no password yet (one set at /signup or /login stays;
+// changing it goes through the WhatsApp-code reset). It is the password the
+// Mentorship prompt asks for (lib/mentorshipLock.ts), so this sign-in is unlocked too.
+export async function setOnboardingPasswordHandler(req: FastifyRequest, reply: FastifyReply) {
+  const memberId = req.memberId!;
+  const password = (req.body as any)?.password;
+  const problem = passwordProblem(password);
+  if (problem) return reply.status(400).send({ success: false, data: null, error: problem });
+  const member = await req.server.prisma.member.findUnique({ where: { id: memberId }, select: { passwordHash: true } as any });
+  if (!member) return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
+  if ((member as any).passwordHash) {
+    return reply.status(409).send({ success: false, data: null, error: 'You already have a password.' });
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  // Only while still unset, so two tabs cannot overwrite each other's choice.
+  const updated = await (req.server.prisma.member as any).updateMany({ where: { id: memberId, passwordHash: null }, data: { passwordHash } });
+  if (!updated.count) return reply.status(409).send({ success: false, data: null, error: 'You already have a password.' });
+  await unlockMentorship(req.server.prisma as any, memberId, req.loginId);
+  return reply.send({ success: true, data: { hasPassword: true }, error: null });
 }

@@ -410,6 +410,7 @@ async function jwtPlugin(fastify: FastifyInstance, _opts: FastifyPluginOptions) 
         return reply.status(403).send({ success: false, data: null, error: `Forbidden: Account is ${cached}` });
       }
       request.memberId = memberId;
+      request.loginId = loginId;
       if (fromApp) noteAppActivity(fastify.prisma as any, memberId);
       return;
     }
@@ -437,6 +438,7 @@ async function jwtPlugin(fastify: FastifyInstance, _opts: FastifyPluginOptions) 
       }
 
       request.memberId = memberId;
+      request.loginId = loginId;
       if (fromApp) noteAppActivity(fastify.prisma as any, memberId);
     } catch (err: any) {
       request.server.log.error({ err: err.message }, 'Member status lookup failed');

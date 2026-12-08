@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCourseOnlyMember, isMentorshipMember, isPlatformMember } from './homeMember.js';
+import { isCourseOnlyMember, isMentorshipMember, isPlatformMember, needsZrmAttendance, zrmAttendedAllDays } from './homeMember.js';
 
 describe('isPlatformMember', () => {
   it('counts approved members, also older ones who never submitted the form', () => {
@@ -20,21 +20,50 @@ describe('isPlatformMember', () => {
 });
 
 describe('isCourseOnlyMember', () => {
-  const fresh = { status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null };
-  it('is true for an account the /home sign-in created that is not yet a platform member', () => {
-    expect(isCourseOnlyMember({ ...fresh, signupSource: 'home' })).toBe(true);
+  const fresh = { status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, signupSource: 'home' };
+  it('is true for an account the /home sign-in created, until something opens Mentorship', () => {
+    expect(isCourseOnlyMember(fresh)).toBe(true);
   });
-  it('is false once that account is approved or submits onboarding', () => {
-    expect(isCourseOnlyMember({ ...fresh, status: 'active', signupSource: 'home' })).toBe(false);
-    expect(isCourseOnlyMember({ ...fresh, verificationStatus: 'under_review', signupSource: 'home' })).toBe(false);
+  it('stays true after the onboarding form is submitted (that alone does not open Mentorship)', () => {
+    expect(isCourseOnlyMember({ ...fresh, verificationStatus: 'under_review', onboardingSubmittedAt: '2026-12-01T00:00:00Z' })).toBe(true);
   });
-  it('is false for a /home account an admin put in a mentorship batch', () => {
-    expect(isCourseOnlyMember({ ...fresh, signupSource: 'home', batchId: 'b1' })).toBe(false);
+  it('is false once they attended all 3 ZRM days, get a batch, or are approved', () => {
+    expect(isCourseOnlyMember({ ...fresh, zrmAttended: true })).toBe(false);
+    expect(isCourseOnlyMember({ ...fresh, batchId: 'b1' })).toBe(false);
+    expect(isCourseOnlyMember({ ...fresh, status: 'active' })).toBe(false);
   });
   it('is false for every other account, and for nobody', () => {
     expect(isCourseOnlyMember({ ...fresh, signupSource: null })).toBe(false);
-    expect(isCourseOnlyMember({ ...fresh })).toBe(false);
+    expect(isCourseOnlyMember({ status: 'pending' })).toBe(false);
     expect(isCourseOnlyMember(null)).toBe(false);
+  });
+});
+
+describe('needsZrmAttendance', () => {
+  it('only asks for /home accounts that nothing else has opened yet', () => {
+    expect(needsZrmAttendance({ signupSource: 'home', status: 'pending', batchId: null })).toBe(true);
+    expect(needsZrmAttendance({ signupSource: 'home', status: 'active' })).toBe(false);
+    expect(needsZrmAttendance({ signupSource: 'home', status: 'pending', batchId: 'b1' })).toBe(false);
+    expect(needsZrmAttendance({ signupSource: null, status: 'pending' })).toBe(false);
+    expect(needsZrmAttendance(null)).toBe(false);
+  });
+});
+
+describe('zrmAttendedAllDays', () => {
+  it('asks the database with every form of the number and the day count', async () => {
+    const calls: any[] = [];
+    const db = { $queryRawUnsafe: async (...a: any[]) => { calls.push(a); return [{ '?column?': 1 }]; } };
+    expect(await zrmAttendedAllDays(db, ['+919876543210', '9876543210'])).toBe(true);
+    expect(calls[0][0]).toContain("p.answer = 'yes' OR p.verified");
+    expect(calls[0][1]).toEqual(['+919876543210', '9876543210']);
+    expect(calls[0][2]).toBe(3);
+  });
+  it('is false with no rows, and without asking when there is no number', async () => {
+    let asked = 0;
+    const db = { $queryRawUnsafe: async () => { asked++; return []; } };
+    expect(await zrmAttendedAllDays(db, ['+919876543210'])).toBe(false);
+    expect(await zrmAttendedAllDays(db, [])).toBe(false);
+    expect(asked).toBe(1);
   });
 });
 

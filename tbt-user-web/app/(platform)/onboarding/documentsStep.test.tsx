@@ -27,6 +27,7 @@ vi.mock("@/lib/hooks/useOnboarding", () => ({
   useUploadOnboardingDocument: () => ({ mutateAsync: hooks.upload, isPending: false }),
   useDeleteOnboardingDocument: () => stable.idle,
   useSubmitOnboarding: () => stable.idle,
+  useSetOnboardingPassword: () => stable.idle,
   usePresignProfilePhoto: () => stable.idle,
   useUploadProfilePhoto: () => stable.idle,
 }));

@@ -1,5 +1,11 @@
 import { FastifyInstance } from 'fastify';
 import {
+  getMentorshipLockHandler,
+  unlockMentorshipHandler,
+  sendMentorshipPasswordCodeHandler,
+  setMentorshipPasswordHandler,
+} from './mentorshipLock.controller.js';
+import {
   getMeHandler,
   updateMeHandler,
   updateAvatarHandler,
@@ -208,6 +214,11 @@ export async function userRoutes(fastify: FastifyInstance) {
   fastify.post('/support-calls/buy', buyExtraSupportCallsHandler);
 
   // ── Mentorship Dashboard ───────────────────────────────────────────────────
+  // Mentorship password prompt for /home sign-ins (lib/mentorshipLock.ts)
+  fastify.get('/mentorship/lock', getMentorshipLockHandler);
+  fastify.post('/mentorship/unlock', unlockMentorshipHandler);
+  fastify.post('/mentorship/password/code', sendMentorshipPasswordCodeHandler);
+  fastify.post('/mentorship/password', setMentorshipPasswordHandler);
   fastify.get('/mentorship/stats',   getMentorshipStatsHandler);
   fastify.get('/mentorship/modules', getMentorshipModulesHandler);
   fastify.put('/mentorship/modules', updateMentorshipModulesHandler);

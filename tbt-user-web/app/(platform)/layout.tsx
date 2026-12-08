@@ -6,6 +6,7 @@ import { MiniPlayer } from "@/components/features/podcasts/MiniPlayer";
 import { AdHost } from "@/components/features/ads/AdHost";
 import { SessionRevocationGuard } from "@/components/guards/SessionRevocationGuard";
 import { NavAccessGuard } from "@/components/guards/NavAccessGuard";
+import { MentorshipLockGate } from "@/components/guards/MentorshipLockGate";
 import { ActivityHeartbeat } from "@/components/guards/ActivityHeartbeat";
 import { OnboardingTour } from "@/components/features/onboarding-tour/OnboardingTour";
 import { WeeklyReportReminder } from "@/components/features/reports/WeeklyReportReminder";
@@ -23,7 +24,7 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
         <SubscriptionGate>
           <NavAccessGuard>
             <div className="max-w-[1440px] mx-auto px-4 md:px-6 py-6 pb-24 lg:pb-6">
-              {children}
+              <MentorshipLockGate>{children}</MentorshipLockGate>
             </div>
           </NavAccessGuard>
         </SubscriptionGate>

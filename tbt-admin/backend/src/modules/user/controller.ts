@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LINK_RESOURCE_TYPE, linkButtonLabel } from '../../lib/resourceUrl.js';
-import { isCourseOnlyMember } from '../../lib/homeMember.js';
+import { isCourseOnlyMember, needsZrmAttendance, zrmAttendedAllDays } from '../../lib/homeMember.js';
+import { phoneLookupVariants } from '../../lib/phoneNumber.js';
 import { env } from '../../config/env.js';
 import { generateBunnyToken } from '../../lib/bunnyToken.js';
 import { bunnyCdnOrigin } from '../../lib/bunny.js';
@@ -385,7 +386,14 @@ export async function getMeHandler(request: FastifyRequest, reply: FastifyReply)
     )
     .then((r) => r[0]?.signup_source ?? null)
     .catch(() => null);
-  const courseOnly = isCourseOnlyMember({ ...(member as any), signupSource });
+  // A /home account opens Mentorship once it attended all 3 ZRM days (or gets a batch / is approved).
+  const zrmAttended = needsZrmAttendance({ ...(member as any), signupSource })
+    ? await zrmAttendedAllDays(request.server.prisma as any, phoneLookupVariants((member as any).phone ?? '')).catch((err) => {
+        request.log.warn({ err }, 'ZRM attendance lookup failed');
+        return false;
+      })
+    : false;
+  const courseOnly = isCourseOnlyMember({ ...(member as any), signupSource, zrmAttended });
 
   // Profile shows the same streak as the navbar and Dashboard (loadStreakSummary).
   const streak = await loadStreakSummary(request.server.prisma, redis, request.memberId!).catch(() => null);
