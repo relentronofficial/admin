@@ -60,6 +60,7 @@ import {
   CalendarClock,
   Network,
   Video,
+  UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/lib/hooks/useAdmin";
@@ -104,6 +105,7 @@ const navGroups: NavGroup[] = [
       { name: "AI Credits", href: "/ai-credits", icon: Coins },
       { name: "Admins", href: "/admins", icon: UserCog },
       { name: "Members", href: "/members", icon: Users },
+      { name: "Users", href: "/users", icon: UserRound },
       { name: "Onboarding", href: "/onboarding", icon: UserCheck },
       { name: "Home sign-ups", href: "/home-signups", icon: ClipboardList },
       { name: "Batches", href: "/batches", icon: GraduationCap },

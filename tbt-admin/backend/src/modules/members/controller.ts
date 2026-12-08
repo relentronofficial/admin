@@ -1,4 +1,5 @@
 import { buildMemberSearchWhere } from '../../lib/memberSearch.js';
+import { whereForAudience } from '../../lib/memberAudience.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import bcrypt from 'bcrypt';
 import { createMemberSchema, updateMemberSchema } from './schema.js';
@@ -274,7 +275,8 @@ export async function listMembersHandler(request: FastifyRequest, reply: Fastify
   const { page = 1, limit = 10 } = request.query as any;
   const skip = (page - 1) * limit;
 
-  const where = buildMembersWhereClause(request.query);
+  // ?audience=members|users splits /home users from members (lib/memberAudience.ts).
+  const where = await whereForAudience(request.server.prisma as any, buildMembersWhereClause(request.query), (request.query as any).audience);
 
   const [members, total] = await Promise.all([
     request.server.prisma.member.findMany({
@@ -344,7 +346,7 @@ export async function listMembersHandler(request: FastifyRequest, reply: Fastify
  * the admin panel with the current filter query params.
  */
 export async function exportMembersHandler(request: FastifyRequest, reply: FastifyReply) {
-  const where = buildMembersWhereClause(request.query);
+  const where = await whereForAudience(request.server.prisma as any, buildMembersWhereClause(request.query), (request.query as any).audience);
 
   const members = await request.server.prisma.member.findMany({
     where: where as any,

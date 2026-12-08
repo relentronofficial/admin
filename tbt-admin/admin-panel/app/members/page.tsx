@@ -35,7 +35,7 @@ import {
   Camera,
   UserCheck
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useListMembers, useUpdateMember, useDeleteMember, useGetManagers, useApproveMember, countActiveFacets, encodeMemberFilters, type MemberFilters } from "@/lib/hooks/useMembers";
 import MembersFilterDrawer from "@/components/members/MembersFilterDrawer";
@@ -126,6 +126,9 @@ type MemberUpdateInput = z.infer<typeof memberUpdateSchema>;
 
 export default function MembersListPage() {
   const router = useRouter();
+  // The same list serves /users: general /home sign-ups, kept apart from members.
+  const isUsers = usePathname()?.startsWith("/users") ?? false;
+  const audience = isUsers ? "users" : "members";
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const limit = 10;
@@ -164,8 +167,8 @@ export default function MembersListPage() {
   const editKycRef = useRef<HTMLInputElement>(null);
   const editPhotoRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading, isError, refetch } = useListMembers({ page, limit, search, status: statusFilter, facets });
-  const { data: pendingData, refetch: refetchPending } = useListMembers({ page: 1, limit: 1, status: 'pending' });
+  const { data, isLoading, isError, refetch } = useListMembers({ page, limit, search, status: statusFilter, facets, audience });
+  const { data: pendingData, refetch: refetchPending } = useListMembers({ page: 1, limit: 1, status: 'pending', audience });
   const updateMember = useUpdateMember();
   const deleteMember = useDeleteMember();
   const approveMember = useApproveMember();
@@ -251,7 +254,7 @@ export default function MembersListPage() {
       // The same facet + status + search params the list endpoint sees.
       // Backend `buildMembersWhereClause` handles them identically for
       // /api/members and /api/members/export.
-      let qs = '';
+      let qs = `audience=${audience}&`;
       if (search) qs += `search=${encodeURIComponent(search)}&`;
       if (statusFilter) qs += `status=${statusFilter}&`;
       const facetQs = encodeMemberFilters(facets);
@@ -526,8 +529,12 @@ export default function MembersListPage() {
           <div className="flex gap-3 items-start">
             <div className="w-1 bg-[#dc2626] rounded-full min-h-[44px]" />
             <div>
-              <h1 className="font-rajdhani text-2xl font-bold tracking-tight text-[#f0f0f0] uppercase">Community Members</h1>
-              <p className="text-[12px] text-[#888] font-medium uppercase tracking-[1px] font-rajdhani">Manage TBT member profiles and business records.</p>
+              <h1 className="font-rajdhani text-2xl font-bold tracking-tight text-[#f0f0f0] uppercase">{isUsers ? "Users" : "Community Members"}</h1>
+              <p className="text-[12px] text-[#888] font-medium uppercase tracking-[1px] font-rajdhani">
+                {isUsers
+                  ? "General users who signed up on /home. They move to Members once they submit the onboarding form, are approved, or are put in a batch."
+                  : "Manage TBT member profiles and business records."}
+              </p>
             </div>
           </div>
 

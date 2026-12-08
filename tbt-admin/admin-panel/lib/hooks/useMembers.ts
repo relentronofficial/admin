@@ -96,13 +96,16 @@ export const useListMembers = (params: {
   search?: string;
   status?: string;
   facets?: MemberFilters;
+  /** "members" or "users" (/home sign-ups). Omitted = every account (pickers elsewhere). */
+  audience?: 'members' | 'users';
 } = {}, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ['members', params],
     queryFn: async () => {
-      const { page = 1, limit = 10, search = '', status = '', facets } = params;
+      const { page = 1, limit = 10, search = '', status = '', facets, audience } = params;
       let url = `/api/members?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`;
       if (status) url += `&status=${status}`;
+      if (audience) url += `&audience=${audience}`;
       const facetQs = encodeMemberFilters(facets);
       if (facetQs) url += `&${facetQs}`;
       const res: any = await apiClient.get(url);
