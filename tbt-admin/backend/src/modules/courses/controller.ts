@@ -397,7 +397,7 @@ export async function deleteCourseHandler(req: FastifyRequest, reply: FastifyRep
 export async function listCourseSectionsHandler(req: FastifyRequest, reply: FastifyReply) {
   const { id } = req.params as any;
   const sections = await req.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT id, course_id, title, description, sort_order, timer_seconds, created_at
+    `SELECT id, course_id, title, description, sort_order, timer_seconds, access_set, created_at
      FROM course_sections WHERE course_id = $1::uuid ORDER BY sort_order ASC`,
     id,
   );
@@ -405,6 +405,7 @@ export async function listCourseSectionsHandler(req: FastifyRequest, reply: Fast
     id: s.id, courseId: s.course_id, title: s.title,
     description: s.description, sortOrder: Number(s.sort_order),
     timerSeconds: s.timer_seconds != null ? Number(s.timer_seconds) : null,
+    accessSet: s.access_set != null ? Number(s.access_set) : null,
     createdAt: s.created_at,
   })) });
 }
@@ -434,8 +435,16 @@ export async function createCourseSectionHandler(req: FastifyRequest, reply: Fas
 
 export async function updateCourseSectionHandler(req: FastifyRequest, reply: FastifyReply) {
   const { sectionId } = req.params as any;
-  const { title, description, timerSeconds } = req.body as any;
+  const { title, description, timerSeconds, accessSet } = req.body as any;
   const sets: string[] = []; const vals: any[] = []; let idx = 1;
+  // Restrict Access video set of this chapter (null/1 = Set 1) - lib/restrictedAccess.ts
+  if (accessSet !== undefined) {
+    const n = accessSet === '' || accessSet === null ? null : Math.floor(Number(accessSet));
+    if (n !== null && (!Number.isFinite(n) || n < 1 || n > 24)) {
+      return reply.status(400).send({ success: false, error: 'Video set must be between 1 and 24' });
+    }
+    sets.push(`access_set = $${idx++}`); vals.push(n);
+  }
   if (title !== undefined) { sets.push(`title = $${idx++}`); vals.push(title.trim()); }
   if (description !== undefined) { sets.push(`description = $${idx++}`); vals.push(description?.trim() ?? null); }
   if (timerSeconds !== undefined) {
@@ -453,6 +462,7 @@ export async function updateCourseSectionHandler(req: FastifyRequest, reply: Fas
     id: row.id, courseId: row.course_id, title: row.title,
     description: row.description, sortOrder: Number(row.sort_order),
     timerSeconds: row.timer_seconds != null ? Number(row.timer_seconds) : null,
+    accessSet: row.access_set != null ? Number(row.access_set) : null,
     createdAt: row.created_at,
   }});
 }

@@ -2155,7 +2155,7 @@ export const useCreateCourseSection = (courseId: string) => {
 export const useUpdateCourseSection = (courseId: string) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ sectionId, ...body }: { sectionId: string; title?: string; description?: string; timerSeconds?: number | null }) => {
+    mutationFn: async ({ sectionId, ...body }: { sectionId: string; title?: string; description?: string; timerSeconds?: number | null; accessSet?: number | null }) => {
       const res: any = await apiClient.put(`/api/courses/${courseId}/sections/${sectionId}`, body); return res.data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['course-sections', courseId] }),

@@ -12,6 +12,7 @@ import { MemberDailyActivity } from "@/components/members/MemberDailyActivity";
 import { MemberActivityLog } from "@/components/members/MemberActivityLog";
 import { MemberOverviewPanel } from "@/components/members/MemberOverviewPanel";
 import { MemberTasksPanel } from "@/components/members/MemberTasksPanel";
+import { RestrictAccessCard } from "@/components/members/RestrictAccessCard";
 import { useGetMember } from "@/lib/hooks/useMembers";
 import {
   useMemberProgress, useListMemberBadges, useListAllBadges,
@@ -245,6 +246,9 @@ export default function MemberDetailPage() {
                     ))}
                   </div>
                 </div>
+
+                {/* Restrict Access — admin-only monthly mentorship video sets */}
+                <RestrictAccessCard memberId={id} />
 
                 {/* KYC documents uploaded in the onboarding form */}
                 <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-6 space-y-4">

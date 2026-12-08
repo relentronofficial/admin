@@ -1069,7 +1069,7 @@ function EpisodesTab({ course }: { course: any }) {
   // Section management state
   const [showSectionForm, setShowSectionForm] = useState(false);
   const [editingSection, setEditingSection] = useState<any>(null);
-  const [sectionForm, setSectionForm] = useState({ title: "", description: "", timerMinutes: "" as string | number });
+  const [sectionForm, setSectionForm] = useState({ title: "", description: "", timerMinutes: "" as string | number, accessSet: "" as string | number });
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   // Sections start closed; a click on the title opens one. "none" = the Unsectioned group.
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
@@ -1442,15 +1442,18 @@ function EpisodesTab({ course }: { course: any }) {
   const handleSaveSection = async () => {
     if (!sectionForm.title.trim()) { toast.error("Title required"); return; }
     const timerSeconds = sectionForm.timerMinutes !== "" ? Math.max(1, parseInt(String(sectionForm.timerMinutes)) || 1) * 60 : null;
+    // Restrict Access video set (blank = Set 1) — only matters for members with Restrict Access on.
+    const accessSet = sectionForm.accessSet !== "" ? Math.min(24, Math.max(1, parseInt(String(sectionForm.accessSet)) || 1)) : null;
     try {
       if (editingSection) {
-        await updateSection.mutateAsync({ sectionId: editingSection.id, title: sectionForm.title, description: sectionForm.description || undefined, timerSeconds });
+        await updateSection.mutateAsync({ sectionId: editingSection.id, title: sectionForm.title, description: sectionForm.description || undefined, timerSeconds, accessSet });
         toast.success("Section updated");
       } else {
-        await createSection.mutateAsync({ title: sectionForm.title, description: sectionForm.description || undefined, timerSeconds });
+        const created: any = await createSection.mutateAsync({ title: sectionForm.title, description: sectionForm.description || undefined, timerSeconds });
+        if (accessSet != null && accessSet > 1 && created?.id) await updateSection.mutateAsync({ sectionId: created.id, accessSet });
         toast.success("Section created");
       }
-      setShowSectionForm(false); setEditingSection(null); setSectionForm({ title: "", description: "", timerMinutes: "" });
+      setShowSectionForm(false); setEditingSection(null); setSectionForm({ title: "", description: "", timerMinutes: "", accessSet: "" });
     } catch (e: any) { toast.error(e.message || "Failed"); }
   };
 
@@ -1554,7 +1557,7 @@ function EpisodesTab({ course }: { course: any }) {
           </button>
         )}
         <div className="flex-1" />
-        <button onClick={() => { setShowSectionForm(true); setEditingSection(null); setSectionForm({ title: "", description: "", timerMinutes: "" }); }}
+        <button onClick={() => { setShowSectionForm(true); setEditingSection(null); setSectionForm({ title: "", description: "", timerMinutes: "", accessSet: "" }); }}
           className="flex items-center gap-1 bg-[#1a1a1a] border border-[#2a2a2a] text-[#a0a0a0] px-2 py-1.5 rounded font-rajdhani font-bold text-[10px] tracking-widest uppercase hover:border-purple-500/60 hover:text-purple-400">
           <Plus size={10} /> Section
         </button>
@@ -1601,10 +1604,13 @@ function EpisodesTab({ course }: { course: any }) {
                       {sec.timerSeconds != null && (
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#dc2626]/10 text-[#dc2626] font-bold shrink-0">⏱ {Math.round(sec.timerSeconds / 60)}m</span>
                       )}
+                      {sec.accessSet != null && sec.accessSet > 1 && (
+                        <span title="Restrict Access: members with Restrict Access on get this chapter when an admin unlocks this set" className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30 font-bold shrink-0">Set {sec.accessSet}</span>
+                      )}
                       <span className="text-[10px] text-[#666] ml-1 shrink-0">({eps.length})</span>
                     </button>
                     <div className="flex items-center gap-1 opacity-0 group-hover/sec:opacity-100 transition-all shrink-0">
-                      <button title="Rename section" onClick={() => { setEditingSection(sec); setSectionForm({ title: sec.title, description: sec.description ?? "", timerMinutes: sec.timerSeconds != null ? Math.round(sec.timerSeconds / 60) : "" }); setShowSectionForm(true); }}
+                      <button title="Rename section" onClick={() => { setEditingSection(sec); setSectionForm({ title: sec.title, description: sec.description ?? "", timerMinutes: sec.timerSeconds != null ? Math.round(sec.timerSeconds / 60) : "", accessSet: sec.accessSet != null ? sec.accessSet : "" }); setShowSectionForm(true); }}
                         className="p-1 text-[#777] hover:text-yellow-400 rounded"><Pencil size={11} /></button>
                       <button title="Delete section" onClick={() => setDeletingSection(sec.id)}
                         className="p-1 text-[#777] hover:text-red-400 rounded"><Trash2 size={11} /></button>
@@ -2415,6 +2421,15 @@ function EpisodesTab({ course }: { course: any }) {
                 type="number" min={1} placeholder="e.g. 30"
                 value={sectionForm.timerMinutes !== "" ? sectionForm.timerMinutes : ""}
                 onChange={e => setSectionForm(f => ({ ...f, timerMinutes: e.target.value === "" ? "" : Math.max(1, parseInt(e.target.value) || 1) }))}
+                className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded h-9 px-3 text-white outline-none focus:border-[#dc2626] text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#888] uppercase tracking-widest mb-1 font-rajdhani">Restrict Access Video Set <span className="text-[#555] normal-case tracking-normal font-normal">(blank = Set 1 — members with Restrict Access on get Set 1 first, then each later set when an admin unlocks it, about a month apart)</span></label>
+              <input
+                type="number" min={1} max={24} placeholder="1"
+                value={sectionForm.accessSet !== "" ? sectionForm.accessSet : ""}
+                onChange={e => setSectionForm(f => ({ ...f, accessSet: e.target.value === "" ? "" : Math.min(24, Math.max(1, parseInt(e.target.value) || 1)) }))}
                 className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded h-9 px-3 text-white outline-none focus:border-[#dc2626] text-xs"
               />
             </div>
