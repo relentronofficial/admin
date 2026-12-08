@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Lock, Loader2 } from "lucide-react";
 import { useSiteConfig } from "@/lib/context/SiteConfigContext";
+import { HomeBackground } from "@/components/home/HomeBackground";
 import {
   useMentorshipLock,
   useSendMentorshipPasswordCode,
@@ -130,106 +131,110 @@ function LockPrompt({ hasPassword }: { hasPassword: boolean }) {
         ? t("mentorshipLockSendCode", "Send code on WhatsApp")
         : t("mentorshipLockSave", "Save password");
 
+  // Same background photo(s) as the /login page, fixed behind the card, instead of a plain page.
   return (
-    <Centered>
-      <form onSubmit={submit} noValidate className="w-full max-w-[420px] rounded-2xl p-6 sm:p-8" style={CARD_STYLE}>
-        <div
-          className="w-12 h-12 rounded-full flex items-center justify-center mb-5"
-          style={{ background: "color-mix(in srgb, var(--color-accent) 12%, transparent)" }}
-        >
-          <Lock size={20} style={{ color: "var(--color-accent)" }} aria-hidden />
-        </div>
-        <h1 className="text-[22px] font-bold text-foreground leading-tight">{title}</h1>
-        <p className="mt-2 mb-6 text-sm leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>{intro}</p>
+    <div className="relative isolate">
+      <HomeBackground />
+      <Centered>
+        <form onSubmit={submit} noValidate className="w-full max-w-[420px] rounded-2xl p-6 sm:p-8" style={CARD_STYLE}>
+          <div
+            className="w-12 h-12 rounded-full flex items-center justify-center mb-5"
+            style={{ background: "color-mix(in srgb, var(--color-accent) 12%, transparent)" }}
+          >
+            <Lock size={20} style={{ color: "var(--color-accent)" }} aria-hidden />
+          </div>
+          <h1 className="text-[22px] font-bold text-foreground leading-tight">{title}</h1>
+          <p className="mt-2 mb-6 text-sm leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>{intro}</p>
 
-        {creating && sentTo !== null && (
-          <label className="block mb-4">
-            <span className="block text-[13px] font-semibold mb-1.5 text-foreground">{t("mentorshipLockCodeLabel", "6-digit code")}</span>
-            <input
-              className={`${INPUT} font-mono tracking-[0.4em]`}
-              style={INPUT_STYLE}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            />
-          </label>
-        )}
-        {(!creating || sentTo !== null) && (
-          <label className="block mb-4">
-            <span className="block text-[13px] font-semibold mb-1.5 text-foreground">
-              {creating ? t("mentorshipLockNewPasswordLabel", "New password") : t("mentorshipLockPasswordLabel", "Password")}
-            </span>
-            <input
-              type="password"
-              className={INPUT}
-              style={INPUT_STYLE}
-              autoComplete={creating ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoFocus={!creating}
-            />
-          </label>
-        )}
-        {creating && sentTo !== null && (
-          <label className="block mb-4">
-            <span className="block text-[13px] font-semibold mb-1.5 text-foreground">{t("mentorshipLockConfirmLabel", "Type the password again")}</span>
-            <input
-              type="password"
-              className={INPUT}
-              style={INPUT_STYLE}
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-            />
-          </label>
-        )}
-
-        {error && (
-          <p role="alert" className="mb-4 text-[13px]" style={{ color: "var(--color-alert, #ef4444)" }}>{error}</p>
-        )}
-
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full h-12 rounded-xl text-[15px] font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-          style={{ background: "var(--color-accent)" }}
-        >
-          {busy && <Loader2 size={16} className="animate-spin" aria-hidden />}
-          {label}
-        </button>
-
-        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
-          {!creating && (
-            <button type="button" onClick={() => { switchTo("create"); setSentTo(null); }} style={{ color: "var(--color-accent)" }}>
-              {t("mentorshipLockForgot", "Forgot password?")}
-            </button>
+          {creating && sentTo !== null && (
+            <label className="block mb-4">
+              <span className="block text-[13px] font-semibold mb-1.5 text-foreground">{t("mentorshipLockCodeLabel", "6-digit code")}</span>
+              <input
+                className={`${INPUT} font-mono tracking-[0.4em]`}
+                style={INPUT_STYLE}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              />
+            </label>
           )}
-          {creating && hasPassword && (
-            <button type="button" onClick={() => switchTo("enter")} style={{ color: "var(--color-text-secondary)" }}>
-              {t("mentorshipLockBack", "Back to password")}
-            </button>
+          {(!creating || sentTo !== null) && (
+            <label className="block mb-4">
+              <span className="block text-[13px] font-semibold mb-1.5 text-foreground">
+                {creating ? t("mentorshipLockNewPasswordLabel", "New password") : t("mentorshipLockPasswordLabel", "Password")}
+              </span>
+              <input
+                type="password"
+                className={INPUT}
+                style={INPUT_STYLE}
+                autoComplete={creating ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus={!creating}
+              />
+            </label>
           )}
           {creating && sentTo !== null && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setError("");
-                try {
-                  const r = await sendCode.mutateAsync();
-                  setSentTo(r?.sentTo ?? "");
-                } catch (err) {
-                  setError((err as Error).message);
-                }
-              }}
-              style={{ color: "var(--color-text-secondary)" }}
-            >
-              {t("mentorshipLockResend", "Send a new code")}
-            </button>
+            <label className="block mb-4">
+              <span className="block text-[13px] font-semibold mb-1.5 text-foreground">{t("mentorshipLockConfirmLabel", "Type the password again")}</span>
+              <input
+                type="password"
+                className={INPUT}
+                style={INPUT_STYLE}
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </label>
           )}
-        </div>
-      </form>
-    </Centered>
+
+          {error && (
+            <p role="alert" className="mb-4 text-[13px]" style={{ color: "var(--color-alert, #ef4444)" }}>{error}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full h-12 rounded-xl text-[15px] font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+            style={{ background: "var(--color-accent)" }}
+          >
+            {busy && <Loader2 size={16} className="animate-spin" aria-hidden />}
+            {label}
+          </button>
+
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+            {!creating && (
+              <button type="button" onClick={() => { switchTo("create"); setSentTo(null); }} style={{ color: "var(--color-accent)" }}>
+                {t("mentorshipLockForgot", "Forgot password?")}
+              </button>
+            )}
+            {creating && hasPassword && (
+              <button type="button" onClick={() => switchTo("enter")} style={{ color: "var(--color-text-secondary)" }}>
+                {t("mentorshipLockBack", "Back to password")}
+              </button>
+            )}
+            {creating && sentTo !== null && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setError("");
+                  try {
+                    const r = await sendCode.mutateAsync();
+                    setSentTo(r?.sentTo ?? "");
+                  } catch (err) {
+                    setError((err as Error).message);
+                  }
+                }}
+                style={{ color: "var(--color-text-secondary)" }}
+              >
+                {t("mentorshipLockResend", "Send a new code")}
+              </button>
+            )}
+          </div>
+        </form>
+      </Centered>
+    </div>
   );
 }
