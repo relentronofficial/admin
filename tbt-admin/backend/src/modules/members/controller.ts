@@ -29,6 +29,7 @@ import { istWeekStart } from '../../lib/weeklyReportGate.js';
 import { buildMemberAnalyticsCountQuery, buildMemberAnalyticsQuery, parseMemberAnalyticsFilters } from '../../lib/memberAnalyticsQuery.js';
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 import { claimTrymZrmFor } from '../pub/trymZrm.js';
+import { deleteClerkUsers, freeClerkEmail, releaseFromRemovedMembers } from '../../lib/memberIdentityRelease.js';
 
 // ── Daily Time Spent (admin view) ─────────────────────────────────────────────
 // GET /api/members/:id/daily-activity?days=30  (Clerk admin auth via route hook)
@@ -392,20 +393,52 @@ export async function exportMembersHandler(request: FastifyRequest, reply: Fasti
   return reply.send(csv);
 }
 
+/**
+ * Deletes a leftover Clerk user with this email that no admin or member is
+ * linked to (for example one whose delete failed when its member was deleted),
+ * so Clerk accepts the email again. Returns a message when the email belongs to
+ * someone else, or null to go ahead. A failed Clerk lookup goes ahead: Clerk's
+ * own create error is shown then.
+ */
+async function clearStaleClerkEmail(request: FastifyRequest, email: string): Promise<string | null> {
+  if (!request.server.clerk) return null;
+  try {
+    const check = await freeClerkEmail(request.server.prisma as any, request.server.clerk.users as any, email);
+    if (check.ok) {
+      if (check.deleted) request.log.info({ deleted: check.deleted }, 'deleted unlinked Clerk user(s) holding a member email');
+      return null;
+    }
+    return check.reason === 'admin'
+      ? 'This email address is used by an admin account.'
+      : 'This email address is already registered.';
+  } catch (err) {
+    request.log.warn({ err }, 'Clerk email check failed; creating anyway');
+    return null;
+  }
+}
+
 export async function createMemberHandler(request: FastifyRequest, reply: FastifyReply) {
   try {
     const body = createMemberSchema.parse(request.body);
 
     // Check email uniqueness
+    // Only a live member blocks the email or phone. A removed (soft-deleted)
+    // member still holds them in the unique indexes, so it gives them up below.
     const existingEmail = await request.server.prisma.member.findUnique({ where: { email: body.email } });
-    if (existingEmail) {
+    if (existingEmail && !existingEmail.deletedAt) {
       return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: 'This email address is already registered.' } });
     }
 
     // Check phone uniqueness before touching Clerk so no rollback is needed on collision
     const existingPhone = await request.server.prisma.member.findUnique({ where: { phone: body.phone } });
-    if (existingPhone) {
+    if (existingPhone && !existingPhone.deletedAt) {
       return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: 'This phone number is already registered.' } });
+    }
+
+    const freed = await releaseFromRemovedMembers(request.server.prisma as any, { email: body.email, phone: body.phone });
+    if (freed.released) {
+      request.log.info({ released: freed.released }, 'freed email/phone held by removed members');
+      if (request.server.clerk) await deleteClerkUsers(request.server.clerk.users as any, freed.clerkIds);
     }
 
     const {
@@ -437,6 +470,8 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
     let clerkId: string | undefined;
     let passwordHash: string | undefined;
     if (password) {
+      const clerkClash = await clearStaleClerkEmail(request, body.email);
+      if (clerkClash) return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: clerkClash } });
       try {
         const baseUsername = body.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_');
         const suffix = Math.floor(100 + Math.random() * 900);
@@ -654,6 +689,8 @@ export async function updateMemberHandler(request: FastifyRequest, reply: Fastif
         }
       } else {
         // Member has no Clerk account yet — create one and link it
+        const clerkClash = await clearStaleClerkEmail(request, currentMember.email);
+        if (clerkClash) return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: clerkClash } });
         try {
           const baseUsername = currentMember.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_');
           const suffix = Math.floor(100 + Math.random() * 900);
