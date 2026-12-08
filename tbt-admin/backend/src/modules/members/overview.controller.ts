@@ -102,6 +102,8 @@ async function loadHeader(db: Db, memberId: string, fullContact: boolean, now: D
               m.sub_industry AS "subIndustry", m.role, m.team_size AS "teamSize", m.registered_office AS "registeredOffice",
               m.target_network_description AS "targetNetworkDescription", m.business_stage::text AS "businessStage",
               m.current_challenges AS "currentChallenges", m.preferred_session_mode::text AS "preferredSessionMode",
+              m.pincode, m.marketing_channel_name AS "marketingChannelName", m.marketing_team_details AS "marketingTeamDetails",
+              m.video_editing_details AS "videoEditingDetails", m.domain_hosting_details AS "domainHostingDetails",
               m.batch_id AS "batchId", b.name AS "batchName", p.name AS "programName",
               am.id AS "accountManagerId", am.full_name AS "accountManagerName"
          FROM members m

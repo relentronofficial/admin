@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   ChevronLeft, User, Mail, Phone, Calendar, MapPin, Briefcase,
   Trophy, Target, Loader2, Plus, X, Trash2, CheckCircle2,
-  Monitor, Activity, Clock, Shield, Coins,
+  Monitor, Activity, Clock, Shield, Coins, FileText,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { MemberDailyActivity } from "@/components/members/MemberDailyActivity";
@@ -244,6 +244,26 @@ export default function MemberDetailPage() {
                       </div>
                     ))}
                   </div>
+                </div>
+
+                {/* KYC documents uploaded in the onboarding form */}
+                <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-6 space-y-4">
+                  <p className="text-[11px] font-bold text-[#dc2626] uppercase tracking-[2px] font-rajdhani flex items-center gap-2"><FileText size={13} /> Documents</p>
+                  {Array.isArray(member.kycDocuments) && member.kycDocuments.length > 0 ? (
+                    <ul className="space-y-2">
+                      {member.kycDocuments.map((doc: any) => (
+                        <li key={doc.id}>
+                          <a href={doc.documentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm text-[#f0f0f0] hover:text-[#dc2626] transition-colors">
+                            <FileText size={13} className="text-[#dc2626]" />
+                            <span className="capitalize">{String(doc.documentType ?? "Document").replace(/_/g, " ")}</span>
+                            <span className="text-[10px] uppercase text-[#808080]">({doc.status})</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[#808080]">No documents uploaded.</p>
+                  )}
                 </div>
 
                 {/* Business details */}
