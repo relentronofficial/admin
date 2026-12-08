@@ -73,6 +73,14 @@ describe("MentorshipLockGate", () => {
     expect(api.post).toHaveBeenLastCalledWith("/api/user/mentorship/unlock", { password: "secret1" });
   });
 
+  it("shows the password card over the /login background photo, not a plain page", async () => {
+    renderGate();
+    await screen.findByText("Enter your password");
+    const bg = document.body.querySelector("div[aria-hidden].fixed.inset-0");
+    expect(bg).toBeTruthy();
+    expect(bg!.querySelector("img")?.getAttribute("src") ?? "").toContain("loginfinal");
+  });
+
   it("someone with no password creates one with a WhatsApp code", async () => {
     lockState = { locked: true, hasPassword: false };
     renderGate();
