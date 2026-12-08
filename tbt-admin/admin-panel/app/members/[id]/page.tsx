@@ -42,6 +42,18 @@ const statusCls = (s: string) => {
 const TABS = ["Overview", "Info", "Activity", "Tasks", "Enrollments", "Progress", "Analytics", "Support Usage"] as const;
 type Tab = typeof TABS[number];
 
+/** Sign-up stores the country as a 2-letter code ("IN"); show its name ("India"). */
+function countryName(code: unknown): string | null {
+  if (typeof code !== "string" || !code.trim()) return null;
+  const c = code.trim();
+  if (!/^[A-Za-z]{2}$/.test(c)) return c;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(c.toUpperCase()) ?? c;
+  } catch {
+    return c;
+  }
+}
+
 export default function MemberDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -162,6 +174,14 @@ export default function MemberDetailPage() {
           >
             <ChevronLeft size={15} /> Members
           </button>
+          {!memberLoading && member?.profilePhotoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={member.profilePhotoUrl}
+              alt={`${member.firstName || "Member"} profile photo`}
+              className="w-14 h-14 rounded-full object-cover border border-[#2a2a2a] shrink-0"
+            />
+          )}
           <div className="flex-1">
             {memberLoading ? (
               <div className="h-7 w-48 rounded bg-[#1a1a1a] animate-pulse" />
@@ -215,7 +235,7 @@ export default function MemberDetailPage() {
                       { label: "Gender", value: member.gender },
                       { label: "City", value: member.city, icon: <MapPin size={11} className="inline mr-1" /> },
                       { label: "State", value: member.state },
-                      { label: "Country", value: member.country },
+                      { label: "Country", value: countryName(member.country) },
                       { label: "Tier", value: member.tier ? `Tier ${member.tier}` : null },
                     ].map(({ label, value, icon }) => (
                       <div key={label}>
