@@ -232,7 +232,7 @@ export default function CoursesPage() {
 
   const handleCourseClick = (c: any) => {
     if (isAuthError) {
-      router.push(`/login?redirect_url=${encodeURIComponent(`/courses/${c.id}`)}`);
+      router.push("/home");
       return;
     }
     if (c.hasAccess || enrolledIds.has(c.id)) {

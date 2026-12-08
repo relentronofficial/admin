@@ -46,6 +46,17 @@ let _sessionRevoked = false;
  * Marks the session as dead so the request interceptor stops proactive refresh
  * attempts in the micro-window before the hard-navigation page unload.
  */
+/**
+ * After this session was ended elsewhere: also end this browser's /home sign-in
+ * (otherwise /home would start a new member session by itself and sign the
+ * other device out in turn), then open the /home sign-in form.
+ */
+export function goToHomeSignIn(): void {
+  if (typeof window === "undefined") return;
+  const go = () => window.location.replace("/home");
+  fetch("/api/home/logout", { method: "POST", credentials: "same-origin", keepalive: true }).then(go, go);
+}
+
 export function markSessionRevoked(): void {
   _sessionRevoked = true;
   if (typeof window !== "undefined") {
@@ -136,7 +147,7 @@ apiClient.interceptors.response.use(
         _sessionRevoked = true;
         sessionStorage.setItem("tbt_session_kicked", "1");
         localStorage.removeItem(ACCESS_EXP_KEY);
-        window.location.href = "/login";
+        goToHomeSignIn();
       }
       return Promise.reject(new Error("Session was revoked by another login"));
     }

@@ -22,6 +22,7 @@ import { getSocket } from "@/lib/socket/client";
 import { cn } from "@/lib/utils/cn";
 import toast from "react-hot-toast";
 import apiClient from "@/lib/api/client";
+import { signOut } from "@/lib/auth/signOut";
 import { useMe } from "@/lib/hooks/useUser";
 import { StreakButton } from "./StreakButton";
 import { TierAccessIndicator } from "./TierAccessIndicator";
@@ -205,11 +206,7 @@ function ProfileButton() {
   const avatarUrl = (me as any)?.avatarUrl ?? null;
   useEffect(() => { setAvatarError(false); }, [avatarUrl]);
 
-  const handleLogout = async () => {
-    await apiClient.post("/api/user-auth/logout").catch(() => {});
-    queryClient.clear();
-    router.replace("/login");
-  };
+  const handleLogout = () => signOut(queryClient);
 
   const initials = me
     ? (
@@ -352,9 +349,7 @@ function DrawerContent({
 
   const handleLogout = async () => {
     setSidebarOpen(false);
-    await apiClient.post("/api/user-auth/logout").catch(() => {});
-    queryClient.clear();
-    router.replace("/login");
+    await signOut(queryClient);
   };
 
   const initials = me

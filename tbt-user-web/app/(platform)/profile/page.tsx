@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSocket } from "@/lib/socket/useSocket";
 import apiClient from "@/lib/api/client";
+import { signOut } from "@/lib/auth/signOut";
 import {
   CheckCircle2, Lock, Pencil, X, Save, Monitor, Smartphone, Tablet, Wifi,
   Camera, Loader2, Trophy, Heart, LogOut, Bell, Mail, MessageSquare,
@@ -1009,11 +1010,7 @@ export default function ProfilePage() {
       {/* Sign out */}
       <div className="pb-4">
         <button
-          onClick={async () => {
-            try { await apiClient.post("/api/user-auth/logout"); } catch {}
-            queryClient.clear();
-            router.replace("/login");
-          }}
+          onClick={() => signOut(queryClient)}
           className="w-full py-3 rounded-xl border text-sm font-semibold transition-colors"
           style={{ borderColor: "var(--color-alert)", color: "var(--color-alert)" }}
           onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "color-mix(in srgb, var(--color-alert) 10%, transparent)"; }}
