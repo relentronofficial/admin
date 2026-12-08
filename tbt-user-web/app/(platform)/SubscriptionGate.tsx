@@ -6,6 +6,7 @@ import { useMe } from "@/lib/hooks/useUser";
 import { useSubmitTicket } from "@/lib/hooks/useSupport";
 import { Lock, X, Clock, CheckCircle2, Loader2 } from "lucide-react";
 import apiClient from "@/lib/api/client";
+import { SIGN_IN_PATH, signOut } from "@/lib/auth/signOut";
 import { useSuppressAds } from "@/lib/ads/useRegisterMedia";
 
 // Paths where the free-plan / expired-subscription interceptors are suspended
@@ -30,10 +31,7 @@ function PendingInterceptor() {
   // whatever else is suppressing at the same time.
   useSuppressAds("pending-interceptor");
 
-  const handleLogout = async () => {
-    try { await apiClient.post("/api/user-auth/logout", {}); } catch (_) {}
-    router.push("/login");
-  };
+  const handleLogout = () => signOut();
 
   const handleRequestApproval = async () => {
     if (requesting || requested) return;
@@ -233,11 +231,10 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isLoading || isFetching) return;
-    // /api/user/me returned 401 — user is unauthenticated; send to login.
-    // Pass the current path as redirect_url so LoginScreen returns them here
-    // after a successful login instead of defaulting to /batch-program/mentorship.
+    // /api/user/me returned 401 — user is unauthenticated; send to the /home
+    // sign-in (mobile number + WhatsApp code).
     if (isError) {
-      router.replace(`/login?redirect_url=${encodeURIComponent(pathname)}`);
+      router.replace(SIGN_IN_PATH);
       return;
     }
     if (isExempt || !me) return;

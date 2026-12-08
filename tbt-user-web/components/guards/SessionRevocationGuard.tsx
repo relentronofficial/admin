@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { getSocket } from "@/lib/socket/client";
-import { markSessionRevoked } from "@/lib/api/client";
+import { goToHomeSignIn, markSessionRevoked } from "@/lib/api/client";
 
 /**
  * Listens for `session:revoked` socket events emitted by the backend when a
@@ -28,7 +28,7 @@ export function SessionRevocationGuard() {
         if (typeof window !== "undefined") {
           sessionStorage.setItem("tbt_session_kicked", "1");
           markSessionRevoked(); // stops proactive refresh in the request interceptor
-          window.location.href = "/login";
+          goToHomeSignIn();
         }
       };
       socket.on("session:revoked", handler);

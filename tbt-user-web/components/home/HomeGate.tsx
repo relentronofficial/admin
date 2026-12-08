@@ -63,6 +63,16 @@ export function HomeGate() {
   }, [enter]);
   useEffect(load, [load]);
 
+  // Set when this session was ended because the account signed in on another device.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("tbt_session_kicked")) {
+        sessionStorage.removeItem("tbt_session_kicked");
+        setError("Your account was signed in on another device, so you were signed out here.");
+      }
+    } catch {}
+  }, []);
+
   const signOut = async () => {
     setError("");
     try {
