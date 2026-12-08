@@ -27,6 +27,7 @@ import {
 } from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
 import { normalizePhone } from '../../lib/phoneNumber.js';
+import { invalidateCache } from '../../lib/cache.js';
 import { buildCourseCertificatePdf } from '../user/controller.js';
 
 export interface Db {
@@ -425,6 +426,8 @@ export async function zrmMemberAnswerHandler(
   if (!ctx.hasAccess) return fail(reply, 403, 'Buy the workshop to open the days.', { code: 'NOT_PURCHASED' });
   if (!ctx.phone) return fail(reply, 400, 'Your phone number on your profile is not valid. Please contact support.');
   const done = await answerFor(req, reply, ctx.phone);
+  // Attending the 3rd day can open Mentorship for a /home account (/me courseOnly).
+  void invalidateCache((req.server as any).redis ?? null, `me:${req.memberId}`);
   return done && 'view' in done ? ok(reply, { courseId: ctx.courseId, hasAccess: true, ...(await salesInfo(req, ctx.courseId)), ...done.view }) : reply;
 }
 

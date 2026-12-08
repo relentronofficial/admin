@@ -14,6 +14,8 @@ export interface OnboardingState {
   onboardingCompleted: boolean;
   onboardingSubmittedAt: string | null;
   onboardingReviewNote: string | null;
+  /** False until the member has a password (the "Create your password" step). */
+  hasPassword?: boolean;
   profile: Record<string, unknown>;
   documents: OnboardingDocument[];
 }
@@ -63,6 +65,9 @@ export const onboardingService = {
 
   deleteDocument: (id: string) => apiClient.delete<never, ApiResponse<null>>(`/api/onboarding/documents/${id}`),
 
+  /** "Create your password" step: the password Mentorship asks for after a /home sign-in. */
+  setPassword: (password: string) =>
+    apiClient.post<never, ApiResponse<{ hasPassword: true }>>("/api/onboarding/password", { password }),
   submit: () => apiClient.post<never, ApiResponse<{ verificationStatus: string; onboardingSubmittedAt: string }>>("/api/onboarding/submit", {}),
 
   presignProfilePhoto: (data: { filename: string; contentType: string }) =>

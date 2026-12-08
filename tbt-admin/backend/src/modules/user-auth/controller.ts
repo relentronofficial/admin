@@ -37,6 +37,7 @@ import {
 import { classifyLoginSessions } from '../../lib/sessionRevocation.js';
 import crypto from 'crypto';
 import { claimTrymZrmFor } from '../pub/trymZrm.js';
+import { lockMentorshipForLogin } from '../../lib/mentorshipLock.js';
 
 // In-memory fallback for login_pending tokens — same resilience pattern as OTP store.
 // Protects against Upstash ETIMEDOUT spikes where the Redis SET silently fails but
@@ -125,7 +126,7 @@ async function findLoginConflicts(fastify: FastifyInstance, memberId: string, de
 // existingLoginId: pass on normal token refresh so concurrent in-flight requests
 // carrying the old access token aren't invalidated mid-flight. Leave undefined
 // on a new login (generates a fresh loginId and updates active_login in Redis).
-async function issueTokens(fastify: FastifyInstance, reply: any, memberId: string, meta?: SessionMeta, existingLoginId?: string) {
+async function issueTokens(fastify: FastifyInstance, reply: any, memberId: string, meta?: SessionMeta, existingLoginId?: string): Promise<string> {
   // A fresh login (not a token refresh): unlock a ZRM course paid on Trym with this email/phone.
   if (!existingLoginId) void claimTrymZrmFor(fastify, memberId);
   const loginId = existingLoginId ?? crypto.randomBytes(16).toString('hex');
@@ -149,6 +150,7 @@ async function issueTokens(fastify: FastifyInstance, reply: any, memberId: strin
       userAgent: meta?.userAgent ?? null,
     } as any,
   }).catch((err: any) => fastify.log.warn({ err: err?.message }, 'member_sessions insert failed'));
+  return loginId;
 }
 
 /**
@@ -160,11 +162,15 @@ export async function startMemberSessionFromHome(fastify: FastifyInstance, reque
   await revokeAllForMember(getRedis(fastify), memberId).catch(() => {});
   await (fastify.prisma.memberSession as any).deleteMany({ where: { memberId } }).catch(() => {});
   (fastify as any).io?.to(`user:${memberId}`).emit('session:revoked', {});
-  await issueTokens(fastify, reply, memberId, {
+  const loginId = await issueTokens(fastify, reply, memberId, {
     deviceId: request.headers['x-device-id'] as string | undefined,
     userAgent: request.headers['user-agent'] as string | undefined,
     ip: request.ip,
   });
+  // A /home sign-in is by WhatsApp code only: Mentorship asks for the password
+  // once for this sign-in (lib/mentorshipLock.ts).
+  await lockMentorshipForLogin(fastify.prisma, memberId, loginId).catch((err: any) =>
+    fastify.log.warn({ err: err?.message }, 'mentorship lock insert failed'));
 }
 
 /** Ends this browser's member session, if it has one (sign-out on /home). Never throws. */

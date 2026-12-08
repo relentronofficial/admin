@@ -98,6 +98,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     user: string;
     memberId: string;
+    /** The member session's login id (tbt_access `loginId` claim); unset for pre-migration tokens. */
+    loginId?: string;
     /** Set by `authenticate`: the active admin's DB id and role. */
     adminId?: string;
     adminRole?: string;

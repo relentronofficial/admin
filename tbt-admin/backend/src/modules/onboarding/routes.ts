@@ -11,6 +11,7 @@ import {
   registerOnboardingDocumentHandler,
   deleteOnboardingDocumentHandler,
   submitOnboardingHandler,
+  setOnboardingPasswordHandler,
   adminListOnboardingContentHandler,
   adminCreateOnboardingContentHandler,
   adminUpdateOnboardingContentHandler,
@@ -51,6 +52,7 @@ export async function onboardingRoutes(fastify: FastifyInstance) {
     userScope.post('/documents', registerOnboardingDocumentHandler);
     userScope.delete('/documents/:id', deleteOnboardingDocumentHandler);
     userScope.post('/submit', submitOnboardingHandler);
+    userScope.post('/password', setOnboardingPasswordHandler);
   });
 
   // ── Admin (Clerk) ───────────────────────────────────────────────

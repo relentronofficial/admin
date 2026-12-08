@@ -89,3 +89,15 @@ export const useSubmitOnboarding = () => {
     },
   });
 };
+
+/** "Create your password" step in the onboarding form. */
+export const useSetOnboardingPassword = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) => onboardingService.setPassword(password),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["onboarding", "state"] });
+      queryClient.invalidateQueries({ queryKey: ["user", "mentorship-lock"] });
+    },
+  });
+};

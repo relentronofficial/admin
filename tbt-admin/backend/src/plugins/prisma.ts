@@ -3546,6 +3546,16 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       expires_at TIMESTAMPTZ NOT NULL
     )`);
+    // Mentorship password gate (lib/mentorshipLock.ts): one row per /home member
+    // session (login_id = the tbt_access loginId claim); unlocked_at is set once
+    // the member enters their password for that sign-in.
+    await safeAlter(`CREATE TABLE IF NOT EXISTS mentorship_locks (
+      login_id TEXT PRIMARY KEY,
+      member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      unlocked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    await safeAlter(`CREATE INDEX IF NOT EXISTS idx_mentorship_locks_member ON mentorship_locks(member_id)`);
     for (const ddl of ZRM_DDL) await safeAlter(ddl);
     for (const ddl of TRYM_ZRM_DDL) await safeAlter(ddl);
     // Skills / growth profile fields — members is at the 1600-column limit, so

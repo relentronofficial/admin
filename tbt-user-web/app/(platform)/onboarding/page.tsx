@@ -21,6 +21,7 @@ import {
   useUploadOnboardingDocument,
   useDeleteOnboardingDocument,
   useSubmitOnboarding,
+  useSetOnboardingPassword,
   useUploadProfilePhoto,
 } from "@/lib/hooks/useOnboarding";
 import { useMyOnboardingMeetings } from "@/lib/hooks/useOnboardingMeetings";
@@ -34,7 +35,7 @@ import { useCountryOptions } from "@/components/auth/PhoneInput";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-type FixedStep = "welcome" | "mentorship" | "profile" | "skills" | "documents" | "psychometric" | "review";
+type FixedStep = "welcome" | "mentorship" | "profile" | "skills" | "documents" | "psychometric" | "password" | "review";
 type DynamicStep = `education:${string}`;
 type Step = FixedStep | DynamicStep;
 
@@ -73,9 +74,15 @@ const ANNUAL_TURNOVER_OPTIONS = [
   "Under 10L", "10L - 25L", "25L - 50L", "50L - 1Cr", "1Cr - 5Cr", "5Cr+",
 ];
 
-function buildStepOrder(contentSteps: OnboardingContentStep[], includeMentorship: boolean): Step[] {
+function buildStepOrder(contentSteps: OnboardingContentStep[], includeMentorship: boolean, includePassword = false): Step[] {
   const educationSteps: DynamicStep[] = contentSteps.map((c) => `education:${c.stepKey}` as DynamicStep);
-  return ["welcome", ...(includeMentorship ? ["mentorship" as const] : []), ...educationSteps, "profile", "skills", "documents", "psychometric", "review"];
+  return [
+    "welcome", ...(includeMentorship ? ["mentorship" as const] : []), ...educationSteps,
+    "profile", "skills", "documents", "psychometric",
+    // Only for a member with no password yet: it is the one Mentorship asks for after a /home sign-in.
+    ...(includePassword ? ["password" as const] : []),
+    "review",
+  ];
 }
 
 const SKILL_FIELDS = [
@@ -186,6 +193,7 @@ function StepProgress({ step, stepOrder }: { step: Step; stepOrder: Step[] }) {
     : step === "skills" ? "Skills"
     : step === "documents" ? "Documents"
     : step === "psychometric" ? "Assessment"
+    : step === "password" ? "Password"
     : "Review";
 
   return (
@@ -536,7 +544,9 @@ function RejectedView({ note }: { note: string | null }) {
 
 // ─── Wizard ──────────────────────────────────────────────────────────────────
 
-function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
+function OnboardingWizard({ initialProfile, initialDocuments, changesNote, needsPassword = false }: {
+  /** No password yet: the wizard adds the "Create your password" step. */
+  needsPassword?: boolean;
   initialProfile: Record<string, any>;
   initialDocuments: { id: string; documentType: string; documentUrl: string; status: string }[];
   changesNote: string | null;
@@ -571,7 +581,16 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
   }, [mentorshipData]);
   const mentorshipMissing = includeMentorship && !(mentorshipData && mentorshipData.selection !== null && !mentorshipData.selectionRequired);
 
-  const stepOrder = useMemo(() => buildStepOrder(contentSteps ?? [], includeMentorship), [contentSteps, includeMentorship]);
+  const [passwordDone, setPasswordDone] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordAgain, setNewPasswordAgain] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const setOnboardingPassword = useSetOnboardingPassword();
+  // Kept in the order once shown, so saving the password does not shift the steps.
+  const stepOrder = useMemo(
+    () => buildStepOrder(contentSteps ?? [], includeMentorship, needsPassword),
+    [contentSteps, includeMentorship, needsPassword],
+  );
   const [step, setStep] = useState<Step>("welcome");
 
   const [watchedSteps, setWatchedSteps] = useState<Set<string>>(
@@ -666,7 +685,8 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
   // Submit is blocked until every required field (both steps) is filled.
   const missingFields = Object.keys({ ...profileStepErrors(profile, exemptions), ...skillsStepErrors(profile) });
   const unwatchedVideoSteps = (contentSteps ?? []).filter((c) => c.videoUrl && !watchedSteps.has(c.stepKey));
-  const readyToSubmit = missingFields.length === 0 && initialDocuments.length > 0 && unwatchedVideoSteps.length === 0 && !mentorshipMissing;
+  const passwordMissing = needsPassword && !passwordDone;
+  const readyToSubmit = missingFields.length === 0 && initialDocuments.length > 0 && unwatchedVideoSteps.length === 0 && !mentorshipMissing && !passwordMissing;
   const currentIndex = stepOrder.indexOf(step);
   const prevStep = currentIndex > 0 ? stepOrder[currentIndex - 1] : undefined;
   const nextStep = currentIndex < stepOrder.length - 1 ? stepOrder[currentIndex + 1] : undefined;
@@ -1725,6 +1745,65 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
           );
         })()}
 
+        {/* ── Create your password ── */}
+        {step === "password" && (
+          <StepShell
+            title="Create your password"
+            subtitle="You sign in with a WhatsApp code. Mentorship also asks for this password once each time you sign in."
+            onBack={prevStep ? () => setStep(prevStep) : undefined}
+            onNext={async () => {
+              if (passwordDone) { setStep(nextStep ?? "review"); return; }
+              setPasswordError("");
+              if (newPassword.length < 6) { setPasswordError("Password must be at least 6 characters."); return; }
+              if (newPassword !== newPasswordAgain) { setPasswordError("The two passwords do not match."); return; }
+              try {
+                await setOnboardingPassword.mutateAsync(newPassword);
+                setPasswordDone(true);
+                setNewPassword("");
+                setNewPasswordAgain("");
+                setStep(nextStep ?? "review");
+              } catch (err) {
+                setPasswordError((err as Error).message);
+              }
+            }}
+            nextLabel={passwordDone ? "Continue" : "Save password"}
+            saving={setOnboardingPassword.isPending}
+          >
+            {passwordDone ? (
+              <p className="text-sm" style={{ color: "var(--color-success, #22c55e)" }}>Your password is saved.</p>
+            ) : (
+              <div className="space-y-4 max-w-sm">
+                <div>
+                  <label htmlFor="ob-password" className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Password</label>
+                  <input
+                    id="ob-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full h-11 rounded-xl px-4 text-sm outline-none border bg-transparent text-foreground"
+                    style={{ borderColor: BORDER }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ob-password-again" className="block text-xs font-medium mb-1.5" style={{ color: "var(--color-text-subtle)" }}>Type the password again</label>
+                  <input
+                    id="ob-password-again"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPasswordAgain}
+                    onChange={(e) => setNewPasswordAgain(e.target.value)}
+                    className="w-full h-11 rounded-xl px-4 text-sm outline-none border bg-transparent text-foreground"
+                    style={{ borderColor: BORDER }}
+                  />
+                </div>
+                <p className="text-xs" style={{ color: "var(--color-text-subtle)" }}>At least 6 characters.</p>
+                {passwordError && <p role="alert" className="text-xs" style={{ color: "var(--color-alert, #ef4444)" }}>{passwordError}</p>}
+              </div>
+            )}
+          </StepShell>
+        )}
+
         {/* ── Review & Submit ── */}
         {step === "review" && (
           <div className="p-6 md:p-8">
@@ -1827,6 +1906,11 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote }: {
                   Please fill in: {missingFields.map(fieldLabel).join(", ")}
                 </p>
               )}
+              {passwordMissing && (
+                <p className="text-sm mb-5 px-4 py-3 rounded-xl" style={{ background: "color-mix(in srgb, var(--color-alert, #ef4444) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--color-alert, #ef4444) 20%, transparent)", color: "var(--color-alert, #ef4444)" }}>
+                  Please create your password before submitting
+                </p>
+              )}
               {mentorshipMissing && (
                 <p className="text-sm mb-5 px-4 py-3 rounded-xl" style={{ background: "color-mix(in srgb, var(--color-alert, #ef4444) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--color-alert, #ef4444) 20%, transparent)", color: "var(--color-alert, #ef4444)" }}>
                   Please choose your mentorship modules before submitting
@@ -1895,6 +1979,7 @@ export default function OnboardingPage() {
 
   return (
     <OnboardingWizard
+      needsPassword={state.hasPassword === false}
       initialProfile={state.profile as Record<string, any>}
       initialDocuments={state.documents}
       changesNote={state.verificationStatus === "changes_requested" ? state.onboardingReviewNote : null}

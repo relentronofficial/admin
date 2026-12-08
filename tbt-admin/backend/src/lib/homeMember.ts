@@ -25,15 +25,24 @@ export function isPlatformMember(m: HomeMemberFacts | null | undefined): boolean
 /**
  * A member account the /home sign-in created (members.signup_source = 'home')
  * sees Courses and Community only: no Mentorship or the rest of the platform.
- * Once it becomes a platform member (submits onboarding or an admin approves
- * it) it is a full member like any other.
+ * Mentorship opens once they attended all 3 days of the Zero Rupee Marketing
+ * workshop (zrmAttended), or an admin puts them in a mentorship batch or
+ * approves them (status 'active'). Submitting the onboarding form alone does
+ * not open it.
  */
 export function isCourseOnlyMember(
-  m: (HomeMemberFacts & { signupSource?: string | null; batchId?: string | null }) | null | undefined,
+  m: (HomeMemberFacts & { signupSource?: string | null; batchId?: string | null; zrmAttended?: boolean }) | null | undefined,
 ): boolean {
   if (!m || m.signupSource !== 'home') return false;
-  if (isMentorshipMember(m)) return false;
-  return !isPlatformMember(m);
+  if (isMentorshipMember(m) || m.status === 'active' || m.zrmAttended) return false;
+  return true;
+}
+
+/** Whether isCourseOnlyMember still needs the ZRM attendance to decide (saves the query otherwise). */
+export function needsZrmAttendance(
+  m: { signupSource?: string | null; batchId?: string | null; status?: string | null } | null | undefined,
+): boolean {
+  return !!m && m.signupSource === 'home' && !m.batchId && m.status !== 'active';
 }
 
 /**
@@ -45,4 +54,22 @@ export function isCourseOnlyMember(
  */
 export function isMentorshipMember(m: { batchId?: string | null } | null | undefined): boolean {
   return !!m?.batchId;
+}
+
+type Db = { $queryRawUnsafe: (...a: any[]) => Promise<any> };
+
+/**
+ * Attended every day of one Zero Rupee Marketing run: answered "Yes, I attended"
+ * or an admin marked them attended (verified), for all 3 days. `phones` is every
+ * stored form of the member's number (phoneLookupVariants); ZRM keys by E.164.
+ */
+export async function zrmAttendedAllDays(db: Db, phones: string[], dayCount = 3): Promise<boolean> {
+  if (!phones.length) return false;
+  const rows = await db.$queryRawUnsafe(
+    `SELECT 1 FROM zrm_progress p JOIN zrm_days d ON d.id = p.day_id
+      WHERE p.phone_e164 = ANY($1::text[]) AND (p.answer = 'yes' OR p.verified)
+      GROUP BY d.run_id HAVING COUNT(DISTINCT d.day_number) >= $2 LIMIT 1`,
+    phones, dayCount,
+  );
+  return rows.length > 0;
 }
