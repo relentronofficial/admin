@@ -8,6 +8,7 @@
  *  2. A Clerk user with that email that no member or admin is linked to (its
  *     delete failed, or the link was lost). Clerk then refuses the email as taken.
  */
+import { phoneLookupVariants } from './phoneNumber.js';
 
 type Db = {
   $queryRawUnsafe: <T = unknown>(query: string, ...values: unknown[]) => Promise<T>;
@@ -88,4 +89,25 @@ export async function freeClerkEmail(db: Db, users: ClerkUsers, email: string): 
 /** Deletes Clerk users by id; one already gone (404) counts as done. Never throws. */
 export async function deleteClerkUsers(users: ClerkUsers, ids: string[]): Promise<void> {
   for (const id of ids) await users.deleteUser(id).catch(() => {});
+}
+
+/**
+ * Data kept by mobile number (not by member id), so a member delete's cascade
+ * misses it. Left behind, the same number signing in on /home is treated as
+ * someone who already answered the questions: /home quietly makes a new
+ * account from the old answers and signs them in, with their old ZRM progress.
+ * Deleting it makes the number a new user again. Payment records
+ * (trym_zrm_payments) are kept.
+ */
+export function phoneDataDeletes(memberRowId: string, phone: string): { sql: string; params: unknown[] }[] {
+  const phones = phoneLookupVariants(phone);
+  const byPhone = (table: string) => ({ sql: `DELETE FROM ${table} WHERE phone_e164 = ANY($1::text[])`, params: [phones] });
+  return [
+    { sql: `DELETE FROM home_signups WHERE phone_e164 = ANY($1::text[]) OR member_id = $2::uuid`, params: [phones, memberRowId] },
+    byPhone('home_sessions'),
+    byPhone('zrm_progress'),
+    byPhone('zrm_task_done'),
+    byPhone('zrm_prep'),
+    byPhone('pending_registrations'),
+  ];
 }
