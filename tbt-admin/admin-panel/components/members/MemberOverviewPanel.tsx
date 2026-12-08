@@ -708,6 +708,17 @@ function Timeline({ o }: { o: any }) {
   );
 }
 
+/** Country is stored as a 2-letter code ("IN"); show its name ("India"). */
+function regionName(code: unknown): string | null {
+  if (typeof code !== "string" || !code.trim()) return null;
+  if (!/^[A-Za-z]{2}$/.test(code.trim())) return code;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(code.trim().toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 // ── Profile ─────────────────────────────────────────────────────────────────
 
 function Profile({ o }: { o: any }) {
@@ -721,7 +732,7 @@ function Profile({ o }: { o: any }) {
       <div className="space-y-3">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-widest text-[#707070] font-rajdhani mb-1">Personal</p>
-          <KV rows={[["Gender", human(h.gender)], ["Date of birth", h.dob ? fmtDate(h.dob) : null], ["City", [h.city, h.state].filter(Boolean).join(", ")], ["Country", x.country], ["Alternate phone", h.alternatePhone], ["Preferred sessions", human(h.preferredSessionMode)], ["Program", h.programName]]} />
+          <KV rows={[["Gender", human(h.gender)], ["Date of birth", h.dob ? fmtDate(h.dob) : null], ["City", [h.city, h.state].filter(Boolean).join(", ")], ["Pincode", h.pincode], ["Country", regionName(x.country)], ["Alternate phone", h.alternatePhone], ["Preferred sessions", human(h.preferredSessionMode)], ["Program", h.programName]]} />
         </div>
         <div>
           <p className="text-[10px] font-bold uppercase tracking-widest text-[#707070] font-rajdhani mb-1">Business</p>
@@ -729,8 +740,10 @@ function Profile({ o }: { o: any }) {
             ["Business", h.businessName], ["Type", h.businessType], ["Product / service", h.productServiceType], ["Stage", human(h.businessStage)],
             ["Sector", [h.sector, h.industry, h.subIndustry].filter(Boolean).join(" › ")], ["Role", h.role], ["Team size", h.teamSize],
             ["Started", h.businessEstablishedOn ? fmtDate(h.businessEstablishedOn) : x.businessStartedFrom], ["Annual turnover", h.annualTurnover],
-            ["GST", h.gstNumber], ["Address", h.businessAddress ?? h.registeredOffice], ["Website", x.websiteUrl], ["Weekly website orders", x.weeklyWebsiteOrders],
-            ["Marketing channels", h.marketingChannels], ["Marketing team", h.hasMarketingTeam], ["Video editing", h.hasVideoEditing],
+            ["GST", h.gstNumber || (x.hasGst === false ? "No GST" : null)], ["Address", h.businessAddress ?? h.registeredOffice], ["Website", x.websiteUrl || (x.hasWebsite === false ? "No website" : null)], ["Domain & hosting", h.domainHostingDetails], ["Weekly website orders", x.weeklyWebsiteOrders],
+            ["Marketing channels", h.marketingChannels], ["Channel / page name", h.marketingChannelName],
+            ["Marketing team", h.hasMarketingTeam], ["Marketing team details", h.marketingTeamDetails],
+            ["Video editing", h.hasVideoEditing], ["Video editing details", h.videoEditingDetails],
             ["Target customers", h.targetNetworkDescription], ["Challenges", h.currentChallenges],
           ]} />
         </div>
@@ -744,7 +757,7 @@ function Profile({ o }: { o: any }) {
         </div>
         <div>
           <p className="text-[10px] font-bold uppercase tracking-widest text-[#707070] font-rajdhani mb-1">Social</p>
-          <KV rows={[["Instagram", h.instagramLink], ["Instagram stats", x.instagramStats], ["Facebook stats", x.facebookStats]]} />
+          <KV rows={[["Instagram", h.instagramLink || (x.hasInstagram === false ? "No Instagram" : null)], ["Instagram stats", x.instagramStats], ["Facebook stats", x.facebookStats || (x.hasFacebook === false ? "No Facebook" : null)]]} />
         </div>
         {psy && !isErr(psy) && (
           <div>
