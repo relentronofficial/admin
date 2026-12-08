@@ -109,3 +109,17 @@ describe('deleteClerkUsers', () => {
     expect(users.deleteUser).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('phoneDataDeletes', () => {
+  it('clears /home and ZRM data for every stored form of the number, keeps payments', async () => {
+    const { phoneDataDeletes } = await import('./memberIdentityRelease.js');
+    const deletes = phoneDataDeletes('m-1', '7806928166');
+    const tables = deletes.map((d) => d.sql.match(/DELETE FROM (\w+)/)![1]);
+    expect(tables).toEqual(['home_signups', 'home_sessions', 'zrm_progress', 'zrm_task_done', 'zrm_prep', 'pending_registrations']);
+    expect(deletes.some((d) => d.sql.includes('trym'))).toBe(false);
+    const phones = deletes[0].params[0] as string[];
+    expect(phones).toEqual(expect.arrayContaining(['+917806928166', '7806928166', '917806928166']));
+    expect(deletes[0].sql).toContain('member_id = $2::uuid');
+    expect(deletes[0].params[1]).toBe('m-1');
+  });
+});

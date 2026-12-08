@@ -29,7 +29,7 @@ import { istWeekStart } from '../../lib/weeklyReportGate.js';
 import { buildMemberAnalyticsCountQuery, buildMemberAnalyticsQuery, parseMemberAnalyticsFilters } from '../../lib/memberAnalyticsQuery.js';
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 import { claimTrymZrmFor } from '../pub/trymZrm.js';
-import { deleteClerkUsers, freeClerkEmail, releaseFromRemovedMembers } from '../../lib/memberIdentityRelease.js';
+import { deleteClerkUsers, freeClerkEmail, phoneDataDeletes, releaseFromRemovedMembers } from '../../lib/memberIdentityRelease.js';
 
 // ── Daily Time Spent (admin view) ─────────────────────────────────────────────
 // GET /api/members/:id/daily-activity?days=30  (Clerk admin auth via route hook)
@@ -864,7 +864,7 @@ export async function deleteMemberHandler(request: FastifyRequest, reply: Fastif
   const prisma = request.server.prisma;
   const member = await prisma.member.findUnique({
     where: { id },
-    select: { id: true, clerkId: true },
+    select: { id: true, clerkId: true, phone: true },
   });
   if (!member) {
     return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
@@ -883,6 +883,9 @@ export async function deleteMemberHandler(request: FastifyRequest, reply: Fastif
       prisma.$executeRawUnsafe(`UPDATE ad_impressions SET member_id = NULL WHERE member_id = $1::uuid`, id),
       prisma.$executeRawUnsafe(`UPDATE ad_events SET member_id = NULL WHERE member_id = $1::uuid`, id),
       prisma.$executeRawUnsafe(`UPDATE helpdesk_ticket_replies SET member_id = NULL WHERE member_id = $1::uuid`, id),
+      // /home sign-up, /home sign-ins and ZRM progress are kept by mobile number;
+      // without this the number signs back in as the old person, not a new user.
+      ...phoneDataDeletes(id, member.phone).map((d) => prisma.$executeRawUnsafe(d.sql, ...d.params)),
       prisma.member.delete({ where: { id } }),
     ]);
   } catch (err: any) {
