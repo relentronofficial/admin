@@ -56,6 +56,10 @@ export function resolveNotificationRoute(notification: {
     case "support_call_booked":
       return "/support-calls";
 
+    // Shopify Tech Setup Form (e-commerce course) submitted or updated by a member.
+    case "ecommerce_setup_form":
+      return "/ecommerce-setup-forms";
+
     // Trym → ZRM course unlock webhook: a payment that wasn't unlocked automatically.
     case "trym_zrm_payment":
       return m.paymentId ? `/zrm-workshop?tab=trym&open=${m.paymentId}` : "/zrm-workshop?tab=trym";

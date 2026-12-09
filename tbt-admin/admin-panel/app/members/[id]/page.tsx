@@ -13,6 +13,7 @@ import { MemberActivityLog } from "@/components/members/MemberActivityLog";
 import { MemberOverviewPanel } from "@/components/members/MemberOverviewPanel";
 import { MemberTasksPanel } from "@/components/members/MemberTasksPanel";
 import { RestrictAccessCard } from "@/components/members/RestrictAccessCard";
+import { MemberSetupFormCard } from "@/components/members/MemberSetupFormCard";
 import { useGetMember } from "@/lib/hooks/useMembers";
 import {
   useMemberProgress, useListMemberBadges, useListAllBadges,
@@ -246,6 +247,9 @@ export default function MemberDetailPage() {
                     ))}
                   </div>
                 </div>
+
+                {/* Shopify Tech Setup Form — filled before the e-commerce course videos */}
+                <MemberSetupFormCard memberId={id} />
 
                 {/* Restrict Access — admin-only monthly mentorship video sets */}
                 <RestrictAccessCard memberId={id} />
