@@ -23,6 +23,10 @@ final onboardingContentProvider = FutureProvider.autoDispose<List<OnboardingCont
   (ref) => ref.watch(onboardingRepositoryProvider).getContent(),
 );
 
+final onboardingCountriesProvider = FutureProvider.autoDispose<List<(String, String)>>(
+  (ref) => ref.watch(onboardingRepositoryProvider).getCountries(),
+);
+
 final onboardingMeetingsRepositoryProvider = Provider<OnboardingMeetingsRepository>(
   (ref) => OnboardingMeetingsRepository(ref.watch(dioProvider)),
 );
