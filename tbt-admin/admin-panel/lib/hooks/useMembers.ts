@@ -224,3 +224,43 @@ export const useUnlockNextVideoSet = (memberId: string) => {
     onError: () => queryClient.invalidateQueries({ queryKey: ['member-restrict-access', memberId] }),
   });
 };
+
+// ── Shopify Tech Setup Form (e-commerce course) ─────────────────────────────
+export type SetupFormReviewStatus = 'pending' | 'verified' | 'changes_requested';
+export interface SetupFormSubmission {
+  memberId: string;
+  fullName: string; email: string; companyName: string; phone: string;
+  address: string | null; streetAddress: string | null; country: string | null;
+  city: string | null; state: string | null; postalCode: string | null;
+  submittedAt: string; updatedAt: string;
+  reviewStatus: SetupFormReviewStatus; reviewNote: string | null; reviewedAt: string | null; reviewedBy: string | null;
+  member?: { id: string; name: string | null; phone: string | null; photoUrl: string | null };
+}
+
+export const useListSetupForms = (params: { search?: string; status?: string; page: number; limit: number }) =>
+  useQuery({
+    queryKey: ['ecommerce-setup-forms', params],
+    queryFn: async () =>
+      (await apiClient.get('/api/members/ecommerce-setup-forms', { params })) as unknown as {
+        data: SetupFormSubmission[]; meta: { total: number; counts: Record<string, number> };
+      },
+  });
+
+export const useMemberSetupForm = (memberId: string) =>
+  useQuery({
+    queryKey: ['ecommerce-setup-form', memberId],
+    enabled: !!memberId,
+    queryFn: async () => ((await apiClient.get(`/api/members/${memberId}/ecommerce-setup-form`)) as any).data as SetupFormSubmission | null,
+  });
+
+export const useReviewSetupForm = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ memberId, status, note }: { memberId: string; status: SetupFormReviewStatus; note?: string }) =>
+      ((await apiClient.patch(`/api/members/${memberId}/ecommerce-setup-form/review`, { status, note })) as any).data as SetupFormSubmission,
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['ecommerce-setup-forms'] });
+      queryClient.setQueryData(['ecommerce-setup-form', data.memberId], data);
+    },
+  });
+};

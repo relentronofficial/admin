@@ -24,6 +24,7 @@ import { ProofItemsEditor, ProofItemsList, draftsFrom, readyItems, type ProofDra
 import { submissionProofItems } from "@/lib/taskProofItems";
 import { useRegisterMedia, useSuppressAds } from "@/lib/ads/useRegisterMedia";
 import { useQueryClient } from "@tanstack/react-query";
+import { ShopifySetupForm } from "@/components/features/courses/ShopifySetupForm";
 import {
   useCourse, useLessonProgress, useMarkLessonComplete,
   useSubmitCourseQuiz, useCourseXp, useCertificateEligibility,
@@ -2933,6 +2934,12 @@ export default function CourseDetailPage({
   // Paywall — course not purchased
   if (!course.hasAccess) {
     return <PaywallView course={course} courseId={courseId} />;
+  }
+
+  // E-commerce course: the Shopify Tech Setup Form comes first (the server sends no
+  // video URLs until it is submitted — course.setupFormRequired).
+  if ((course as any).setupFormRequired) {
+    return <ShopifySetupForm onSubmitted={() => void qc.invalidateQueries({ queryKey: ["courses", courseId] })} />;
   }
 
   const courseCatalogHref = (course as any)?.courseType === 'mini_course' ? '/courses' : '/mentorship';

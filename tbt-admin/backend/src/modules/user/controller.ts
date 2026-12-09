@@ -111,6 +111,7 @@ import { handleLifelineWebhookEvent } from './lifelinePurchase.js';
 import { loadProgramVideoProgress } from '../../lib/programVideoProgress.js';
 import { normalizeProofItems, storedProofItems } from '../../lib/taskProofItems.js';
 import { loadSetLockedEpisodeIds } from '../../lib/restrictedAccess.js';
+import { courseSetupFormBlocks, setupFormBlocks, SETUP_FORM_CODE, SETUP_FORM_REQUIRED } from '../../lib/ecommerceSetupForm.js';
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -1130,7 +1131,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     }),
     getCourseAccessRecord(prisma as any, memberId, id),
     prisma.$queryRawUnsafe<any[]>(
-      `SELECT applicable_business_types, batch_visibility_ids, COALESCE(course_type, 'mentorship') AS course_type,
+      `SELECT applicable_business_types, batch_visibility_ids, COALESCE(course_type, 'mentorship') AS course_type, module,
               purchase_headline, video_preview_url, thank_you_note, key_highlights,
               bundle_course_ids, bundle_price, all_access_price, original_price
        FROM courses WHERE id = $1::uuid`, id,
@@ -1330,6 +1331,12 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
   // Mandatory weekly report: from Saturday 18:00 IST until the member submits, no lesson
   // carries a playable URL (see lib/weeklyReportGate.ts). The client shows the report form.
   const weeklyReportLocked = hasAccess ? await isWeeklyReportLocked(prisma as any, memberId) : false;
+  // E-commerce course: no playable URL until the member submits the Shopify Tech Setup
+  // Form (lib/ecommerceSetupForm.ts). The client shows the form instead of the player.
+  const setupFormRequired = hasAccess
+    ? await setupFormBlocks(prisma as any, memberId, { courseType: (visRows[0] as any)?.course_type, module: (visRows[0] as any)?.module })
+    : false;
+  const mediaLocked = weeklyReportLocked || setupFormRequired;
 
   const lessons = course.courseEpisodes.map((ep) => {
     const prog = ep.progress?.[0];
@@ -1343,7 +1350,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     // simply not there to intercept. Combined with the POST-progress
     // guard, this makes it impossible for a client to play a locked
     // video by API tampering.
-    let videoUrl = hasAccess && !isLocked && !weeklyReportLocked ? ep.videoUrl : null;
+    let videoUrl = hasAccess && !isLocked && !mediaLocked ? ep.videoUrl : null;
     const isDrmEnabled = !!(ep as any).drmEnabled;
 
     // Derive bunnyId from explicit field or embedded URL
@@ -1372,7 +1379,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     const cdn = env.BUNNY_CDN_URL
       ? (env.BUNNY_CDN_URL.startsWith('http') ? env.BUNNY_CDN_URL : `https://${env.BUNNY_CDN_URL}`).replace(/\/$/, '')
       : null;
-    const hlsUrl = hasAccess && !isLocked && !weeklyReportLocked && !isDrmEnabled && bunnyId && cdn
+    const hlsUrl = hasAccess && !isLocked && !mediaLocked && !isDrmEnabled && bunnyId && cdn
       ? `${cdn}/${bunnyId}/playlist.m3u8`
       : null;
     return {
@@ -1389,7 +1396,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
       actualWatchedSecs: prog?.actualWatchedSecs ?? 0,
       isCompleted: prog?.completed ?? false,
       hasQuiz: Array.isArray((ep as any).quizData?.questions) && (ep as any).quizData.questions.length > 0,
-      quizData: hasAccess && !isLocked ? ((ep as any).quizData ?? null) : null,
+      quizData: hasAccess && !isLocked && !setupFormRequired ? ((ep as any).quizData ?? null) : null,
       quizUnlockPercent: (ep as any).quizUnlockPercent ?? 80,
       // Sequential-unlock fields — see lib/lessonProgression.ts. `locked`
       // authoritatively tells the client whether to show the lock icon;
@@ -1437,6 +1444,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     instructor: course.creator ?? null,
     hasAccess,
     weeklyReportLocked,
+    setupFormRequired,
     // Whether this server can take Razorpay payments (same check as create-order).
     // The web paywall decides on this instead of a build-time NEXT_PUBLIC key —
     // the Cloud Run --source build never received that key, so the Pay button was
@@ -1883,6 +1891,9 @@ export async function markLessonCompleteHandler(request: FastifyRequest, reply: 
   if (!episode) return fail(reply, 404, 'Episode not found in this course');
   // Restrict Access: a lesson in a set not yet released to this member (lib/restrictedAccess.ts).
   if (setLockedIds.has(episodeId)) return fail(reply, 403, 'This lesson is not available yet.');
+  if (await courseSetupFormBlocks(request.server.prisma as any, request.memberId, courseId)) {
+    return reply.status(403).send({ success: false, error: SETUP_FORM_REQUIRED, code: SETUP_FORM_CODE });
+  }
   const requireSequential = courseUnlockCfg?.requireSequential ?? true;
 
   // Daily Time Spent: a validated progress post with real watched seconds is a
@@ -4738,6 +4749,9 @@ export async function getEpisodePlaybackHandler(request: FastifyRequest, reply: 
     if (!isAccessValid(courseAccessRecord)) return fail(reply, 403, 'Access required for this course');
     if (!(await isCourseInMemberModules(request, courseEp.courseId))) return fail(reply, 403, MODULE_NOT_SELECTED);
     if (await isWeeklyReportLocked(request.server.prisma as any, request.memberId)) return fail(reply, 403, WEEKLY_REPORT_REQUIRED);
+    if (await courseSetupFormBlocks(request.server.prisma as any, request.memberId!, courseEp.courseId)) {
+      return reply.status(403).send({ success: false, error: SETUP_FORM_REQUIRED, code: SETUP_FORM_CODE });
+    }
     // Restrict Access: no URL for a lesson in a set not yet released to this member.
     if ((await loadSetLockedEpisodeIds(request.server.prisma as any, request.memberId!, courseEp.courseId)).has(courseEp.id)) {
       return fail(reply, 403, 'This lesson is not available yet.');

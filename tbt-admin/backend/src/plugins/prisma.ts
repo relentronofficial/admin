@@ -2082,6 +2082,28 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(`
       ALTER TABLE course_sections ADD COLUMN IF NOT EXISTS access_set INT
     `).catch(() => {});
+    // Shopify Tech Setup Form — filled before the e-commerce course videos (lib/ecommerceSetupForm.ts).
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS ecommerce_setup_forms (
+        member_id      UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        full_name      TEXT NOT NULL,
+        email          TEXT NOT NULL,
+        company_name   TEXT NOT NULL,
+        phone          TEXT NOT NULL,
+        address        TEXT,
+        street_address TEXT,
+        country        VARCHAR(2),
+        city           TEXT,
+        state          TEXT,
+        postal_code    VARCHAR(12),
+        submitted_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        review_status  VARCHAR(20) NOT NULL DEFAULT 'pending',
+        review_note    TEXT,
+        reviewed_at    TIMESTAMPTZ,
+        reviewed_by    TEXT
+      )
+    `).catch((err) => { fastify.log.warn({ err }, 'ecommerce_setup_forms CREATE failed'); });
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS member_access_restrictions (
         member_id  UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,

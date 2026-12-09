@@ -40,6 +40,7 @@ import {
   createFollowUpHandler, updateFollowUpHandler, myFollowUpsHandler, memberBriefHandler,
 } from './overview.controller.js';
 import { adminRevokeMemberSessions } from '../user-auth/controller.js';
+import { getMemberSetupFormHandler, listSetupFormsHandler, reviewSetupFormHandler } from '../user/ecommerceSetupForm.controller.js';
 import { getRestrictAccessHandler, setRestrictAccessHandler, unlockNextSetHandler } from './restrictAccess.controller.js';
 
 export async function memberRoutes(fastify: FastifyInstance) {
@@ -60,6 +61,10 @@ export async function memberRoutes(fastify: FastifyInstance) {
   // endpoint. Placed BEFORE `/` so no capture conflict.
   // Member 360 (MEMBER_CALL_PROFILE_SPECKIT.md) — static paths before /:id.
   fastify.get('/follow-ups/mine', myFollowUpsHandler);
+  // Shopify Tech Setup Form submissions (e-commerce course) — static path before /:id
+  fastify.get('/ecommerce-setup-forms', listSetupFormsHandler);
+  fastify.get('/:id/ecommerce-setup-form', getMemberSetupFormHandler);
+  fastify.patch('/:id/ecommerce-setup-form/review', reviewSetupFormHandler);
   fastify.patch('/follow-ups/:followUpId', updateFollowUpHandler);
   fastify.get('/:id/overview', getMemberOverviewHandler);
   fastify.post('/:id/reveal-contact', revealMemberContactHandler);

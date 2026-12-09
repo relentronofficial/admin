@@ -1,3 +1,4 @@
+import { getMySetupFormHandler, submitMySetupFormHandler } from './ecommerceSetupForm.controller.js';
 import { FastifyInstance } from 'fastify';
 import {
   getMentorshipLockHandler,
@@ -242,6 +243,9 @@ export async function userRoutes(fastify: FastifyInstance) {
   fastify.get('/courses/module-tabs', listCourseModuleTabsHandler);
   fastify.get('/courses', listUserCoursesHandler);
   fastify.get('/courses/:id', getUserCourseHandler);
+  // Shopify Tech Setup Form — required before the e-commerce course videos (lib/ecommerceSetupForm.ts)
+  fastify.get('/ecommerce-setup-form', getMySetupFormHandler);
+  fastify.post('/ecommerce-setup-form', submitMySetupFormHandler);
   fastify.post('/courses/:id/enroll', enrollCourseHandler);
   fastify.post('/courses/:id/request-access', requestCourseAccessHandler);
   fastify.get('/courses/:courseId/certificate-eligibility', getCertificateEligibilityHandler);
