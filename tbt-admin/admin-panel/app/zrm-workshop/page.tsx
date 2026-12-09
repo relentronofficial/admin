@@ -16,6 +16,8 @@ import {
   useAddZrmBonus, useDeleteZrmBonus, useDeleteZrmRun, useMarkZrmAttendance, useReorderZrmBonus, useSaveZrmRun,
   useSaveZrmSalesPage, useSaveZrmSettings, useSetZrmRunLive, useUpdateZrmBonus, useZrmAttendance, useZrmRuns, useZrmSettings,
   type ZrmBonusVideo, type ZrmDay, type ZrmRun, type ZrmRunInput,
+  useZrmCompletionBonus, useAddZrmCompletionBonus, useUpdateZrmCompletionBonus, useDeleteZrmCompletionBonus,
+  useReorderZrmCompletionBonus,
 } from "@/lib/hooks/useZrm";
 import { TrymPaymentsTab } from "@/components/zrm/TrymPaymentsTab";
 
@@ -448,6 +450,111 @@ function BonusVideos({ day }: { day: ZrmDay }) {
   );
 }
 
+// ── 3-day completion bonus (ZRM-wide) ───────────────────────────────────────
+
+function CompletionBonusCard() {
+  const { data, isLoading } = useZrmCompletionBonus();
+  const add = useAddZrmCompletionBonus();
+  const update = useUpdateZrmCompletionBonus();
+  const del = useDeleteZrmCompletionBonus();
+  const reorder = useReorderZrmCompletionBonus();
+  const [newTitle, setNewTitle] = useState("");
+  const [items, setItems] = useState<ZrmBonusVideo[]>([]);
+  const [isDirty, setIsDirty] = useState(false);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const dragIdx = useRef<number | null>(null);
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
+
+  useEffect(() => { setItems(data ?? []); setIsDirty(false); }, [data]);
+
+  const onDrop = (e: React.DragEvent, dropIdx: number) => {
+    e.preventDefault();
+    const from = dragIdx.current;
+    if (from === null || from === dropIdx) { setDragOver(null); return; }
+    const next = [...items];
+    const [moved] = next.splice(from, 1);
+    next.splice(dropIdx, 0, moved);
+    setItems(next);
+    setIsDirty(true);
+    dragIdx.current = null;
+    setDragOver(null);
+  };
+
+  const run = async (p: Promise<unknown>, done: string) => {
+    try { await p; toast.success(done); } catch (e) { toast.error(errMessage(e)); }
+  };
+
+  return (
+    <Card className="mb-5 p-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className={labelCls + " mb-0"}>3-day completion bonus</p>
+        {isDirty && (
+          <button type="button" className={btnCls} disabled={reorder.isPending}
+            onClick={() => run(reorder.mutateAsync(items.map((i) => i.id)), "Order saved")}>
+            Save Order
+          </button>
+        )}
+      </div>
+      <p className="mt-1 mb-3 text-[12px] text-[#a0a0a0]">
+        Unlocked only for people who attended all 3 days — answered “Yes, I attended” or were marked Attended on Day 1, 2 and 3.
+        Applies to every workshop run. Everyone else sees only how many bonus videos are waiting.
+      </p>
+      {isLoading ? <LoadingRow /> : items.length === 0 && <p className="text-xs text-[#808080] mb-3">No completion bonus videos yet.</p>}
+      <ul className="grid gap-2 mb-3">
+        {items.map((b, idx) => (
+          <li
+            key={b.id}
+            draggable
+            onDragStart={() => { dragIdx.current = idx; }}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(idx); }}
+            onDragLeave={() => setDragOver(null)}
+            onDrop={(e) => onDrop(e, idx)}
+            className={`flex items-center gap-2 rounded-lg border bg-[#1a1a1a] px-3 py-2 ${dragOver === idx ? "border-[#dc2626]" : "border-[#2a2a2a]"}`}
+          >
+            <GripVertical size={14} className="text-[#606060] cursor-grab" aria-hidden />
+            {editing?.id === b.id ? (
+              <>
+                <input aria-label="Completion bonus video title" className={`${inputCls} h-9 flex-1`} maxLength={150} value={editing.title}
+                  onChange={(e) => setEditing({ id: b.id, title: e.target.value })} />
+                <button type="button" className={btnCls} disabled={!editing.title.trim() || update.isPending}
+                  onClick={async () => {
+                    await run(update.mutateAsync({ videoId: b.id, body: { title: editing.title.trim(), embedUrl: b.embedUrl, bunnyVideoId: b.bunnyVideoId, thumbnailUrl: b.thumbnailUrl } }), "Saved");
+                    setEditing(null);
+                  }}>Save</button>
+                <button type="button" className="text-[#a0a0a0] hover:text-white" aria-label="Cancel" onClick={() => setEditing(null)}><X size={14} /></button>
+              </>
+            ) : (
+              <>
+                <span className="flex-1 text-sm text-[#f0f0f0] break-words">{b.title}</span>
+                <a href={b.embedUrl} target="_blank" rel="noopener noreferrer" className="text-[#a0a0a0] hover:text-white" aria-label={`Open ${b.title}`}><ExternalLink size={14} /></a>
+                <button type="button" className="text-[#a0a0a0] hover:text-white" aria-label={`Rename ${b.title}`} onClick={() => setEditing({ id: b.id, title: b.title })}><Pencil size={14} /></button>
+                <button type="button" className="text-[#a0a0a0] hover:text-red-400" aria-label={`Delete ${b.title}`}
+                  onClick={() => { if (confirm(`Delete completion bonus video “${b.title}”?`)) void run(del.mutateAsync(b.id), "Deleted"); }}>
+                  <Trash2 size={14} />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2 flex-wrap">
+        <input aria-label="New completion bonus video title" placeholder="Bonus video title" maxLength={150}
+          className={`${inputCls} h-9 md:w-72`} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+        <UploadButton
+          label="Upload bonus video"
+          title={newTitle.trim()}
+          disabled={!newTitle.trim() || add.isPending}
+          onUploaded={async (v) => {
+            await run(add.mutateAsync({ title: newTitle.trim(), embedUrl: v.embedUrl, bunnyVideoId: v.videoId }), "Bonus video added");
+            setNewTitle("");
+          }}
+        />
+      </div>
+      {!newTitle.trim() && <p className="mt-1 text-[11px] text-[#808080]">Type a title, then upload the video.</p>}
+    </Card>
+  );
+}
+
 // ── Runs tab ─────────────────────────────────────────────────────────────────
 
 function RunsTab() {
@@ -795,6 +902,7 @@ export default function ZrmWorkshopPage() {
       />
       <CourseLinkCard />
       <SalesPageCard />
+      <CompletionBonusCard />
       <div className="mb-5">
         <FilterTabs
           options={[

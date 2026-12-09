@@ -428,3 +428,31 @@ export async function downloadTrymCsv(f: TrymPaymentFilters) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// ── 3-day completion bonus (ZRM-wide; shown once a person attended all 3 days) ──
+const COMPLETION_BONUS_KEY = ["zrm", "completion-bonus"];
+
+export const useZrmCompletionBonus = () =>
+  useQuery({
+    queryKey: COMPLETION_BONUS_KEY,
+    queryFn: async () => ((await apiClient.get(`${BASE}/completion-bonus`)) as unknown as { data: ZrmBonusVideo[] }).data,
+  });
+
+function useCompletionBonusMutation<T>(fn: (v: T) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: COMPLETION_BONUS_KEY }) });
+}
+
+export const useAddZrmCompletionBonus = () =>
+  useCompletionBonusMutation((body: ZrmBonusInput) => apiClient.post(`${BASE}/completion-bonus`, body));
+
+export const useUpdateZrmCompletionBonus = () =>
+  useCompletionBonusMutation(({ videoId, body }: { videoId: string; body: ZrmBonusInput }) =>
+    apiClient.put(`${BASE}/completion-bonus/${videoId}`, body),
+  );
+
+export const useDeleteZrmCompletionBonus = () =>
+  useCompletionBonusMutation((videoId: string) => apiClient.delete(`${BASE}/completion-bonus/${videoId}`));
+
+export const useReorderZrmCompletionBonus = () =>
+  useCompletionBonusMutation((ids: string[]) => apiClient.put(`${BASE}/completion-bonus/reorder`, { ids }));

@@ -46,6 +46,12 @@ export async function homeRoutes(fastify: FastifyInstance) {
     scope.put('/days/:dayId/bonus-videos/reorder', zrm.zrmAdminReorderBonusHandler);
     scope.put('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminUpdateBonusHandler);
     scope.delete('/days/:dayId/bonus-videos/:videoId', zrm.zrmAdminDeleteBonusHandler);
+    // 3-day completion bonus (ZRM-wide; shown once a person attended all 3 days)
+    scope.get('/completion-bonus', zrm.zrmAdminListCompletionBonusHandler);
+    scope.post('/completion-bonus', zrm.zrmAdminAddCompletionBonusHandler);
+    scope.put('/completion-bonus/reorder', zrm.zrmAdminReorderCompletionBonusHandler);
+    scope.put('/completion-bonus/:videoId', zrm.zrmAdminUpdateCompletionBonusHandler);
+    scope.delete('/completion-bonus/:videoId', zrm.zrmAdminDeleteCompletionBonusHandler);
     // Trym payments (Trym → ZRM course unlock webhook; trymAdmin.controller.ts)
     scope.get('/trym/payments', trymAdmin.trymAdminListHandler);
     scope.get('/trym/payments/:id', trymAdmin.trymAdminGetHandler);

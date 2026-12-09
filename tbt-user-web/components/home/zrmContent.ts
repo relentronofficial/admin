@@ -32,6 +32,15 @@ export const ZRM_PREP = [
   { id: "quiet", title: "Find a quiet spot", text: "A charged phone or laptop and a steady internet connection." },
 ];
 
+/** The bonus videos that open after attending all 3 days. */
+export const ZRM_COMPLETION_BONUS = {
+  title: "3-day completion bonus",
+  unlocked: "You attended all 3 days. These bonus videos are yours.",
+  locked: (count: number) =>
+    `Attend all 3 days to unlock ${count} bonus video${count === 1 ? "" : "s"}. Answer “Yes, I attended” after each day.`,
+  progress: (attended: number) => `${attended} of 3 days attended`,
+};
+
 export const ZRM_BONUS = {
   title: "Bonus worth ₹5,000",
   value: "₹5,000",

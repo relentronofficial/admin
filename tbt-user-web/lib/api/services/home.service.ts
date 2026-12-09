@@ -93,6 +93,10 @@ export interface ZrmView {
   allCompleted?: boolean;
   /** Ticked "get ready" items. */
   prep?: string[];
+  /** How many 3-day completion bonus videos exist (sent to everyone). */
+  completionBonusCount?: number;
+  /** The completion bonus videos — sent only once all 3 days were attended. */
+  completionBonusVideos?: ZrmBonusVideo[];
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {

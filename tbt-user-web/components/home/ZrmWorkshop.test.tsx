@@ -301,4 +301,34 @@ describe("ZRM workshop", () => {
     expect(screen.getByText("Your 3 days")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Pay ₹499/ })).toBeNull();
   });
+
+  it("shows the 3-day completion bonus as locked until all 3 days are attended", async () => {
+    home.zrm.mockResolvedValue({
+      ...zview([zday(1, { state: "done", answer: "yes" }), zday(2, { state: "ask" }), zday(3)]),
+      completionBonusCount: 4, completionBonusVideos: [],
+    });
+    renderWorkshop();
+    await screen.findByText("3-day completion bonus");
+    expect(screen.getByText(/Attend all 3 days to unlock 4 bonus videos/)).toBeTruthy();
+    expect(screen.getByText("1 of 3 days attended")).toBeTruthy();
+  });
+
+  it("plays the completion bonus videos once the server sends them", async () => {
+    home.zrm.mockResolvedValue({
+      ...zview([1, 2, 3].map((n) => zday(n, { state: "done", answer: "yes" }))),
+      allCompleted: true, completionBonusCount: 1,
+      completionBonusVideos: [{ id: "b1", title: "BMC - Competitor Analysis", embedUrl: "https://iframe.mediadelivery.net/embed/1/b", thumbnailUrl: null }],
+    });
+    renderWorkshop();
+    await screen.findByText("3-day completion bonus");
+    expect(screen.getByText("You attended all 3 days. These bonus videos are yours.")).toBeTruthy();
+    expect(screen.getByText("BMC - Competitor Analysis")).toBeTruthy();
+  });
+
+  it("hides the completion bonus when there are no bonus videos", async () => {
+    home.zrm.mockResolvedValue(zview([zday(1, { state: "upcoming" }), zday(2), zday(3)]));
+    renderWorkshop();
+    await screen.findByText("Vanakkam, Priya");
+    expect(screen.queryByText("3-day completion bonus")).toBeNull();
+  });
 });
