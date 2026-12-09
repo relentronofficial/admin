@@ -187,6 +187,16 @@ export const ZRM_DDL: readonly string[] = [
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_zrm_bonus_day ON zrm_bonus_videos(day_id, sort_order)`,
+  // 3-day completion bonus: ZRM-wide (every run), shown once a person attended all 3 days.
+  `CREATE TABLE IF NOT EXISTS zrm_completion_bonus_videos (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title          TEXT NOT NULL,
+    bunny_video_id TEXT,
+    embed_url      TEXT NOT NULL,
+    thumbnail_url  TEXT,
+    sort_order     INT NOT NULL DEFAULT 0,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
   // The day's task list: [{ title, detail }], shown to people who attended (no submission).
   `ALTER TABLE zrm_days ADD COLUMN IF NOT EXISTS tasks JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `CREATE TABLE IF NOT EXISTS zrm_progress (

@@ -216,6 +216,14 @@ export function validateRunInput(
 }
 
 /** Every day is completed: the workshop certificate can be issued. */
+/**
+ * The 3-day completion bonus opens once the person attended every day of the run:
+ * answered "Yes, I attended" or was marked Attended by an admin (the tasksVisible rule).
+ * Answering "No" (and watching the Zoom recording instead) does not count.
+ */
+export const attendedAllDays = (dayIds: string[], progress: ZrmProgressRow[]) =>
+  dayIds.length === DAY_COUNT && dayIds.every((id) => tasksVisible(progress.find((p) => p.dayId === id)));
+
 export const allDaysCompleted = (states: ZrmDayState[]) =>
   states.length === DAY_COUNT && states.every((s) => s === 'done' || s === 'recording_pending');
 

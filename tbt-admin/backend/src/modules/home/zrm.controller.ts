@@ -12,6 +12,7 @@
  *   GET  /api/home/member/zrm/certificate        PDF, once all 3 days are completed
  * Admin (Clerk):
  *   /api/home/admin/zrm/runs …, /days/:dayId/bonus-videos …, /days/:dayId/attendance,
+ *   /completion-bonus … (the 3-day completion bonus videos, ZRM-wide),
  *   /settings, /sales-page { previewVideoUrl, testimonials }
  *
  * What a day shows is decided by lib/zrmLogic.ts. Links and videos a person may
@@ -22,7 +23,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  allDaysCompleted, canAnswer, cleanPrepItems, dayStates, tasksVisible, testimonialsOf, validateRunInput, validateSalesPage,
+  allDaysCompleted, attendedAllDays, canAnswer, cleanPrepItems, dayStates, tasksVisible, testimonialsOf, validateRunInput, validateSalesPage,
   type ZrmDayState, type ZrmDayTimes, type ZrmProgressRow, type ZrmTask,
 } from '../../lib/zrmLogic.js';
 import { requirePerson } from './controller.js';
@@ -96,6 +97,14 @@ async function loadBonus(db: Db, dayIds: string[]): Promise<BonusRow[]> {
   );
 }
 
+type CompletionBonusRow = Omit<BonusRow, 'day_id'>;
+async function loadCompletionBonus(db: Db): Promise<CompletionBonusRow[]> {
+  return db.$queryRawUnsafe<CompletionBonusRow[]>(
+    `SELECT id, title, bunny_video_id, embed_url, thumbnail_url, sort_order
+     FROM zrm_completion_bonus_videos ORDER BY sort_order, created_at`,
+  ).catch(() => [] as CompletionBonusRow[]);
+}
+
 const toTimes = (d: DayRow): ZrmDayTimes => ({
   id: d.id,
   dayNumber: d.day_number,
@@ -113,7 +122,12 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
     `SELECT id, title, subtitle, is_live, created_at FROM zrm_runs WHERE is_live LIMIT 1`,
   );
   const run = runs[0];
-  if (!run) return { run: null, days: [], serverNow: now.toISOString(), allCompleted: false, prep: [] as string[] };
+  if (!run) {
+    return {
+      run: null, days: [], serverNow: now.toISOString(), allCompleted: false, prep: [] as string[],
+      completionBonusCount: 0, completionBonusVideos: [] as Array<{ id: string; title: string; embedUrl: string; thumbnailUrl: string | null }>,
+    };
+  }
   const days = await loadDays(db, [run.id]);
   const progressRows = await db.$queryRawUnsafe<Array<{
     day_id: string; answer: 'yes' | 'no' | null; completed_at: Date | null; verified: boolean;
@@ -127,7 +141,9 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
   }));
   const states = dayStates(days.map(toTimes), progress, now);
   const verifiedDays = progress.filter((p) => p.verified).map((p) => p.dayId);
-  const bonus = await loadBonus(db, verifiedDays);
+  const [bonus, completionBonus] = await Promise.all([loadBonus(db, verifiedDays), loadCompletionBonus(db)]);
+  // The 3-day completion bonus: its videos are only sent once every day was attended.
+  const attendedAll = attendedAllDays(days.map((d) => d.id), progress);
   const [ticks, prepRows] = phone
     ? await Promise.all([
         db.$queryRawUnsafe<Array<{ day_id: string; task_title: string }>>(
@@ -144,6 +160,10 @@ export async function zrmViewFor(db: Db, phone: string, now: Date) {
     serverNow: now.toISOString(),
     allCompleted: allDaysCompleted(states),
     prep: cleanPrepItems(prepRows[0]?.items) ?? [],
+    completionBonusCount: completionBonus.length,
+    completionBonusVideos: attendedAll
+      ? completionBonus.map((b) => ({ id: b.id, title: b.title, embedUrl: b.embed_url, thumbnailUrl: b.thumbnail_url }))
+      : [],
     days: days.map((d, i) => {
       const state: ZrmDayState = states[i];
       const p = progress.find((x) => x.dayId === d.id);
@@ -278,6 +298,7 @@ export function zrmPreview(view: ZrmView): ZrmView {
     ...view,
     allCompleted: false,
     prep: [],
+    completionBonusVideos: [],
     days: view.days.map((d) => ({
       ...d,
       state: 'locked' as ZrmDayState,
@@ -637,6 +658,78 @@ export async function zrmAdminReorderBonusHandler(
         `UPDATE zrm_bonus_videos SET sort_order = $3 WHERE id = $2::uuid AND day_id = $1::uuid`,
         req.params.dayId, ids[i], i,
       );
+    }
+  });
+  return ok(reply, { ids });
+}
+
+// ── 3-day completion bonus (ZRM-wide) ─────────────────────────────────────
+
+const completionBonusJson = (b: CompletionBonusRow) => ({
+  id: b.id, title: b.title, embedUrl: b.embed_url, bunnyVideoId: b.bunny_video_id,
+  thumbnailUrl: b.thumbnail_url, sortOrder: Number(b.sort_order),
+});
+
+// GET /api/home/admin/zrm/completion-bonus
+export async function zrmAdminListCompletionBonusHandler(req: FastifyRequest, reply: FastifyReply) {
+  return ok(reply, (await loadCompletionBonus(dbOf(req))).map(completionBonusJson));
+}
+
+// POST /api/home/admin/zrm/completion-bonus
+export async function zrmAdminAddCompletionBonusHandler(req: FastifyRequest, reply: FastifyReply) {
+  const parsed = bonusSchema.safeParse(req.body);
+  if (!parsed.success) return fail(reply, 400, 'Give the video a title and upload it first.');
+  const b = parsed.data;
+  const rows = await dbOf(req).$queryRawUnsafe<Array<{ id: string }>>(
+    `INSERT INTO zrm_completion_bonus_videos (title, embed_url, bunny_video_id, thumbnail_url, sort_order)
+     VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(sort_order) + 1 FROM zrm_completion_bonus_videos), 0))
+     RETURNING id`,
+    b.title, b.embedUrl, b.bunnyVideoId ?? null, b.thumbnailUrl || null,
+  );
+  return ok(reply, { id: rows[0]?.id });
+}
+
+// PUT /api/home/admin/zrm/completion-bonus/:videoId
+export async function zrmAdminUpdateCompletionBonusHandler(
+  req: FastifyRequest<{ Params: { videoId: string } }>,
+  reply: FastifyReply,
+) {
+  const parsed = bonusSchema.safeParse(req.body);
+  if (!parsed.success) return fail(reply, 400, 'Give the video a title and upload it first.');
+  const b = parsed.data;
+  const n = await dbOf(req).$executeRawUnsafe(
+    `UPDATE zrm_completion_bonus_videos SET title = $2, embed_url = $3, bunny_video_id = $4, thumbnail_url = $5
+     WHERE id = $1::uuid`,
+    req.params.videoId, b.title, b.embedUrl, b.bunnyVideoId ?? null, b.thumbnailUrl || null,
+  );
+  if (!n) return fail(reply, 404, 'Bonus video not found.');
+  return ok(reply, { id: req.params.videoId });
+}
+
+// DELETE /api/home/admin/zrm/completion-bonus/:videoId
+export async function zrmAdminDeleteCompletionBonusHandler(
+  req: FastifyRequest<{ Params: { videoId: string } }>,
+  reply: FastifyReply,
+) {
+  const n = await dbOf(req).$executeRawUnsafe(
+    `DELETE FROM zrm_completion_bonus_videos WHERE id = $1::uuid`, req.params.videoId,
+  );
+  if (!n) return fail(reply, 404, 'Bonus video not found.');
+  return ok(reply, { deleted: true });
+}
+
+// PUT /api/home/admin/zrm/completion-bonus/reorder { ids }
+export async function zrmAdminReorderCompletionBonusHandler(
+  req: FastifyRequest<{ Body: { ids?: unknown } }>,
+  reply: FastifyReply,
+) {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length > 100 || !ids.every((x) => typeof x === 'string')) {
+    return fail(reply, 400, 'ids must be a list of video ids.');
+  }
+  await dbOf(req).$transaction(async (tx) => {
+    for (let i = 0; i < ids.length; i++) {
+      await tx.$executeRawUnsafe(`UPDATE zrm_completion_bonus_videos SET sort_order = $2 WHERE id = $1::uuid`, ids[i], i);
     }
   });
   return ok(reply, { ids });

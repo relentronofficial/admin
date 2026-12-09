@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allDaysCompleted, canAnswer, cleanPrepItems, dayStates, testimonialsOf, validateSalesPage, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
+import { allDaysCompleted, attendedAllDays, canAnswer, cleanPrepItems, dayStates, testimonialsOf, validateSalesPage, istInstant, JOIN_EARLY_MS, tasksVisible, validateRunInput, type ZrmDayTimes, type ZrmProgressRow } from './zrmLogic.js';
 
 const at = (s: string) => new Date(s);
 const day = (n: number, start: string, end: string, over: Partial<ZrmDayTimes> = {}): ZrmDayTimes => ({
@@ -197,5 +197,27 @@ describe('validateSalesPage', () => {
   it('reads stored testimonials leniently', () => {
     expect(testimonialsOf(null)).toEqual([]);
     expect(testimonialsOf([{ name: 'A', quote: 'Q' }, 5])).toEqual([{ name: 'A', business: null, quote: 'Q' }]);
+  });
+});
+
+describe('3-day completion bonus', () => {
+  const ids = ['d1', 'd2', 'd3'];
+  const row = (dayId: string, answer: 'yes' | 'no' | null, verified = false): ZrmProgressRow => ({
+    dayId, answer, completedAt: answer ? new Date('2026-12-12T00:00:00Z') : null, verified,
+  });
+
+  it('opens once every day was attended — Yes or admin-marked', () => {
+    expect(attendedAllDays(ids, [row('d1', 'yes'), row('d2', 'yes'), row('d3', 'yes')])).toBe(true);
+    expect(attendedAllDays(ids, [row('d1', 'yes'), row('d2', null, true), row('d3', 'no', true)])).toBe(true);
+  });
+
+  it('stays shut with a day missing, or a day answered No without an admin mark', () => {
+    expect(attendedAllDays(ids, [row('d1', 'yes'), row('d2', 'yes')])).toBe(false);
+    expect(attendedAllDays(ids, [row('d1', 'yes'), row('d2', 'no'), row('d3', 'yes')])).toBe(false);
+    expect(attendedAllDays(ids, [])).toBe(false);
+  });
+
+  it('needs a full 3-day run', () => {
+    expect(attendedAllDays(['d1', 'd2'], [row('d1', 'yes'), row('d2', 'yes')])).toBe(false);
   });
 });

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { CalendarPlus, Check, ChevronDown, ExternalLink, Gift, ListChecks, Lock, PlayCircle, Users, Video } from "lucide-react";
-import type { ZrmDay, ZrmView } from "@/lib/api/services/home.service";
-import { ZRM_BONUS } from "./zrmContent";
+import type { ZrmBonusVideo, ZrmDay, ZrmView } from "@/lib/api/services/home.service";
+import { ZRM_BONUS, ZRM_COMPLETION_BONUS } from "./zrmContent";
 import {
   accent, accentWash, BAND, BTN, BTN_GHOST, CARD, dayDate, EYEBROW, FOCUS, H1, H2, HOVER, icsHref, ist, JOIN_EARLY_MS, LINE,
   MUTED, SECTION, SUBTLE, time, until,
@@ -274,6 +274,40 @@ function DayCard({ runTitle, day, now, open, onOpenChange, busy, error, onAnswer
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * The 3-day completion bonus. The server only sends the videos once all 3 days were
+ * attended (Yes, or marked Attended); before that this shows how many are waiting.
+ */
+function ZrmCompletionBonus({ count, videos, attended }: { count: number; videos: ZrmBonusVideo[]; attended: number }) {
+  const unlocked = videos.length > 0;
+  return (
+    <section className={`border-t ${LINE}`} aria-labelledby="completion-bonus-title">
+      <div className={SECTION}>
+        <div className={`rounded-2xl border ${LINE} p-4 sm:p-6`}>
+          <h2 id="completion-bonus-title" className="flex items-center gap-2 text-[20px] sm:text-[22px] font-extrabold">
+            {unlocked ? <Gift size={21} aria-hidden /> : <Lock size={19} aria-hidden />} {ZRM_COMPLETION_BONUS.title}
+          </h2>
+          <p className={`mt-1.5 text-[15px] ${MUTED}`}>
+            {unlocked ? ZRM_COMPLETION_BONUS.unlocked : ZRM_COMPLETION_BONUS.locked(count)}
+          </p>
+          {unlocked ? (
+            <ul className="mt-4 grid gap-4 md:grid-cols-2">
+              {videos.map((b) => (
+                <li key={b.id} className="min-w-0">
+                  <ZrmVideo src={b.embedUrl} title={b.title} thumbnailUrl={b.thumbnailUrl} />
+                  <p className="mt-1.5 text-[15px] font-bold break-words">{b.title}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-[14px] font-bold">{ZRM_COMPLETION_BONUS.progress(Math.min(3, attended))}</p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -642,6 +676,14 @@ export function ZrmWorkshop({
         </section>
       ) : (
         <ZrmComingSoonDays />
+      )}
+
+      {run && (view?.completionBonusCount ?? 0) > 0 && (
+        <ZrmCompletionBonus
+          count={view?.completionBonusCount ?? 0}
+          videos={view?.completionBonusVideos ?? []}
+          attended={days.filter((d) => d.verified || (d.answer === "yes" && isCompleted(d))).length}
+        />
       )}
 
       {run && !days.some(isCompleted) && <ZrmPrep initial={view?.prep ?? []} onSave={savePrep} />}
