@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 // Every file whose DDL the backend runs at startup. A table created by startup
 // DDL that is missing here looks unknown to the guard, which then blocks the
 // deploy (it would drop the table).
-const STARTUP_DDL_SOURCES = ['../src/plugins/prisma.ts', '../src/lib/aiCredits.ts', '../src/lib/memberOverviewDdl.ts'];
+const STARTUP_DDL_SOURCES = ['../src/plugins/prisma.ts', '../src/lib/aiCredits.ts', '../src/lib/memberOverviewDdl.ts', '../src/lib/plannerLogic.ts'];
 const startupSource = STARTUP_DDL_SOURCES.map((f) => readFileSync(resolve(here, f), 'utf8')).join(' ');
 const managed = extractStartupManagedObjects(startupSource);
 const result = guardSchemaDiff(readFileSync(diffPath, 'utf8'), managed);

@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { env } from '../config/env.js';
 import { AI_CREDITS_DDL } from '../lib/aiCredits.js';
 import { MEMBER_OVERVIEW_DDL } from '../lib/memberOverviewDdl.js';
+import { PLANNER_DDL } from '../lib/plannerLogic.js';
 import { buildFreeForApprovedSeedSql, grantFreeCoursesToApprovedMembers } from '../lib/approvedMemberCourses.js';
 
 // lifeline_razorpay_orders — DDL for Extra Lifeline Razorpay orders (raw SQL, no Prisma model).
@@ -3454,6 +3455,10 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     `).catch(() => {});
     for (const sql of SCHEDULED_JOBS_DDL) {
       await prisma.$executeRawUnsafe(sql).catch((err: unknown) => fastify.log.warn({ err }, '[scheduled-jobs] DDL failed'));
+    }
+    // Member calendar / planner (lib/plannerLogic.ts) — in order: requests reference events.
+    for (const sql of PLANNER_DDL) {
+      await prisma.$executeRawUnsafe(sql).catch((err: unknown) => fastify.log.warn({ err }, '[planner] DDL failed'));
     }
     // Weekly report reminders sent (lib/weeklyReportReminders.ts): one row per member per IST
     // week, claimed before sending so a member is never reminded twice within 20 hours.

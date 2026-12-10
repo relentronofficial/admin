@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Bell, LifeBuoy, MessageSquare, Menu, X, Film, CheckCheck, ArrowRight,
+  Bell, LifeBuoy, MessageSquare, Menu, X, Film, CheckCheck, ArrowRight, CalendarDays,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUIStore } from "@/lib/stores/useUIStore";
@@ -466,7 +466,7 @@ export function Navbar() {
   routerRef.current = router;
 
   const { sidebarOpen, setSidebarOpen, toggleSidebar } = useUIStore();
-  const { config, nav, rightIcons, hiddenMenuKeys, navOrder } = useSiteConfig();
+  const { config, nav, rightIcons, hiddenMenuKeys, navOrder, uiStrings } = useSiteConfig();
   const queryClient = useQueryClient();
   // Nav items + Community/Ebooks/Podcasts in the order set in Admin → Navigation.
   const { data: me } = useMe();
@@ -677,6 +677,22 @@ export function Navbar() {
             <CoinBalanceIndicator />
             <TierAccessIndicator />
           </div>
+
+          {/* Calendar — the member's planner (/calendar). Hidden with menu key "calendar". */}
+          {!hiddenMenuKeys.includes("calendar") && (
+            <Link
+              href="/calendar"
+              className={cn(
+                "relative p-1.5 sm:p-2 rounded-xl transition-colors duration-200 group flex-shrink-0",
+                pathname === "/calendar" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              )}
+              aria-label={(uiStrings as any)?.calendarTitle ?? "Calendar"}
+              title={(uiStrings as any)?.calendarTitle ?? "Calendar"}
+            >
+              <GlowBg active={pathname === "/calendar"} />
+              <CalendarDays size={17} className="relative z-10" />
+            </Link>
+          )}
 
           {/* ── Notifications (dropdown) ────────────────────────────── */}
           {rightIcons.notifications && (

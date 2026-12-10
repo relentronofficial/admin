@@ -112,6 +112,7 @@ const navGroups: NavGroup[] = [
       { name: "Batches", href: "/batches", icon: GraduationCap },
       { name: "Weekly Graph", href: "/weekly-graph", icon: BarChart3 },
       { name: "Tasks", href: "/tasks", icon: CheckSquare },
+      { name: "Calendar", href: "/planner", icon: CalendarClock },
     ],
   },
   {

@@ -3542,3 +3542,46 @@ export const useMemberBrief = (memberId: string) =>
       return res?.data as { brief: string; remainingToday: number };
     },
   });
+
+// ── Member calendar / planner (/api/planner/admin) ─────────────────────────
+export const usePlannerEvents = (scope: 'upcoming' | 'past' | 'all' = 'upcoming') =>
+  useQuery({
+    queryKey: ['planner', 'events', scope],
+    queryFn: async () => { const res: any = await apiClient.get('/api/planner/admin/events', { params: { scope } }); return (res?.data ?? []) as any[]; },
+  });
+
+export const useSavePlannerEvent = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...body }: { id?: string } & Record<string, unknown>) => {
+      const res: any = id ? await apiClient.put(`/api/planner/admin/events/${id}`, body) : await apiClient.post('/api/planner/admin/events', body);
+      return res?.data ?? res;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
+  });
+};
+
+export const useDeletePlannerEvent = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => { const res: any = await apiClient.delete(`/api/planner/admin/events/${id}`); return res?.data ?? res; },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
+  });
+};
+
+export const usePlannerRequests = (status: string = 'pending') =>
+  useQuery({
+    queryKey: ['planner', 'requests', status],
+    queryFn: async () => { const res: any = await apiClient.get('/api/planner/admin/requests', { params: { status } }); return (res?.data ?? []) as any[]; },
+  });
+
+export const useDecidePlannerRequest = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, status, adminNote }: { id: string; status: 'confirmed' | 'declined'; adminNote?: string }) => {
+      const res: any = await apiClient.post(`/api/planner/admin/requests/${id}/decide`, { status, adminNote });
+      return res?.data ?? res;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
+  });
+};

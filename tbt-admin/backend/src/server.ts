@@ -18,6 +18,7 @@ import { adminRoutes } from './modules/admins/routes.js';
 import { memberRoutes } from './modules/members/routes.js';
 import { courseRoutes } from './modules/courses/routes.js';
 import { courseReportRoutes } from './modules/course-reports/routes.js';
+import { plannerRoutes } from './modules/planner/routes.js';
 import { taskRoutes } from './modules/tasks/routes.js';
 import { chatGroupsRoutes } from './modules/chat-groups/routes.js';
 import { adsRoutes } from './modules/ads/routes.js';
@@ -185,6 +186,7 @@ async function bootstrap() {
     await fastify.register(memberRoutes, { prefix: '/api/members' });
     await fastify.register(courseRoutes, { prefix: '/api/courses' });
     await fastify.register(courseReportRoutes, { prefix: '/api/course-reports' });
+    await fastify.register(plannerRoutes, { prefix: '/api/planner' });
     await fastify.register(taskRoutes, { prefix: '/api/tasks' });
     await fastify.register(communityRoutes, { prefix: '/api/community' });
     await fastify.register(webinarRoutes, { prefix: '/api/webinars' });

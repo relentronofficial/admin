@@ -12,6 +12,8 @@ export function resolveNotificationRoute(notification: {
   }
 
   switch (notification.type) {
+    case "planner_request":
+      return "/planner?tab=requests";
     case "member_pending":
     case "member_joined":
       return m.memberId ? `/members/${m.memberId}` : "/members";
