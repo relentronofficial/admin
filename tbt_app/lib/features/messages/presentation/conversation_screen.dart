@@ -15,6 +15,7 @@ import '../../../features/chat_location/chat_location_views.dart';
 import '../../../features/community/presentation/image_viewer.dart';
 import '../../../features/community/presentation/video_viewer.dart';
 import '../../../shared/models/chat_message.dart';
+import '../../../shared/widgets/linkified_chat_text.dart';
 import '../../../shared/providers/me_provider.dart';
 import '../../../shared/theme/design_constants.dart';
 import '../../../shared/theme/tbt_theme.dart';
@@ -856,8 +857,9 @@ class _MessageBubble extends StatelessWidget {
                           Padding(
                             padding: EdgeInsets.only(
                                 top: message.hasMedia ? 4 : 0),
-                            child: Text(
+                            child: LinkifiedChatText(
                               message.body,
+                              linkColor: isMine ? Colors.white : null,
                               style: TextStyle(
                                 color: isMine
                                     ? Colors.white

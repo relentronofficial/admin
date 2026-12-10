@@ -9,6 +9,7 @@
 
 import { FormattedText } from "@/components/chat/FormattedText";
 import { handleFormatShortcut } from "@/lib/utils/chatFormatting";
+import { EpisodeLinkButton } from "@/components/chat/EpisodeLinkPicker";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -613,6 +614,9 @@ function RelativeRows({
               placeholder="Message to post on this day"
               className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-sm text-white outline-none focus:border-[#dc2626] resize-y"
             />
+            <div>
+              <EpisodeLinkButton label value={r.body} onChange={(body) => patchRow(r.key, { body })} />
+            </div>
             <div className="flex items-center justify-between text-xs">
               <span className={date ? "text-[#a0a0a0]" : "text-amber-400"}>
                 {date
@@ -885,7 +889,10 @@ function ScheduleForm({
           placeholder="e.g. Good morning, tribe! Share today's top priority in this group."
           className="mt-1.5 w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-sm text-white outline-none focus:border-[#dc2626] resize-y"
         />
-        <div className="text-[10px] text-[#606060] text-right">{body.length}/5000</div>
+        <div className="flex items-center justify-between gap-2 mt-1">
+          <EpisodeLinkButton label value={body} onChange={setBody} />
+          <div className="text-[10px] text-[#606060]">{body.length}/5000</div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

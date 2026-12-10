@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/utils/chat_links.dart';
 import '../../../core/constants/routes.dart';
 import '../../../core/exceptions/app_exception.dart';
 import '../../../features/chat_location/chat_location.dart';
@@ -3403,10 +3404,7 @@ class _BodyTextState extends State<_BodyText> {
           ));
         } else {
           final rec = TapGestureRecognizer()
-            ..onTap = () async {
-              final uri = Uri.tryParse(token);
-              if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-            };
+            ..onTap = () => openChatLink(context, token);
           _recognizers.add(rec);
           spans.add(TextSpan(
             text: token,
@@ -3435,10 +3433,7 @@ class _LinkPreviewCard extends StatelessWidget {
     final tokens = context.tokens;
     final domain = Uri.tryParse(preview.url)?.host ?? preview.url;
     return GestureDetector(
-      onTap: () async {
-        final uri = Uri.tryParse(preview.url);
-        if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-      },
+      onTap: () => openChatLink(context, preview.url),
       child: Container(
         margin: const EdgeInsets.only(top: 6),
         decoration: BoxDecoration(

@@ -47,6 +47,7 @@ import { FormattedText } from "@/components/chat/FormattedText";
 import { LocationBubble, LocationPicker } from "@/components/chat/LocationSharing";
 import type { ChatLocation } from "@/lib/utils/chatLocation";
 import { handleFormatShortcut, stripFormatting } from "@/lib/utils/chatFormatting";
+import { EpisodeLinkButton } from "@/components/chat/EpisodeLinkPicker";
 
 const TYPING_DEBOUNCE_MS = 2000;
 const EMOJI_SET = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
@@ -1325,6 +1326,7 @@ export default function AdminMessagesPage() {
                       >
                         <MapPin size={16} />
                       </button>
+                      <EpisodeLinkButton value={input} onChange={handleInputChange} textareaRef={inputRef} />
                       <textarea
                         ref={inputRef}
                         value={input}

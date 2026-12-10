@@ -109,6 +109,20 @@ function renderNodes(nodes: FmtNode[], mentions: boolean, links: boolean, key: s
   });
 }
 
+/** Path + query of a link to this same site (any of its hosts), else null. */
+export function sameSitePath(href: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const u = new URL(href);
+    const here = window.location;
+    if (u.origin !== here.origin && u.hostname !== "app.tamilbusinesstribe.com") return null;
+    if (!/^\/learning\//.test(u.pathname)) return null;
+    return `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 function LinksAndMentions({ text, mentions }: { text: string; mentions: boolean }) {
   return (
     <>
@@ -122,7 +136,16 @@ function LinksAndMentions({ text, mentions }: { text: string; mentions: boolean 
             className="underline underline-offset-2 break-all"
             style={{ color: "var(--color-accent)" }}
             // Don't let the bubble's own click/long-press handlers swallow the link.
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              // A link to one of our own pages (e.g. an episode link an admin put in a
+              // message) opens right here, signed in, instead of in a new tab.
+              const local = sameSitePath(part.href!);
+              if (local && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                e.preventDefault();
+                window.location.assign(local);
+              }
+            }}
             onMouseDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
           >

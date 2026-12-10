@@ -127,3 +127,16 @@ describe("LinkifiedText rendering", () => {
     expect(noLinks).toContain("<strong");
   });
 });
+
+describe("sameSitePath", () => {
+  it("opens an admin's episode link in place, on whichever host the member is on", async () => {
+    const { sameSitePath } = await import("./LinkifiedText");
+    expect(sameSitePath("https://app.tamilbusinesstribe.com/learning/c1?lesson=e9")).toBe("/learning/c1?lesson=e9");
+    expect(sameSitePath(`${window.location.origin}/learning/c1?lesson=e9`)).toBe("/learning/c1?lesson=e9");
+  });
+  it("leaves other sites and other pages to open in a new tab", async () => {
+    const { sameSitePath } = await import("./LinkifiedText");
+    expect(sameSitePath("https://example.com/learning/c1?lesson=e9")).toBeNull();
+    expect(sameSitePath("https://app.tamilbusinesstribe.com/courses/c1")).toBeNull();
+  });
+});

@@ -52,6 +52,7 @@ import { getAdminSocket } from "@/lib/socket/client";
 import type { ChatLocation } from "@/lib/utils/chatLocation";
 import { FormattedText } from "@/components/chat/FormattedText";
 import { handleFormatShortcut, stripFormatting } from "@/lib/utils/chatFormatting";
+import { EpisodeLinkButton } from "@/components/chat/EpisodeLinkPicker";
 
 interface Props {
   group: AdminChatGroup;
@@ -392,6 +393,7 @@ export function GroupMessagesModal({ group, onClose }: Props) {
           )}
           <div className="flex items-end gap-2">
             <AttachMenu disabled={busy || !!editing} onFile={setFile} onPoll={() => setCreatingPoll(true)} onLocation={() => setSharingLocation(true)} />
+            <EpisodeLinkButton value={text} onChange={setText} textareaRef={textInput} />
             <textarea
               ref={textInput}
               value={text}
