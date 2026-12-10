@@ -74,6 +74,11 @@ String resolveNotificationRoute({
       return '/profile';
 
     // ── Announcements / system ────────────────────────────────────────────────
+    // ── Calendar (planner events) ────────────────────────────────────────────
+    case 'planner_request':
+    case 'planner_reminder':
+      return '/calendar';
+
     case 'announcement':
     case 'new_announcement': // plan alias
     case 'info':

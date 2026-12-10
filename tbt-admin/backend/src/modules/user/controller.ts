@@ -30,6 +30,7 @@ import { computeStreakSummary, type StreakActivityRow } from '../../lib/streakSu
 import { QUALIFYING_SOURCES_SQL, resolveProgramTimezone, programToday, localDayKey, computeTierActiveDays } from '../../lib/activityDays.js';
 import { computeStreakPointsSummary, type StreakPointsRow } from '../../lib/streakPointsLogic.js';
 import { getRazorpay, verifyPaymentSignature, verifyWebhookSignature } from '../../lib/razorpay.js';
+import { handlePlannerWebhookEvent } from '../../lib/plannerData.js';
 import { grantCourseAccessAfterPayment, grantPaymentAccess, loadPaymentForGrant } from '../../lib/coursePaymentGrant.js';
 import { trackActivity, recordActiveMinute, ACTIVITY_TIMEZONE, getActivityToday, getTrackingStartDate, getMemberDailyRows } from '../../lib/memberActivity.js';
 import { pageSection } from '../../lib/insights/insightsLogic.js';
@@ -8601,6 +8602,10 @@ export async function razorpayWebhookHandler(request: FastifyRequest, reply: Fas
   // A database error is answered 500 so Razorpay retries the event later.
   if (coinResult.status === 'error') return reply.status(500).send({ ok: false });
   if (coinResult.status !== 'not_found') return reply.send({ ok: true });
+
+  // Calendar add-on orders (lib/plannerData.ts) — never in course_payments.
+  const plannerPaid = await handlePlannerWebhookEvent(request.server, body);
+  if (plannerPaid) return reply.status(plannerPaid.status).send(plannerPaid.payload);
 
   const [paymentRow] = await request.server.prisma.$queryRawUnsafe<any[]>(
     `SELECT cp.id, cp.status, cp.member_id, cp.course_id

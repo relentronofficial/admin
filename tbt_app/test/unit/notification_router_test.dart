@@ -201,6 +201,11 @@ void main() {
       );
     });
 
+    test('calendar request and reminder route to /calendar', () {
+      expect(resolveNotificationRoute(type: 'planner_request'), '/calendar');
+      expect(resolveNotificationRoute(type: 'planner_reminder'), '/calendar');
+    });
+
     test('null metadata does not throw', () {
       expect(
         () => resolveNotificationRoute(type: 'batch_day_approved'),

@@ -109,6 +109,9 @@ const String kUserResources = '/api/user/resources';
 const String kUserEvents = '/api/user/events';
 // /api/user/events/:id — built at call site
 
+// ── Member calendar / planner ────────────────────────────────────────────────
+const String kPlanner = '/api/planner';
+
 // ── Webinars (standalone live sessions) ───────────────────────────────────────
 const String kUserWebinars = '/api/user/webinars';
 // /api/user/webinars/:id — built at call site

@@ -17,6 +17,7 @@ import '../../../notifications/providers/notifications_provider.dart' as notifs;
 ///   * Hamburger menu icon → opens the app drawer
 ///   * Centered TBT wordmark (Rajdhani red/white)
 ///   * Streak flame widget with day count
+///   * Calendar icon → /calendar (member planner)
 ///   * Notification bell with unread-count red dot
 ///   * Circular profile avatar → /profile
 ///
@@ -60,8 +61,10 @@ class HomeHeader extends StatelessWidget {
                     child: Center(child: AppLogo.appBar()),
                   ),
 
-                  // Streak · Notification · Avatar
+                  // Streak · Calendar · Notification · Avatar
                   const _StreakChip(),
+                  const SizedBox(width: 12),
+                  const _CalendarIcon(),
                   const SizedBox(width: 12),
                   const _NotificationBell(),
                   const SizedBox(width: 12),
@@ -165,6 +168,28 @@ class _StreakChip extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Calendar (member planner) ───────────────────────────────────────
+
+class _CalendarIcon extends StatelessWidget {
+  const _CalendarIcon();
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Calendar',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => GoRouter.of(context).push(AppRoutes.calendar),
+        child: Icon(
+          Icons.calendar_month_outlined,
+          color: context.tokens.textPrimary,
+          size: 22,
+        ),
       ),
     );
   }

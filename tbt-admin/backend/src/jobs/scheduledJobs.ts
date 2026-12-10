@@ -13,6 +13,7 @@ import { previewCourseExpiryReminder, runCourseExpiryReminder } from './courseEx
 import { previewDisappearingSweep, runDisappearingSweep } from './disappearingMessages.js';
 import { previewEscalationSweep, runEscalationSweep } from './helpdeskEscalation.js';
 import { previewTrymAgeing, runTrymAgeing, runTrymCheck } from '../modules/home/trymCheck.js';
+import { previewPlannerReminders, previewPlannerWaitlist, runPlannerReminders, runPlannerWaitlist } from '../lib/plannerData.js';
 import { RECONCILE_EXPIRE_DAYS, RECONCILE_MIN_AGE_MINUTES, runLifelineReconciliation } from './lifelineReconcile.js';
 
 export interface JobContext {
@@ -133,6 +134,26 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     messagesMembers: false,
     run: ({ fastify }) => runEscalationSweep(fastify.prisma, fastify.io ?? null),
     preview: (fastify) => previewEscalationSweep(fastify.prisma),
+  },
+  {
+    key: 'planner_reminders',
+    name: 'Calendar event reminders',
+    description: 'Reminds members of calendar events they are included or confirmed for: a day before, and an hour before when the event has a start time. In-app, push and WhatsApp.',
+    scheduleText: 'Every 15 minutes',
+    schedule: { kind: 'every', minutes: 15 },
+    messagesMembers: true,
+    run: ({ fastify, now, shouldStop }) => runPlannerReminders(fastify, now, shouldStop),
+    preview: (fastify, now) => previewPlannerReminders(fastify, now),
+  },
+  {
+    key: 'planner_waitlist',
+    name: 'Calendar seats and waitlist',
+    description: 'Releases paid add-on seats whose payment time ran out, and moves waitlisted members up into free seats (they are notified).',
+    scheduleText: 'Every 15 minutes',
+    schedule: { kind: 'every', minutes: 15 },
+    messagesMembers: true,
+    run: ({ fastify, shouldStop }) => runPlannerWaitlist(fastify, shouldStop),
+    preview: (fastify) => previewPlannerWaitlist(fastify),
   },
   {
     key: 'disappearing_messages',

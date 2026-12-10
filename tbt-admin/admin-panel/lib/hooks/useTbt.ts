@@ -3564,7 +3564,11 @@ export const useSavePlannerEvent = () => {
 export const useDeletePlannerEvent = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => { const res: any = await apiClient.delete(`/api/planner/admin/events/${id}`); return res?.data ?? res; },
+    mutationFn: async (arg: string | { id: string; force?: boolean }) => {
+      const { id, force } = typeof arg === 'string' ? { id: arg, force: false } : arg;
+      const res: any = await apiClient.delete(`/api/planner/admin/events/${id}`, { params: force ? { force: 'true' } : undefined });
+      return res?.data ?? res;
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
   });
 };
@@ -3580,6 +3584,38 @@ export const useDecidePlannerRequest = () => {
   return useMutation({
     mutationFn: async ({ id, status, adminNote }: { id: string; status: 'confirmed' | 'declined'; adminNote?: string }) => {
       const res: any = await apiClient.post(`/api/planner/admin/requests/${id}/decide`, { status, adminNote });
+      return res?.data ?? res;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
+  });
+};
+
+export const usePlannerAttendees = (eventId: string | null) =>
+  useQuery({
+    queryKey: ['planner', 'attendees', eventId],
+    enabled: !!eventId,
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/api/planner/admin/events/${eventId}/attendees`);
+      return (res?.data ?? { event: null, attendees: [], checkInUrl: '' }) as { event: any; attendees: any[]; checkInUrl: string };
+    },
+  });
+
+export const useMarkPlannerAttendance = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ eventId, memberId, attended }: { eventId: string; memberId: string; attended: boolean }) => {
+      const res: any = await apiClient.post(`/api/planner/admin/events/${eventId}/attendance`, { memberId, attended });
+      return res?.data ?? res;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
+  });
+};
+
+export const useResetPlannerCheckInCode = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (eventId: string) => {
+      const res: any = await apiClient.post(`/api/planner/admin/events/${eventId}/check-in-code`, {});
       return res?.data ?? res;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),

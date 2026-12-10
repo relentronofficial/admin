@@ -33,6 +33,7 @@ import 'features/courses/presentation/lesson_player_screen.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/events/presentation/event_detail_screen.dart';
 import 'features/events/presentation/events_screen.dart';
+import 'features/planner/presentation/calendar_screen.dart';
 import 'features/webinars/presentation/webinar_detail_screen.dart';
 import 'features/webinars/presentation/webinars_screen.dart';
 import 'features/history/presentation/history_screen.dart';
@@ -573,6 +574,15 @@ List<RouteBase> _buildRoutes() => [
         path: AppRoutes.tbtPoints,
         name: RouteNames.tbtPoints,
         builder: (_, __) => const TbtPointsScreen(),
+      ),
+
+      // ── Outside shell — Calendar (member planner) ──────────────────────────
+      GoRoute(
+        path: AppRoutes.calendar,
+        name: RouteNames.calendar,
+        builder: (_, state) => CalendarScreen(
+          initialEventId: state.uri.queryParameters['event'],
+        ),
       ),
 
       // ── Outside shell — Events ─────────────────────────────────────────────

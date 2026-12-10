@@ -24,6 +24,7 @@ import toast from "react-hot-toast";
 import apiClient from "@/lib/api/client";
 import { signOut } from "@/lib/auth/signOut";
 import { useMe } from "@/lib/hooks/useUser";
+import { CALENDAR_SEEN_KEY, usePlannerLatest } from "@/lib/hooks/usePlanner";
 import { StreakButton } from "./StreakButton";
 import { TierAccessIndicator } from "./TierAccessIndicator";
 import { CoinBalanceIndicator } from "./CoinBalanceIndicator";
@@ -170,6 +171,20 @@ function NotifDropdown({ onClose, anchorRef }: { onClose: () => void; anchorRef:
 }
 
 // ── Glass button glow background ──────────────────────────────────────────────
+
+/** Red dot on the header calendar when an event was added since the member last opened it. */
+function CalendarNewDot({ pathname }: { pathname: string }) {
+  const { data: me } = useMe();
+  const { data: latest } = usePlannerLatest(!!me);
+  const [seen, setSeen] = useState<string | null>(null);
+  useEffect(() => {
+    try { setSeen(localStorage.getItem(CALENDAR_SEEN_KEY)); } catch { /* private mode */ }
+  }, [pathname]);
+  if (!latest || pathname === "/calendar" || (seen && seen >= new Date(latest).toISOString())) return null;
+  return (
+    <span aria-hidden className="absolute right-1 top-1 z-20 h-2 w-2 rounded-full ring-2 ring-background" style={{ background: "var(--color-accent)" }} />
+  );
+}
 
 function GlowBg({ active }: { active: boolean }) {
   if (active) {
@@ -691,6 +706,7 @@ export function Navbar() {
             >
               <GlowBg active={pathname === "/calendar"} />
               <CalendarDays size={17} className="relative z-10" />
+              <CalendarNewDot pathname={pathname} />
             </Link>
           )}
 

@@ -39,6 +39,7 @@ class AppRoutes {
   static const String onboardingMeeting = '/onboarding/meeting/:meetingId';
   static String onboardingMeetingPath(String id) => '/onboarding/meeting/$id';
   static const String events = '/events';
+  static const String calendar = '/calendar';
   static const String eventDetail = '/events/:id';
   static const String programs = '/programs';
   static const String programDetail = '/programs/:id';
@@ -135,6 +136,7 @@ class RouteNames {
   static const String onboarding = 'onboarding';
   static const String onboardingMeeting = 'onboarding-meeting';
   static const String events = 'events';
+  static const String calendar = 'calendar';
   static const String eventDetail = 'event-detail';
   static const String programs = 'programs';
   static const String programDetail = 'program-detail';
