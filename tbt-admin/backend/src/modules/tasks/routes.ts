@@ -6,6 +6,7 @@ import {
   updateTaskHandler,
   deleteTaskHandler,
   reviewTaskSubmissionHandler,
+  updateTaskFeedbackHandler,
   listAllTaskSubmissionsHandler,
 } from './controller.js';
 
@@ -19,4 +20,5 @@ export async function taskRoutes(fastify: FastifyInstance) {
   fastify.put('/:id', updateTaskHandler);
   fastify.delete('/:id', deleteTaskHandler);
   fastify.put('/submissions/:subId/review', reviewTaskSubmissionHandler);
+  fastify.put('/submissions/:subId/feedback', updateTaskFeedbackHandler);
 }

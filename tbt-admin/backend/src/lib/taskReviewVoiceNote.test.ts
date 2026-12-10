@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseVoiceNoteUrl, reviewNotificationBody, VOICE_NOTE_URL_MAX } from './taskReviewVoiceNote';
+import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody, VOICE_NOTE_URL_MAX } from './taskReviewVoiceNote';
 
 describe('parseVoiceNoteUrl', () => {
   it('treats a missing or empty value as no voice note', () => {
@@ -35,5 +35,28 @@ describe('reviewNotificationBody', () => {
   it('mentions the voice note when there is one', () => {
     expect(reviewNotificationBody('approve', null, true)).toBe('Your task submission has been approved. Your reviewer left you a voice note.');
     expect(reviewNotificationBody('reject', null, true)).toBe('Your task submission needs revision. Your reviewer left you a voice note.');
+  });
+});
+
+describe('checkFeedbackEdit', () => {
+  it('refuses a pending submission', () => {
+    expect(checkFeedbackEdit('pending', 'hi', false)).toMatchObject({ ok: false, status: 409 });
+  });
+  it('lets an approved comment be edited or cleared', () => {
+    expect(checkFeedbackEdit('approved', 'Great', false)).toEqual({ ok: true });
+    expect(checkFeedbackEdit('approved', null, false)).toEqual({ ok: true });
+  });
+  it('keeps a reason on a sent-back submission', () => {
+    expect(checkFeedbackEdit('rejected', null, false)).toMatchObject({ ok: false, status: 400 });
+    expect(checkFeedbackEdit('resubmission_required', 'ok', false)).toMatchObject({ ok: false, status: 400 });
+    expect(checkFeedbackEdit('rejected', 'Add the screenshot', false)).toEqual({ ok: true });
+    expect(checkFeedbackEdit('rejected', null, true)).toEqual({ ok: true });
+  });
+});
+
+describe('editedFeedbackNotificationBody', () => {
+  it('says what changed', () => {
+    expect(editedFeedbackNotificationBody('Fix the title', false)).toBe('Your reviewer updated their comment: Fix the title');
+    expect(editedFeedbackNotificationBody(null, true)).toBe('Your reviewer updated their comment on your task. Your reviewer left you a voice note.');
   });
 });

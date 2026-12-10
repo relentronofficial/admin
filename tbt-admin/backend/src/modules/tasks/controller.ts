@@ -3,7 +3,7 @@ import { ZodError } from 'zod';
 import { taskInitiativeSchema, updateTaskSchema } from './schema.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { mergeAudiences, notifyWeeklyGraphChanged, resolveTaskAudience } from '../../lib/weeklyGraphNotify.js';
-import { parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
+import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
 
 export async function listTasksHandler(request: FastifyRequest, reply: FastifyReply) {
   const { programId, stepId, page = 1, limit = 500 } = request.query as any;
@@ -222,7 +222,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
   await request.server.prisma.$executeRawUnsafe(
     `UPDATE task_submissions
         SET status='${newStatus}', reviewed_by=$1::uuid, reviewed_at=NOW(), feedback=$2,
-            feedback_voice_url=$4, updated_at=NOW()
+            feedback_voice_url=$4, feedback_edited_at=NULL, updated_at=NOW()
       WHERE id=$3::uuid`,
     adminId, feedback?.trim() || null, subId, voice.url,
   );
@@ -305,6 +305,43 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
 
   void notifyWeeklyGraphChanged(request.server, { memberIds: [s.member_id] }, 'task_reviewed');
   return reply.send({ success: true, data: { id: subId, status: newStatus }, error: null });
+}
+
+// PUT /api/tasks/submissions/:subId/feedback { feedback?, feedbackVoiceUrl? }
+// Edit the review comment (text and/or voice note) after it was sent, without
+// changing the status or the points. The member is notified of the new comment.
+export async function updateTaskFeedbackHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { subId } = request.params as { subId: string };
+  const body = (request.body ?? {}) as { feedback?: unknown; feedbackVoiceUrl?: unknown };
+  if (!UUID_RE.test(subId)) return reply.status(400).send({ success: false, data: null, error: 'Invalid submission id' });
+  if (body.feedback !== undefined && body.feedback !== null && typeof body.feedback !== 'string') {
+    return reply.status(400).send({ success: false, data: null, error: 'feedback must be text' });
+  }
+  const feedback = typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 1000) || null : null;
+  const voice = parseVoiceNoteUrl(body.feedbackVoiceUrl);
+  if (!voice.ok) return reply.status(400).send({ success: false, data: null, error: voice.error });
+
+  const rows = await request.server.prisma.$queryRawUnsafe<any[]>(
+    `SELECT member_id, batch_id, day_number, status::text AS status FROM task_submissions WHERE id = $1::uuid`,
+    subId,
+  );
+  const s = rows[0];
+  if (!s) return reply.status(404).send({ success: false, data: null, error: 'Submission not found' });
+  const check = checkFeedbackEdit(s.status, feedback, !!voice.url);
+  if (!check.ok) return reply.status(check.status).send({ success: false, data: null, error: check.error });
+
+  await request.server.prisma.$executeRawUnsafe(
+    `UPDATE task_submissions SET feedback = $1, feedback_voice_url = $2, feedback_edited_at = NOW() WHERE id = $3::uuid`,
+    feedback, voice.url, subId,
+  );
+  void notifyMembers(request.server, {
+    memberIds: [s.member_id],
+    title: 'Comment updated on your task',
+    body: editedFeedbackNotificationBody(feedback, !!voice.url),
+    type: 'task_feedback_updated',
+    actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
+  });
+  return reply.send({ success: true, data: { id: subId, feedback, feedbackVoiceUrl: voice.url }, error: null });
 }
 
 // ── Task submissions across all batches (admin Tasks → Submissions tab) ──────
@@ -398,7 +435,7 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
       `SELECT ts.id, ts.task_id AS "taskId", ts.member_id AS "memberId",
               ts.response_value AS "responseValue", ts.proof_url AS "proofUrl",
               ts.proof_type AS "proofType", ts.proof_items AS "proofItems", ts.status::text AS status, ts.feedback,
-              ts.feedback_voice_url AS "feedbackVoiceUrl",
+              ts.feedback_voice_url AS "feedbackVoiceUrl", ts.feedback_edited_at AS "feedbackEditedAt",
               ts.day_number AS "dayNumber", ts.created_at AS "submittedAt",
               ts.updated_at AS "updatedAt", ts.reviewed_at AS "reviewedAt",
               r.full_name AS "reviewerName",

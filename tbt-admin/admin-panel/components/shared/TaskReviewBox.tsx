@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { useReviewTaskSubmission } from "@/lib/hooks/useTasks";
 import { useGetPresignedUrl } from "@/lib/hooks/useAdmin";
-import { VoiceNoteRecorder } from "@/components/shared/VoiceNoteRecorder";
+import { VoiceNoteRecorder, uploadVoiceNote } from "@/components/shared/VoiceNoteRecorder";
 
 // Approve or send back one task submission, right where it is shown — no browser
 // pop-up. One message box: optional feedback when approving, the reason (required)
@@ -13,7 +13,6 @@ import { VoiceNoteRecorder } from "@/components/shared/VoiceNoteRecorder";
 // A voice note can go with the message (or replace it): it is uploaded to R2
 // when the review is sent, and its URL is saved with the review.
 
-const EXT: Record<string, string> = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" };
 
 export function TaskReviewBox({ subId, onDone, compact = false }: {
   subId: string;
@@ -33,16 +32,7 @@ export function TaskReviewBox({ subId, onDone, compact = false }: {
     if (action === "reject" && feedback.length < 3 && !voice) { setNeedReason(true); return; }
     setDoing(action);
     try {
-      let feedbackVoiceUrl: string | undefined;
-      if (voice) {
-        const type = voice.type || "audio/webm";
-        const { uploadUrl, publicUrl } = await presign.mutateAsync({
-          filename: `voice-note.${EXT[type] ?? "webm"}`, contentType: type, bucket: "task-feedback", pathPrefix: "task-feedback/voice",
-        });
-        const put = await fetch(uploadUrl, { method: "PUT", body: voice, headers: { "Content-Type": type } });
-        if (!put.ok) throw new Error("The voice note could not be uploaded. Try again.");
-        feedbackVoiceUrl = publicUrl;
-      }
+      const feedbackVoiceUrl = voice ? await uploadVoiceNote(presign.mutateAsync, voice) : undefined;
       await review.mutateAsync({ subId, action, feedback: feedback || undefined, feedbackVoiceUrl });
       const sent = feedback || voice;
       toast.success(action === "approve" ? (sent ? "Approved, feedback sent" : "Approved") : "Sent back with your reason");

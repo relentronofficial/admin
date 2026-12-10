@@ -264,3 +264,19 @@ export const useTaskSubmission = (id: string | null) =>
       return ((res?.data ?? []) as any[])[0] ?? null;
     },
   });
+
+/** Edit a review comment (text and/or voice note) after it was sent — PUT /api/tasks/submissions/:subId/feedback. */
+export const useUpdateTaskFeedback = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ subId, feedback, feedbackVoiceUrl }: { subId: string; feedback: string; feedbackVoiceUrl: string | null }) => {
+      const res: any = await apiClient.put(`/api/tasks/submissions/${subId}/feedback`, { feedback, feedbackVoiceUrl });
+      return res.data ?? res;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['task-submissions'] });
+      queryClient.invalidateQueries({ queryKey: ['batch-submissions'] });
+      queryClient.invalidateQueries({ queryKey: ['my-workspace'] });
+    },
+  });
+};

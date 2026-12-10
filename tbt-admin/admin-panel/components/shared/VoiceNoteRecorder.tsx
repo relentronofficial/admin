@@ -136,3 +136,19 @@ export function VoiceNoteRecorder({ value, onChange, disabled = false, compact =
     </div>
   );
 }
+
+const VOICE_EXT: Record<string, string> = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" };
+
+/** Upload a recorded voice note to R2 (presigned PUT) and return its public URL. */
+export async function uploadVoiceNote(
+  presign: (v: { filename: string; contentType: string; bucket?: string; pathPrefix?: string }) => Promise<any>,
+  blob: Blob,
+): Promise<string> {
+  const type = blob.type || "audio/webm";
+  const { uploadUrl, publicUrl } = await presign({
+    filename: `voice-note.${VOICE_EXT[type] ?? "webm"}`, contentType: type, bucket: "task-feedback", pathPrefix: "task-feedback/voice",
+  });
+  const put = await fetch(uploadUrl, { method: "PUT", body: blob, headers: { "Content-Type": type } });
+  if (!put.ok) throw new Error("The voice note could not be uploaded. Try again.");
+  return publicUrl;
+}

@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronUp, Clock, ExternalLink, FileText, Layers,
-  Loader2, MessageSquare, Mic, Search, UserCheck,
+  Loader2, Maximize2, MessageSquare, Mic, Pencil, Search, UserCheck, X,
 } from "lucide-react";
 import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
-import { useListAllTaskSubmissions } from "@/lib/hooks/useTasks";
+import { TaskFeedbackEditor } from "@/components/shared/TaskFeedbackEditor";
+import { useListAllTaskSubmissions, useTaskSubmission } from "@/lib/hooks/useTasks";
 
 // Member page → Tasks tab: every task this member submitted, newest first —
 // where the task came from (batch day, course lesson or program), what they
@@ -41,8 +42,20 @@ function sourceOf(s: any): { icon: typeof BookOpen; text: string } {
   return { icon: CalendarDays, text: day ? `Day ${day}` : "Task" };
 }
 
-export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (action: "approve" | "reject") => void }) {
-  const [open, setOpen] = useState(false);
+/** Clicks on buttons, links, inputs and players inside the card must not open the task. */
+const stop = (e: MouseEvent) => e.stopPropagation();
+
+export function SubmissionItem({ sub, onReviewed, onOpen, detailed = false }: {
+  sub: any;
+  onReviewed?: (action: "approve" | "reject") => void;
+  /** Open this task in the detail panel (card click or the View button). */
+  onOpen?: () => void;
+  /** Inside the detail panel: the full answer, no "show all". */
+  detailed?: boolean;
+}) {
+  const [open, setOpen] = useState(detailed);
+  const [editing, setEditing] = useState(false);
+  const reviewed = sub.status !== "pending" && !!sub.reviewedAt;
   const meta = STATUS_META[sub.status] ?? STATUS_META.pending;
   const src = sourceOf(sub);
   const items = proofItemsOf(sub);
@@ -50,7 +63,14 @@ export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (ac
   const long = text.length > 280;
   const edited = sub.updatedAt && sub.submittedAt && new Date(sub.updatedAt).getTime() - new Date(sub.submittedAt).getTime() > 60_000;
   return (
-    <li className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-4" data-testid="member-task-submission">
+    <li
+      className={`bg-[#181818] border border-[#2a2a2a] rounded-xl p-4 ${onOpen ? "cursor-pointer hover:border-[#444] transition-colors" : ""}`}
+      data-testid="member-task-submission"
+      onClick={onOpen}
+      onKeyDown={onOpen ? (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(); } } : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? `Open task ${sub.taskTitle ?? ""}` : undefined}
+    >
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
           <p className="text-[14px] font-bold text-[#f0f0f0] break-words">{sub.taskTitle}</p>
@@ -65,14 +85,20 @@ export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (ac
             </span>
           )}
           <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-widest font-rajdhani ${meta.cls}`}>{meta.label}</span>
+          {onOpen && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} title="Open task" aria-label="Open task"
+              className="inline-flex items-center gap-1 h-6 px-2 rounded border border-[#2a2a2a] text-[10px] font-bold uppercase tracking-widest font-rajdhani text-[#a0a0a0] hover:text-white hover:border-[#444]">
+              <Maximize2 size={10} /> View
+            </button>
+          )}
         </div>
       </div>
 
       {text && (
         <div className="mt-3 bg-[#141414] border border-[#2a2a2a] rounded-lg p-3">
           <p className={`text-[13px] text-[#d0d0d0] whitespace-pre-line break-words ${!open && long ? "line-clamp-4" : ""}`}>{text}</p>
-          {long && (
-            <button type="button" onClick={() => setOpen((o) => !o)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#a0a0a0] hover:text-white">
+          {long && !detailed && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#a0a0a0] hover:text-white">
               {open ? <><ChevronUp size={12} /> Show less</> : <><ChevronDown size={12} /> Show all</>}
             </button>
           )}
@@ -105,19 +131,62 @@ export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (ac
           </li>
         )}
         {sub.feedbackVoiceUrl && (
-          <li className="flex items-center gap-2 text-[#d0d0d0]">
+          <li className="flex items-center gap-2 text-[#d0d0d0]" onClick={stop}>
             <Mic size={12} className="shrink-0" />
             <audio controls preload="none" src={sub.feedbackVoiceUrl} className="h-8 max-w-full" aria-label="Reviewer's voice note" />
           </li>
         )}
+        {sub.feedbackEditedAt && (sub.feedback || sub.feedbackVoiceUrl) && (
+          <li className="flex items-center gap-2 text-[#606060]">
+            <Pencil size={12} className="shrink-0" /> Comment edited {when(sub.feedbackEditedAt)}
+          </li>
+        )}
       </ol>
 
+      {reviewed && (
+        <div className="mt-3 border-t border-[#2a2a2a] pt-3" onClick={stop}>
+          {editing ? (
+            <TaskFeedbackEditor sub={sub} onCancel={() => setEditing(false)} onDone={() => setEditing(false)} />
+          ) : (
+            <button type="button" onClick={() => setEditing(true)}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold text-[#f0f0f0] border border-[#2a2a2a] bg-[#1a1a1a] hover:border-[#444]">
+              <Pencil size={12} /> {sub.feedback || sub.feedbackVoiceUrl ? "Edit comment" : "Add comment"}
+            </button>
+          )}
+        </div>
+      )}
+
       {sub.status === "pending" && (
-        <div className="mt-3 border-t border-[#2a2a2a] pt-3">
+        <div className="mt-3 border-t border-[#2a2a2a] pt-3" onClick={stop}>
           <TaskReviewBox subId={sub.id} onDone={onReviewed} />
         </div>
       )}
     </li>
+  );
+}
+
+/** One task, opened from the list: the whole submission in a side panel, with every attachment previewable. */
+export function SubmissionDrawer({ sub: initial, onClose }: { sub: any; onClose: () => void }) {
+  const { data } = useTaskSubmission(initial.id);
+  const sub = data ?? initial;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose} role="dialog" aria-modal="true" aria-label="Task submission">
+      <div className="h-full w-full max-w-2xl overflow-y-auto bg-[#141414] border-l border-[#2a2a2a] p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-widest font-rajdhani text-[#606060]">Task submission</p>
+            <h2 className="text-lg font-bold text-[#f0f0f0] break-words">{sub.taskTitle || "Task"}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-[#a0a0a0] hover:text-white"><X size={18} /></button>
+        </div>
+        <ul><SubmissionItem sub={sub} detailed /></ul>
+      </div>
+    </div>
   );
 }
 
@@ -132,6 +201,7 @@ export function MemberTasksPanel({ memberId }: { memberId: string }) {
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const [openSub, setOpenSub] = useState<any | null>(null);
   const { data, isLoading, isFetching, isError, refetch } = useListAllTaskSubmissions({
     memberId, status: status || undefined, search: search || undefined, order: "recent", limit: PAGE_SIZE, page,
   });
@@ -155,6 +225,7 @@ export function MemberTasksPanel({ memberId }: { memberId: string }) {
 
   return (
     <div className="space-y-4">
+      {openSub && <SubmissionDrawer sub={openSub} onClose={() => setOpenSub(null)} />}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
           { label: "Submitted", value: all, icon: FileText },
@@ -210,7 +281,7 @@ export function MemberTasksPanel({ memberId }: { memberId: string }) {
             </Link>
           </div>
           <ul className="space-y-3">
-            {rows.map((s) => <SubmissionItem key={s.id} sub={s} />)}
+            {rows.map((s) => <SubmissionItem key={s.id} sub={s} onOpen={() => setOpenSub(s)} />)}
           </ul>
           {(meta?.totalPages ?? 1) > 1 && (
             <div className="flex items-center justify-center gap-3 pt-2">

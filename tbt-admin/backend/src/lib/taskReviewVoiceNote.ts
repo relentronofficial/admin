@@ -34,3 +34,26 @@ export function reviewNotificationBody(action: 'approve' | 'reject', feedback: s
   const base = feedback || 'Your task submission needs revision.';
   return voiceLine ? `${base} ${voiceLine}` : base;
 }
+
+export type FeedbackEditCheck = { ok: true } | { ok: false; status: number; error: string };
+
+/**
+ * Editing a review comment after it was sent. Only a reviewed submission has a
+ * comment to edit (a pending one goes through the review box). A sent-back
+ * submission must keep a reason: some text or a voice note.
+ */
+export function checkFeedbackEdit(status: string, feedback: string | null, hasVoiceNote: boolean): FeedbackEditCheck {
+  if (status === 'pending') return { ok: false, status: 409, error: 'This submission has not been reviewed yet. Approve or send it back first.' };
+  const sentBack = status === 'rejected' || status === 'resubmission_required';
+  if (sentBack && (feedback ?? '').length < 3 && !hasVoiceNote) {
+    return { ok: false, status: 400, error: 'A sent-back task needs a reason: write one or record a voice note.' };
+  }
+  return { ok: true };
+}
+
+/** Notification text when a reviewer edits their comment. */
+export function editedFeedbackNotificationBody(feedback: string | null, hasVoiceNote: boolean): string {
+  const parts = [feedback ? `Your reviewer updated their comment: ${feedback}` : 'Your reviewer updated their comment on your task.'];
+  if (hasVoiceNote) parts.push('Your reviewer left you a voice note.');
+  return parts.join(' ');
+}

@@ -79,7 +79,7 @@ function TaskPanel({ item, onClose }: { item: MemberActivityItem; onClose: () =>
         {isLoading ? <LoadingRow /> : isError ? <ErrorState onRetry={() => refetch()} /> : !sub ? (
           <EmptyState text="This submission no longer exists." />
         ) : (
-          <ul><SubmissionItem sub={sub} onReviewed={() => refetch()} /></ul>
+          <ul><SubmissionItem sub={sub} detailed onReviewed={() => refetch()} /></ul>
         )}
       </div>
     </div>

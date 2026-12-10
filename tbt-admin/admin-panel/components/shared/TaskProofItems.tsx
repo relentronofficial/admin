@@ -1,6 +1,8 @@
 "use client";
 
-import { FileText, Film, Image as ImageIcon, Link2, Music } from "lucide-react";
+import { useState } from "react";
+import { File as FileIcon, FileText, Image as ImageIcon, Link2, Music, Play } from "lucide-react";
+import { FilePreviewModal, previewKindOf, type PreviewFile } from "@/components/shared/FilePreviewModal";
 
 /** One file or link a member attached to a task submission (backend lib/taskProofItems.ts). */
 export interface TaskProofItem {
@@ -10,25 +12,6 @@ export interface TaskProofItem {
   mimeType?: string | null;
   size?: number | null;
 }
-
-type Kind = "image" | "video" | "audio" | "pdf" | "document";
-
-function kindOf(i: TaskProofItem): Kind {
-  const mime = (i.mimeType ?? "").toLowerCase();
-  if (mime.startsWith("image/")) return "image";
-  if (mime.startsWith("video/")) return "video";
-  if (mime.startsWith("audio/")) return "audio";
-  if (mime === "application/pdf") return "pdf";
-  const src = (i.name || i.url).toLowerCase().split(/[?#]/)[0];
-  const ext = src.includes(".") ? src.slice(src.lastIndexOf(".") + 1) : "";
-  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "svg"].includes(ext)) return "image";
-  if (["mp4", "mov", "webm", "m4v", "mkv", "avi"].includes(ext)) return "video";
-  if (["mp3", "m4a", "wav", "ogg", "aac"].includes(ext)) return "audio";
-  if (ext === "pdf") return "pdf";
-  return "document";
-}
-
-const ICONS = { image: ImageIcon, video: Film, audio: Music, pdf: FileText, document: FileText };
 
 function safeHref(url: string): string | null {
   try {
@@ -58,43 +41,53 @@ export function proofItemsOf(sub: { proofItems?: TaskProofItem[] | null; proofUr
   return [{ kind: sub.proofType === "link" || sub.proofType === "video" ? "link" : "file", url: sub.proofUrl }];
 }
 
-/** Every file and link a member attached: photos as thumbnails, videos playable, the rest as links. */
+/** Every file and link a member attached. Click any file to preview it in the admin (FilePreviewModal); links open in a new tab. */
 export function TaskProofItems({ items, compact = false }: { items: TaskProofItem[]; compact?: boolean }) {
+  const [open, setOpen] = useState<number | null>(null);
   if (!items.length) return null;
-  const thumb = compact ? "h-14 w-14" : "h-24 w-24";
+  const files: PreviewFile[] = items
+    .filter((i) => i.kind === "file" && safeHref(i.url))
+    .map((i) => ({ url: safeHref(i.url)!, name: label(i), mimeType: i.mimeType }));
+  const links = items.filter((i) => i.kind === "link" && safeHref(i.url));
+  const tile = compact ? "h-14 w-14" : "h-24 w-24";
   return (
     <div className="space-y-1.5" data-testid="task-proof-items">
       <p className="text-[10px] text-[#666] font-rajdhani font-bold uppercase tracking-widest">
         {items.length} attachment{items.length === 1 ? "" : "s"}
+        {files.length > 0 && <span className="normal-case tracking-normal font-normal"> · click to preview</span>}
       </p>
-      <div className="flex flex-wrap gap-1.5">
-        {items.filter((i) => i.kind === "file" && kindOf(i) === "image").map((i) => {
-          const href = safeHref(i.url);
-          return href ? (
-            <a key={i.url} href={href} target="_blank" rel="noopener noreferrer" title={label(i)}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={href} alt={label(i)} className={`${thumb} rounded object-cover border border-[#2a2a2a]`} loading="lazy" />
-            </a>
-          ) : null;
-        })}
-      </div>
-      {!compact && items.filter((i) => i.kind === "file" && kindOf(i) === "video").map((i) => {
-        const href = safeHref(i.url);
-        return href ? <video key={`v-${i.url}`} src={href} controls preload="metadata" className="w-full max-w-md rounded border border-[#2a2a2a] bg-black" /> : null;
-      })}
-      {items.filter((i) => !(i.kind === "file" && kindOf(i) === "image")).map((i) => {
-        const href = safeHref(i.url);
-        if (!href) return null;
-        const Icon = i.kind === "link" ? Link2 : ICONS[kindOf(i)];
-        return (
-          <a key={i.url} href={href} target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-[11px] text-cyan-400 hover:text-cyan-300 max-w-full">
-            <Icon size={12} className="shrink-0" />
-            <span className="truncate underline">{label(i)}</span>
-            {i.kind === "file" && i.size ? <span className="text-[10px] text-[#666] shrink-0">{size(i.size)}</span> : null}
-          </a>
-        );
-      })}
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {files.map((f, idx) => {
+            const kind = previewKindOf(f);
+            const Icon = kind === "video" ? Play : kind === "audio" ? Music : kind === "image" ? ImageIcon : kind === "office" || kind === "pdf" || kind === "text" ? FileText : FileIcon;
+            const src = items.find((i) => safeHref(i.url) === f.url);
+            return (
+              <button key={`${f.url}-${idx}`} type="button" onClick={(e) => { e.stopPropagation(); setOpen(idx); }} title={`Preview ${f.name}`}
+                className={`${tile} relative shrink-0 rounded border border-[#2a2a2a] bg-[#141414] overflow-hidden hover:border-[#dc2626] focus:outline-none focus:border-[#dc2626]`}>
+                {kind === "image" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={f.url} alt={f.name} className="h-full w-full object-cover" loading="lazy" />
+                ) : (
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-[#a0a0a0]">
+                    <Icon size={compact ? 16 : 22} />
+                    {!compact && <span className="w-full truncate text-[9px] leading-tight text-center">{f.name}</span>}
+                    {!compact && src?.size ? <span className="text-[9px] text-[#606060]">{size(src.size)}</span> : null}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {links.map((i) => (
+        <a key={i.url} href={safeHref(i.url)!} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+          className="flex items-center gap-1.5 text-[11px] text-cyan-400 hover:text-cyan-300 max-w-full">
+          <Link2 size={12} className="shrink-0" />
+          <span className="truncate underline">{label(i)}</span>
+        </a>
+      ))}
+      {open !== null && <FilePreviewModal files={files} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
     </div>
   );
 }
