@@ -10,7 +10,7 @@ import { ChevronLeft, Film, Loader2, Search, X } from "lucide-react";
 import { useListCourseEpisodes, useListVodCourses } from "@/lib/hooks/useTbt";
 import { episodeLinkSnippet, insertOnOwnLine } from "@/lib/utils/episodeLink";
 
-type Course = { id: string; title: string; status?: string };
+type Course = { id: string; title: string; isPublished?: boolean };
 type Episode = { id: string; title: string; isVisible?: boolean; sectionTitle?: string | null; durationSeconds?: number };
 
 const fmtDur = (s?: number) => {
@@ -163,8 +163,8 @@ function EpisodePickerDialog({ onClose, onPick }: { onClose: () => void; onPick:
                   className="w-full text-left px-4 py-3 border-b border-[#1f1f1f] hover:bg-[#1a1a1a] flex items-center justify-between gap-3"
                 >
                   <span className="text-sm text-[#f0f0f0] truncate">{c.title}</span>
-                  {c.status && c.status !== "published" && (
-                    <span className="text-[10px] uppercase tracking-widest text-amber-400 font-rajdhani font-bold">{c.status}</span>
+                  {c.isPublished === false && (
+                    <span className="text-[10px] uppercase tracking-widest text-amber-400 font-rajdhani font-bold">Not published</span>
                   )}
                 </button>
               ))
