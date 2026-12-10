@@ -734,6 +734,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       // ([{ kind, url, name, mimeType, size }], lib/taskProofItems.ts). proof_url
       // keeps the first item's URL for older readers.
       prisma.$executeRawUnsafe(`ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS proof_items JSONB`),
+      // Voice note an admin attaches to a task review comment (lib/taskReviewVoiceNote.ts).
+      prisma.$executeRawUnsafe(`ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS feedback_voice_url TEXT`),
       // CREATE TABLE statements (idempotent)
       // Lifeline audit trail — each row records one lifeline spend with task context.
       // Separate from tbt_activity_log (coin balance) so admins can query:

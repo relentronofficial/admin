@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { taskInitiativeSchema, updateTaskSchema } from './schema.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { mergeAudiences, notifyWeeklyGraphChanged, resolveTaskAudience } from '../../lib/weeklyGraphNotify.js';
+import { parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
 
 export async function listTasksHandler(request: FastifyRequest, reply: FastifyReply) {
   const { programId, stepId, page = 1, limit = 500 } = request.query as any;
@@ -175,10 +176,11 @@ export async function deleteTaskHandler(request: FastifyRequest, reply: FastifyR
 // PUT /api/tasks/submissions/:subId/review — admin approves or rejects a single task submission
 export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply: FastifyReply) {
   const { subId } = request.params as { subId: string };
-  const { action, feedback, bonusPoints } = request.body as {
+  const { action, feedback, bonusPoints, feedbackVoiceUrl } = request.body as {
     action: 'approve' | 'reject';
     feedback?: string;
     bonusPoints?: number;
+    feedbackVoiceUrl?: string | null;
   };
   const admin = await request.server.prisma.admin.findFirst({ where: { clerkId: request.user }, select: { id: true } });
   const adminId = admin?.id ?? null;
@@ -189,6 +191,8 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
   if (!UUID_RE.test(subId)) {
     return reply.status(400).send({ success: false, data: null, error: 'Invalid submission id' });
   }
+  const voice = parseVoiceNoteUrl(feedbackVoiceUrl);
+  if (!voice.ok) return reply.status(400).send({ success: false, data: null, error: voice.error });
 
   // Raw-SQL uuid params need explicit ::uuid casts — Postgres has no uuid = text
   // operator (this query 500'd on every approve/reject without it).
@@ -217,9 +221,10 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
   // SubmissionStatus enum (a text parameter would not be); ids cast to uuid.
   await request.server.prisma.$executeRawUnsafe(
     `UPDATE task_submissions
-        SET status='${newStatus}', reviewed_by=$1::uuid, reviewed_at=NOW(), feedback=$2, updated_at=NOW()
+        SET status='${newStatus}', reviewed_by=$1::uuid, reviewed_at=NOW(), feedback=$2,
+            feedback_voice_url=$4, updated_at=NOW()
       WHERE id=$3::uuid`,
-    adminId, feedback?.trim() || null, subId,
+    adminId, feedback?.trim() || null, subId, voice.url,
   );
 
   if (action === 'approve') {
@@ -284,7 +289,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
     void notifyMembers(request.server, {
       memberIds: [s.member_id],
       title: 'Task Approved ✓',
-      body: feedback?.trim() ? `Your task submission has been approved. Feedback: ${feedback.trim()}` : 'Your task submission has been approved.',
+      body: reviewNotificationBody('approve', feedback?.trim() || null, !!voice.url),
       type: 'task_approved',
       actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
     });
@@ -292,7 +297,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
     void notifyMembers(request.server, {
       memberIds: [s.member_id],
       title: 'Task Needs Revision',
-      body: feedback ?? 'Your task submission needs revision.',
+      body: reviewNotificationBody('reject', feedback?.trim() || null, !!voice.url),
       type: 'task_rejected',
       actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
     });
@@ -393,6 +398,7 @@ export async function listAllTaskSubmissionsHandler(request: FastifyRequest, rep
       `SELECT ts.id, ts.task_id AS "taskId", ts.member_id AS "memberId",
               ts.response_value AS "responseValue", ts.proof_url AS "proofUrl",
               ts.proof_type AS "proofType", ts.proof_items AS "proofItems", ts.status::text AS status, ts.feedback,
+              ts.feedback_voice_url AS "feedbackVoiceUrl",
               ts.day_number AS "dayNumber", ts.created_at AS "submittedAt",
               ts.updated_at AS "updatedAt", ts.reviewed_at AS "reviewedAt",
               r.full_name AS "reviewerName",

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronUp, Clock, ExternalLink, FileText, Layers,
-  Loader2, MessageSquare, Search, UserCheck,
+  Loader2, MessageSquare, Mic, Search, UserCheck,
 } from "lucide-react";
 import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
@@ -102,6 +102,12 @@ export function SubmissionItem({ sub, onReviewed }: { sub: any; onReviewed?: (ac
           <li className="flex items-start gap-2 text-[#d0d0d0]">
             <MessageSquare size={12} className="shrink-0 mt-0.5" />
             <span className="whitespace-pre-line break-words">{sub.feedback}</span>
+          </li>
+        )}
+        {sub.feedbackVoiceUrl && (
+          <li className="flex items-center gap-2 text-[#d0d0d0]">
+            <Mic size={12} className="shrink-0" />
+            <audio controls preload="none" src={sub.feedbackVoiceUrl} className="h-8 max-w-full" aria-label="Reviewer's voice note" />
           </li>
         )}
       </ol>
