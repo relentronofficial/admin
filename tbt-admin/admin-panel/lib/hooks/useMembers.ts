@@ -264,3 +264,19 @@ export const useReviewSetupForm = () => {
     },
   });
 };
+
+// Test accounts: unlock every course and mentorship video for one member.
+export const useUnlockAllVideos = (memberId: string) =>
+  useQuery({
+    queryKey: ['unlock-all-videos', memberId],
+    enabled: !!memberId,
+    queryFn: async () => (((await apiClient.get(`/api/members/${memberId}/unlock-all-videos`)) as any).data?.unlockAllVideos ?? false) as boolean,
+  });
+
+export const useSetUnlockAllVideos = (memberId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (on: boolean) => ((await apiClient.put(`/api/members/${memberId}/unlock-all-videos`, { on })) as any).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['unlock-all-videos', memberId] }),
+  });
+};

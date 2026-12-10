@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import bcrypt from 'bcrypt';
 import { createMemberSchema, updateMemberSchema } from './schema.js';
 import { invalidateCache } from '../../lib/cache.js';
+import { forgetUnlockAllMember } from '../../lib/unlockAllVideos.js';
 import { invalidateMemberModuleAccess, saveMemberAdminOverride } from '../../lib/memberModuleAccess.js';
 import { parseModuleList } from '../../lib/mentorshipModules.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
@@ -2429,4 +2430,35 @@ export async function getMemberTbtActivityLogHandler(req: FastifyRequest, reply:
     .sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
 
   return reply.send({ success: true, data: { summary, rows: periodRows, sources }, error: null });
+}
+
+
+// ── Unlock all videos (test accounts) ─────────────────────────────────
+const UNLOCK_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// GET /api/members/:id/unlock-all-videos
+export async function getUnlockAllVideosHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { id } = request.params as { id: string };
+  if (!UNLOCK_UUID.test(id)) return reply.status(400).send({ success: false, data: null, error: 'Invalid member id' });
+  const rows = await request.server.prisma.$queryRawUnsafe<{ on: boolean }[]>(
+    `SELECT unlock_all_videos AS on FROM members WHERE id = $1::uuid`, id,
+  );
+  if (!rows[0]) return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
+  return reply.send({ success: true, data: { unlockAllVideos: rows[0].on === true }, error: null });
+}
+
+// PUT /api/members/:id/unlock-all-videos { on: boolean }
+export async function setUnlockAllVideosHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { id } = request.params as { id: string };
+  const on = (request.body as { on?: unknown } | undefined)?.on;
+  if (!UNLOCK_UUID.test(id)) return reply.status(400).send({ success: false, data: null, error: 'Invalid member id' });
+  if (typeof on !== 'boolean') return reply.status(400).send({ success: false, data: null, error: 'on must be true or false' });
+  const n = await request.server.prisma.$executeRawUnsafe(`UPDATE members SET unlock_all_videos = $1 WHERE id = $2::uuid`, on, id);
+  if (!n) return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
+  forgetUnlockAllMember(id);
+  const redis = request.server.redis ?? null;
+  void invalidateCache(redis, `courses:access:${id}`);
+  void invalidateCache(redis, `me:${id}`);
+  request.log.info({ memberId: id, on, admin: request.user }, 'unlock-all-videos changed');
+  return reply.send({ success: true, data: { unlockAllVideos: on }, error: null });
 }

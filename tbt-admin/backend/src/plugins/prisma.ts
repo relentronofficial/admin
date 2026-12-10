@@ -1633,6 +1633,11 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
         ALTER TABLE members
           ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ
       `),
+      // Test accounts: unlock every course/mentorship video (lib/unlockAllVideos.ts).
+      prisma.$executeRawUnsafe(`
+        ALTER TABLE members
+          ADD COLUMN IF NOT EXISTS unlock_all_videos BOOLEAN NOT NULL DEFAULT FALSE
+      `),
       // ── Advertisement campaigns (2026-08-06) — TBT_ADS_SPECKIT.md §3 ──
       // These DO have Prisma models (see schema.prisma); this block is the
       // belt-and-braces bootstrap plus the CHECK constraints Prisma can't

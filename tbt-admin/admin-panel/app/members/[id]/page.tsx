@@ -14,6 +14,7 @@ import { MemberOverviewPanel } from "@/components/members/MemberOverviewPanel";
 import { MemberTasksPanel } from "@/components/members/MemberTasksPanel";
 import { RestrictAccessCard } from "@/components/members/RestrictAccessCard";
 import { MemberSetupFormCard } from "@/components/members/MemberSetupFormCard";
+import { UnlockAllVideosCard } from "@/components/members/UnlockAllVideosCard";
 import { useGetMember } from "@/lib/hooks/useMembers";
 import {
   useMemberProgress, useListMemberBadges, useListAllBadges,
@@ -253,6 +254,9 @@ export default function MemberDetailPage() {
 
                 {/* Restrict Access — admin-only monthly mentorship video sets */}
                 <RestrictAccessCard memberId={id} />
+
+                {/* Testing — unlock every course and mentorship video for this member */}
+                <UnlockAllVideosCard memberId={id} />
 
                 {/* KYC documents uploaded in the onboarding form */}
                 <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-6 space-y-4">

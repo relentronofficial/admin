@@ -1496,7 +1496,9 @@ export default function MentorshipPage() {
       const secLessons = lessons.filter((l: any) => l.sectionId === sec.id);
       const completed = secLessons.filter((l: any) => l.isCompleted).length;
       const backendLocked = secLessons[0]?.locked ?? false;
-      const isLocked = !prevSectionComplete || backendLocked;
+      // requireSequential=false (course setting, or an unlock-all test member): no order guard.
+      const sequential = (primaryCourseDetail as any).requireSequential !== false;
+      const isLocked = (sequential && !prevSectionComplete) || backendLocked;
       // Section is "done" only when every lesson in it is marked complete
       if (secLessons.length > 0) prevSectionComplete = completed >= secLessons.length;
       return {

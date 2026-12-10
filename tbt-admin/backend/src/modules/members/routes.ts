@@ -34,6 +34,7 @@ import {
   getMemberRevenueHistoryAdminHandler,
   upsertMemberRevenueAdminHandler,
   getMemberTbtActivityLogHandler,
+  getUnlockAllVideosHandler, setUnlockAllVideosHandler,
 } from './controller.js';
 import {
   getMemberOverviewHandler, revealMemberContactHandler, listCallNotesHandler, saveCallNoteHandler,
@@ -83,6 +84,9 @@ export async function memberRoutes(fastify: FastifyInstance) {
   fastify.get('/:id', getMemberHandler);
   fastify.put('/:id', updateMemberHandler);
   fastify.post('/:id/approve', approveMemberHandler);
+  // Test accounts: unlock every course and mentorship video (lib/unlockAllVideos.ts).
+  fastify.get('/:id/unlock-all-videos', getUnlockAllVideosHandler);
+  fastify.put('/:id/unlock-all-videos', setUnlockAllVideosHandler);
   fastify.post('/:id/reject', rejectMemberHandler);
   fastify.post('/:id/request-changes', requestMemberChangesHandler);
   // Admin can force-sign-out every device this member is signed in on.

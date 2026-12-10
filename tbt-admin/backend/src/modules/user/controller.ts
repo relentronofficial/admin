@@ -46,7 +46,7 @@ import {
 } from '../../lib/instagram.js';
 import { loadMemberModuleAccess, loadActiveModuleOptions, invalidateMemberModuleAccess, saveMemberModuleSelection } from '../../lib/memberModuleAccess.js';
 import { istWeekStart } from '../../lib/weeklyReportGate.js';
-import { isWeeklyReportLocked, WEEKLY_REPORT_REQUIRED } from '../../lib/weeklyReportAccess.js';
+import { isWeeklyReportLocked as isWeeklyReportLockedRaw, WEEKLY_REPORT_REQUIRED } from '../../lib/weeklyReportAccess.js';
 import { isCourseVisible } from '../../lib/courseVisibility.js';
 import { summarizeDmReactions, type DmReactionSummary } from '../../lib/dmMessageActionRules.js';
 import {
@@ -111,8 +111,21 @@ import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { handleLifelineWebhookEvent } from './lifelinePurchase.js';
 import { loadProgramVideoProgress } from '../../lib/programVideoProgress.js';
 import { normalizeProofItems, storedProofItems } from '../../lib/taskProofItems.js';
-import { loadSetLockedEpisodeIds } from '../../lib/restrictedAccess.js';
-import { courseSetupFormBlocks, setupFormBlocks, SETUP_FORM_CODE, SETUP_FORM_REQUIRED } from '../../lib/ecommerceSetupForm.js';
+import { loadSetLockedEpisodeIds as loadSetLockedEpisodeIdsRaw } from '../../lib/restrictedAccess.js';
+import {
+  courseSetupFormBlocks as courseSetupFormBlocksRaw, setupFormBlocks as setupFormBlocksRaw, SETUP_FORM_CODE, SETUP_FORM_REQUIRED,
+} from '../../lib/ecommerceSetupForm.js';
+import { isUnlockAllMember, UNLOCK_ALL_ACCESS } from '../../lib/unlockAllVideos.js';
+
+// Members with unlock-all-videos on (lib/unlockAllVideos.ts) skip every video gate below.
+const isWeeklyReportLocked: typeof isWeeklyReportLockedRaw = async (prisma: any, memberId: any, ...rest: any[]) =>
+  (await isUnlockAllMember(prisma, memberId)) ? false : (isWeeklyReportLockedRaw as any)(prisma, memberId, ...rest);
+const loadSetLockedEpisodeIds: typeof loadSetLockedEpisodeIdsRaw = async (prisma: any, memberId: any, ...rest: any[]) =>
+  (await isUnlockAllMember(prisma, memberId)) ? new Set<string>() : (loadSetLockedEpisodeIdsRaw as any)(prisma, memberId, ...rest);
+const courseSetupFormBlocks: typeof courseSetupFormBlocksRaw = async (prisma: any, memberId: any, ...rest: any[]) =>
+  (await isUnlockAllMember(prisma, memberId)) ? false : (courseSetupFormBlocksRaw as any)(prisma, memberId, ...rest);
+const setupFormBlocks: typeof setupFormBlocksRaw = async (prisma: any, memberId: any, ...rest: any[]) =>
+  (await isUnlockAllMember(prisma, memberId)) ? false : (setupFormBlocksRaw as any)(prisma, memberId, ...rest);
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -905,10 +918,11 @@ export async function listUserCoursesHandler(request: FastifyRequest, reply: Fas
       )
     : [];
   const accessMap = new Map((accessRecords as any[]).map((a: any) => [a.courseId, a]));
+  const unlockAll = await isUnlockAllMember(request.server.prisma, request.memberId);
 
   let data = catalogEntries.map((c) => ({
     ...c,
-    hasAccess: isAccessValid(accessMap.get(c.id) ?? null),
+    hasAccess: unlockAll || isAccessValid(accessMap.get(c.id) ?? null),
   }));
 
   // CP-04/CP-13: Compute per-member personalization context (member override takes priority)
@@ -1023,7 +1037,10 @@ export async function listUserCoursesHandler(request: FastifyRequest, reply: Fas
   // for members with no admin-assigned categories (backward compat).
   const memberBusinessType = personCtx.businessType;
   const memberBusinessCategories: string[] = personCtx.businessCategories ?? [];
-  if (memberBusinessCategories.length > 0) {
+  if (unlockAll) {
+    // Unlock-all test member: every course stays, and every module is open.
+    allowedModules = [...new Set(data.map((c) => c.module).filter((m): m is string => !!m))];
+  } else if (memberBusinessCategories.length > 0) {
     const beforeCatFilter = data.length;
     data = data.filter((c) =>
       isCourseVisible(
@@ -1182,6 +1199,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
   if (!course) return fail(reply, 404, 'Course not found');
 
   const hasAccess = isAccessValid(accessRecord);
+  const unlockAll = await isUnlockAllMember(prisma, memberId);
 
   // Unpublished (draft) courses are hidden from the catalog; also refuse them by
   // direct link. Members who already have access or an enrollment keep it, so
@@ -1290,7 +1308,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
   });
   const lockStatesByEpisode = new Map(
     computeLessonLockStates(episodesForLock, progressForLock, {
-      requireSequential: (course as any).requireSequential ?? true,
+      requireSequential: unlockAll ? false : ((course as any).requireSequential ?? true),
       completionThresholdPercent: (course as any).completionThresholdPercent ?? 95,
     }).map((s) => [s.episodeId, s]),
   );
@@ -1416,12 +1434,13 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
       })(),
       completedByThreshold: lockState?.completed ?? false,
       watchPercent: lockState?.watchPercent ?? null,
-      timerSeconds: episodeSectionMap.get(ep.id)?.episodeTimerSeconds ?? null,
+      // No focus timer for unlock-all test members (0 = no timer in the player).
+      timerSeconds: unlockAll ? 0 : (episodeSectionMap.get(ep.id)?.episodeTimerSeconds ?? null),
       streakPoints: episodeSectionMap.get(ep.id)?.streakPoints ?? 0,
       sectionId: episodeSectionMap.get(ep.id)?.sectionId ?? null,
       sectionTitle: episodeSectionMap.get(ep.id)?.sectionTitle ?? null,
       sectionOrder: episodeSectionMap.get(ep.id)?.sectionOrder ?? null,
-      sectionTimerSeconds: episodeSectionMap.get(ep.id)?.sectionTimerSeconds ?? null,
+      sectionTimerSeconds: unlockAll ? 0 : (episodeSectionMap.get(ep.id)?.sectionTimerSeconds ?? null),
       moduleIds: episodeModuleMap.get(ep.id) ?? [],
       taskMinutes: episodeTaskMinutesMap.get(ep.id) ?? null,
       thumbnailUrl: ep.thumbnailUrl ?? null,
@@ -1474,7 +1493,7 @@ export async function getUserCourseHandler(request: FastifyRequest, reply: Fasti
     } : null,
     xpPerEpisode: (course as any).xpPerEpisode ?? 10,
     passingScorePercent: (course as any).passingScorePercent ?? 70,
-    requireSequential: (course as any).requireSequential ?? true,
+    requireSequential: unlockAll ? false : ((course as any).requireSequential ?? true),
     completionThresholdPercent: (course as any).completionThresholdPercent ?? 95,
     lessons,
     sections,
@@ -1895,7 +1914,9 @@ export async function markLessonCompleteHandler(request: FastifyRequest, reply: 
   if (await courseSetupFormBlocks(request.server.prisma as any, request.memberId, courseId)) {
     return reply.status(403).send({ success: false, error: SETUP_FORM_REQUIRED, code: SETUP_FORM_CODE });
   }
-  const requireSequential = courseUnlockCfg?.requireSequential ?? true;
+  const requireSequential = (await isUnlockAllMember(request.server.prisma, request.memberId))
+    ? false
+    : (courseUnlockCfg?.requireSequential ?? true);
 
   // Daily Time Spent: a validated progress post with real watched seconds is a
   // server-side "watching" signal (see lib/memberActivity.ts).
@@ -2226,6 +2247,7 @@ async function recalculateCourseProgress(request: FastifyRequest, courseId: stri
 // ─── Course access helpers ────────────────────────────────────────────────────
 
 async function getCourseAccessRecord(prisma: any, memberId: string, courseId: string) {
+  if (await isUnlockAllMember(prisma, memberId)) return { ...UNLOCK_ALL_ACCESS } as any;
   return prisma.courseAccess.findUnique({
     where: { memberId_courseId: { memberId, courseId } },
     select: {
