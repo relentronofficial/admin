@@ -293,6 +293,7 @@ export type OnlineMember = {
   audience: 'members' | 'users';
   lastActiveAt: string | null;
   lastSeenAt: string | null;
+  onlineNow?: boolean;
 };
 
 /** GET /api/members/online — who is online now (active in the last 3 minutes), refreshed every 30 s. */
@@ -303,7 +304,11 @@ export const useOnlineMembers = (audience?: 'members' | 'users', limit = 50) =>
       const qs = new URLSearchParams({ limit: String(limit) });
       if (audience) qs.set('audience', audience);
       const res: any = await apiClient.get(`/api/members/online?${qs}`);
-      return res.data as { total: number; members: number; users: number; windowMinutes: number; list: OnlineMember[] };
+      return res.data as {
+        total: number; members: number; users: number; windowMinutes: number; list: OnlineMember[];
+        /** The 10 most recently active (online or not) per tab. */
+        recent?: { all: OnlineMember[]; members: OnlineMember[]; users: OnlineMember[] };
+      };
     },
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,

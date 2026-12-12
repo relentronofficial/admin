@@ -11,7 +11,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { User } from "lucide-react";
 import { useOnlineMembers } from "@/lib/hooks/useMembers";
 import { getAdminSocket } from "@/lib/socket/client";
-import { lastSeenExact } from "@/lib/utils/presence";
+import { lastSeenExact, lastSeenLabel } from "@/lib/utils/presence";
+import type { OnlineMember } from "@/lib/hooks/useMembers";
 
 function activeAgo(iso: string | null): string {
   if (!iso) return "";
@@ -56,6 +57,7 @@ export function OnlineNowIndicator() {
 
   const total = data?.total ?? 0;
   const list = (data?.list ?? []).filter((m) => tab === "all" || m.audience === tab);
+  const recent = data?.recent?.[tab] ?? [];
 
   return (
     <div ref={ref} className="relative">
@@ -75,7 +77,7 @@ export function OnlineNowIndicator() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-10 z-[200] w-[320px] bg-[#141414] border border-[#2a2a2a] rounded-xl shadow-2xl overflow-hidden">
+        <div className="absolute right-0 top-10 z-[200] w-[360px] max-w-[calc(100vw-24px)] bg-[#141414] border border-[#2a2a2a] rounded-xl shadow-2xl overflow-hidden">
           <div className="px-4 py-3 border-b border-[#2a2a2a] bg-[#1a1a1a]">
             <div className="text-[11px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">Online now</div>
             <div className="text-[12px] text-[#a0a0a0] mt-0.5">
@@ -94,9 +96,9 @@ export function OnlineNowIndicator() {
               ))}
             </div>
           </div>
-          <div className="max-h-[360px] overflow-y-auto">
+          <div className="max-h-[440px] overflow-y-auto">
             {list.length === 0 ? (
-              <p className="text-center text-[12px] text-[#606060] py-8">Nobody online right now.</p>
+              <p className="text-center text-[12px] text-[#606060] py-4">Nobody online right now.</p>
             ) : (
               list.map((m) => (
                 <Link
@@ -122,9 +124,50 @@ export function OnlineNowIndicator() {
                 </Link>
               ))
             )}
+            <div className="px-4 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani border-t border-[#2a2a2a] bg-[#161616]">
+              Last {recent.length || 10} active
+            </div>
+            {recent.length === 0 ? (
+              <p className="text-center text-[12px] text-[#606060] py-4">No activity recorded yet.</p>
+            ) : (
+              recent.map((m) => <RecentRow key={m.id} m={m} onPick={() => setOpen(false)} />)
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function RecentRow({ m, onPick }: { m: OnlineMember; onPick: () => void }) {
+  const online = !!m.onlineNow;
+  const when = m.lastActiveAt ?? m.lastSeenAt;
+  return (
+    <Link
+      href={`/members/${m.id}`}
+      onClick={onPick}
+      className="flex items-center gap-3 px-4 py-2 border-b border-[#1f1f1f] hover:bg-[#1a1a1a]"
+    >
+      <div className="relative w-7 h-7 flex-shrink-0">
+        <div className="w-7 h-7 rounded-full bg-[#1f1f1f] border border-[#333] overflow-hidden flex items-center justify-center text-[#666]">
+          {m.profilePhotoUrl ? <img src={m.profilePhotoUrl} alt="" className="w-full h-full object-cover" /> : <User size={12} />}
+        </div>
+        <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#141414] ${online ? "bg-[#22c55e]" : "bg-[#525252]"}`} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-[12.5px] text-[#f0f0f0] truncate">{m.name}</span>
+          <span className="text-[9px] font-bold uppercase tracking-widest font-rajdhani text-[#606060] flex-shrink-0">
+            {m.audience === "users" ? "User" : "Member"}
+          </span>
+        </div>
+        <div className={`text-[11px] ${online ? "text-[#22c55e] font-semibold" : "text-[#888]"}`}>
+          {online ? "Active now" : lastSeenLabel(when).replace("Last seen", "Last active")}
+        </div>
+      </div>
+      <span className="text-[10px] text-[#606060] text-right flex-shrink-0 leading-tight max-w-[92px]">
+        {lastSeenExact(when).replace(" IST", "")}
+      </span>
+    </Link>
   );
 }
