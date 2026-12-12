@@ -37,7 +37,8 @@ import {
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { useListMembers, useUpdateMember, useDeleteMember, useGetManagers, useApproveMember, countActiveFacets, encodeMemberFilters, type MemberFilters } from "@/lib/hooks/useMembers";
+import { lastSeenExact, lastSeenLabel } from "@/lib/utils/presence";
+import { useOnlineMembers, useListMembers, useUpdateMember, useDeleteMember, useGetManagers, useApproveMember, countActiveFacets, encodeMemberFilters, type MemberFilters } from "@/lib/hooks/useMembers";
 import MembersFilterDrawer from "@/components/members/MembersFilterDrawer";
 import apiClient from "@/lib/api/apiClient";
 import { useUploadImage } from "@/lib/hooks/useAdmin";
@@ -167,7 +168,10 @@ export default function MembersListPage() {
   const editKycRef = useRef<HTMLInputElement>(null);
   const editPhotoRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading, isError, refetch } = useListMembers({ page, limit, search, status: statusFilter, facets, audience });
+  const onlineOnly = statusFilter === "__online";
+  const { data, isLoading, isError, refetch } = useListMembers({ page, limit, search, status: onlineOnly ? "" : statusFilter, facets, audience, online: onlineOnly });
+  const { data: onlineData } = useOnlineMembers(audience, 1);
+  const onlineCount = audience === "users" ? onlineData?.users : onlineData?.members;
   const { data: pendingData, refetch: refetchPending } = useListMembers({ page: 1, limit: 1, status: 'pending', audience });
   const updateMember = useUpdateMember();
   const deleteMember = useDeleteMember();
@@ -551,7 +555,7 @@ export default function MembersListPage() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
            {[
              { label: 'Total Members', value: total, icon: Users, color: 'text-[#dc2626]' },
-             { label: 'Active Now', value: members.filter((m:any) => m.status === 'active').length, icon: Clock, color: 'text-green-500' },
+             { label: 'Online Now', value: onlineCount ?? '—', icon: Clock, color: 'text-green-500' },
              { label: 'Premium Plans', value: members.filter((m:any) => ['premium', 'vip', 'enterprise'].includes(m.membershipPlan)).length, icon: Shield, color: 'text-purple-500' },
              { label: 'Pending Approval', value: pendingBadge, icon: Clock, color: 'text-orange-400' }
            ].map((stat, i) => (
@@ -578,7 +582,8 @@ export default function MembersListPage() {
               { label: 'Pending', value: 'pending', badge: pendingBadge },
               { label: 'Inactive', value: 'inactive' },
               { label: 'Suspended', value: 'suspended' },
-            ].map((tab) => (
+              { label: '● Online now', value: '__online', badge: onlineCount, badgeClass: 'bg-[#22c55e]' },
+            ].map((tab: { label: string; value: string; badge?: number | null; badgeClass?: string }) => (
               <button
                 key={tab.value}
                 onClick={() => { setStatusFilter(tab.value); setPage(1); }}
@@ -591,7 +596,7 @@ export default function MembersListPage() {
               >
                 {tab.label}
                 {tab.badge != null && tab.badge > 0 && (
-                  <span className="bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                  <span className={cn(tab.badgeClass ?? "bg-orange-500", "text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none")}>
                     {tab.badge}
                   </span>
                 )}
@@ -677,8 +682,19 @@ export default function MembersListPage() {
                             )}
                           </div>
                           <div>
-                            <p className="text-[13.5px] font-bold text-[#f0f0f0] group-hover:text-[#dc2626] transition-colors">
+                            <p className="text-[13.5px] font-bold text-[#f0f0f0] group-hover:text-[#dc2626] transition-colors flex items-center gap-1.5">
+                              <span
+                                className={cn("inline-block w-2 h-2 rounded-full flex-shrink-0", member.onlineNow ? "bg-[#22c55e] shadow-[0_0_6px_#22c55e]" : "bg-[#3f3f3f]")}
+                                title={member.onlineNow ? "Online now" : lastSeenExact(member.presenceLastSeenAt)}
+                                aria-label={member.onlineNow ? "Online now" : "Offline"}
+                              />
                               {member.firstName} {member.lastName}
+                            </p>
+                            <p
+                              className={cn("text-[10.5px] mt-0.5", member.onlineNow ? "text-[#22c55e] font-semibold" : "text-[#777]")}
+                              title={lastSeenExact(member.presenceLastSeenAt)}
+                            >
+                              {member.onlineNow ? "Online now" : lastSeenLabel(member.presenceLastSeenAt)}
                             </p>
                             <div className="flex items-center gap-2 mt-0.5">
                                <Mail size={10} className="text-[#777]" />

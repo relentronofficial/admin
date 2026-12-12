@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { listOnlineMembersHandler } from './presence.controller.js';
 import {
   listMembersHandler,
   createMemberHandler,
@@ -79,6 +80,7 @@ export async function memberRoutes(fastify: FastifyInstance) {
   fastify.post('/:id/restrict-access/courses/:courseId/unlock-next', unlockNextSetHandler);
 
   fastify.get('/export', exportMembersHandler);
+  fastify.get('/online', listOnlineMembersHandler);
   fastify.get('/', listMembersHandler);
   fastify.post('/', createMemberHandler);
   fastify.get('/:id', getMemberHandler);

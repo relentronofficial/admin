@@ -20,6 +20,7 @@ import {
   getMemberDailyRows,
   getMemberLastActiveAt,
 } from '../../lib/memberActivity.js';
+import { isOnlineNow, lastSeenOf, onlineCutoff } from '../../lib/onlinePresence.js';
 import { summarizeDailyActivity, clampDays, isoWeekLabel } from '../../lib/memberActivityLogic.js';
 import { QUALIFYING_ACTIVITY_SOURCES, localDayKey, dayKeyOf } from '../../lib/activityDays.js';
 import { computeMemberStats } from '../../lib/tbtStats.js';
@@ -275,9 +276,13 @@ export function buildMembersWhereClause(query: any): any {
 export async function listMembersHandler(request: FastifyRequest, reply: FastifyReply) {
   const { page = 1, limit = 10 } = request.query as any;
   const skip = (page - 1) * limit;
+  const presenceNow = new Date();
 
   // ?audience=members|users splits /home users from members (lib/memberAudience.ts).
-  const where = await whereForAudience(request.server.prisma as any, buildMembersWhereClause(request.query), (request.query as any).audience);
+  const baseWhere = buildMembersWhereClause(request.query);
+  // ?online=true: only members active in the last few minutes (lib/onlinePresence.ts).
+  if ((request.query as any).online === 'true') baseWhere.lastActiveAt = { gte: onlineCutoff(presenceNow) };
+  const where = await whereForAudience(request.server.prisma as any, baseWhere, (request.query as any).audience);
 
   const [members, total] = await Promise.all([
     request.server.prisma.member.findMany({
@@ -334,6 +339,12 @@ export async function listMembersHandler(request: FastifyRequest, reply: Fastify
         return null;
       });
     if (skillRows) mergeSkillRatings(members as any[], skillRows);
+  }
+
+  // Presence for the admin list's green dot / "last seen".
+  for (const m of members as any[]) {
+    m.onlineNow = isOnlineNow(m.lastActiveAt, presenceNow);
+    m.presenceLastSeenAt = lastSeenOf(m.lastActiveAt, m.lastSeenAt);
   }
 
   return reply.send({ success: true, data: members, meta: { total, page, limit }, error: null });

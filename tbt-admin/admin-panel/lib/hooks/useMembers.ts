@@ -98,6 +98,8 @@ export const useListMembers = (params: {
   facets?: MemberFilters;
   /** "members" or "users" (/home sign-ups). Omitted = every account (pickers elsewhere). */
   audience?: 'members' | 'users';
+  /** Only members active in the last few minutes. */
+  online?: boolean;
 } = {}, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ['members', params],
@@ -106,6 +108,7 @@ export const useListMembers = (params: {
       let url = `/api/members?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`;
       if (status) url += `&status=${status}`;
       if (audience) url += `&audience=${audience}`;
+      if (params.online) url += `&online=true`;
       const facetQs = encodeMemberFilters(facets);
       if (facetQs) url += `&${facetQs}`;
       const res: any = await apiClient.get(url);
@@ -280,3 +283,29 @@ export const useSetUnlockAllVideos = (memberId: string) => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['unlock-all-videos', memberId] }),
   });
 };
+
+export type OnlineMember = {
+  id: string;
+  name: string;
+  memberCode: string | null;
+  profilePhotoUrl: string | null;
+  status: string;
+  audience: 'members' | 'users';
+  lastActiveAt: string | null;
+  lastSeenAt: string | null;
+};
+
+/** GET /api/members/online — who is online now (active in the last 3 minutes), refreshed every 30 s. */
+export const useOnlineMembers = (audience?: 'members' | 'users', limit = 50) =>
+  useQuery({
+    queryKey: ['members', 'online', audience ?? 'all', limit],
+    queryFn: async () => {
+      const qs = new URLSearchParams({ limit: String(limit) });
+      if (audience) qs.set('audience', audience);
+      const res: any = await apiClient.get(`/api/members/online?${qs}`);
+      return res.data as { total: number; members: number; users: number; windowMinutes: number; list: OnlineMember[] };
+    },
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    staleTime: 15_000,
+  });

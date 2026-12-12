@@ -14,6 +14,7 @@ import { getAdminSocket } from "@/lib/socket/client";
 import { toast } from "react-hot-toast";
 import { resolveNotificationRoute } from "@/lib/utils/notificationRouter";
 import { useUnacknowledgedTicketsCount } from "@/components/support/HelpdeskAlarmProvider";
+import { OnlineNowIndicator } from "@/components/members/OnlineNowIndicator";
 
 // ── Type icon map ─────────────────────────────────────────────────────────────
 
@@ -282,6 +283,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void } = {}) {
             </span>
           </button>
         )}
+
+        {/* Members / users online now */}
+        <OnlineNowIndicator />
 
         {/* Pending submissions badge */}
         <button
