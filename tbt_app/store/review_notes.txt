@@ -12,7 +12,7 @@ TEST ACCOUNT
 ------------
 
 Phone number:    +91 90000 00000
-Password:        Reviewer!@#8520
+Password:        (not stored in the repo — see the App Store Connect / Play Console review notes)
 Static OTP:      424242
 
 The reviewer account bypasses the WhatsApp OTP flow — enter the static OTP

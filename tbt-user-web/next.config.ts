@@ -7,6 +7,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   output: "standalone",
   async rewrites() {
     return [
@@ -24,6 +25,8 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           { key: "X-XSS-Protection", value: "1; mode=block" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(self)" }, // mic (voice notes) and location (chat location sharing) for this site only, never for embedded frames

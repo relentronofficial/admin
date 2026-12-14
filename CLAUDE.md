@@ -874,7 +874,7 @@ Optional vars (plugins skip gracefully if absent): `UPSTASH_REDIS_*`, `BUNNY_STR
 ## Initial Super Admin Seed
 
 `npx prisma db seed` (from `backend/`). Idempotent — updates Clerk user password on re-run.
-- Username: `manoj_admin` | Email: `manojdatascientist08@gmail.com` | Password: `Manoj!@#8520`
+- Credentials are never stored in the repo (it is public). Run with `SEED_ADMIN_USERNAME`, `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` set; it exits without them.
 
 ## Deployment
 

@@ -8,9 +8,14 @@ const prisma = new PrismaClient();
 const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
 
 async function main() {
-  const username = 'manoj_admin';
-  const password = 'Manoj!@#8520';
-  const email = 'manojdatascientist08@gmail.com';
+  // Never commit credentials: this repo is public. Pass them when running the seed.
+  const username = process.env.SEED_ADMIN_USERNAME;
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  const email = process.env.SEED_ADMIN_EMAIL;
+  if (!username || !password || !email) {
+    console.error('Set SEED_ADMIN_USERNAME, SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to run the seed.');
+    process.exit(1);
+  }
 
   console.log('🌱 Seeding Super Admin...');
 
@@ -106,7 +111,6 @@ async function main() {
 🎉 Super Admin Setup Complete!
 ------------------------------
 Username : ${username}
-Password : ${password}
 Email    : ${email}
 ------------------------------
   `);
