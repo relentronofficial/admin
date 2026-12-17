@@ -25,6 +25,11 @@ const nextConfig = {
     ];
   },
   images: {
+    // The image resizer (/_next/image) is reachable without login, and Next 14 has
+    // critical advisories in it (RCE via crafted SVG / AVIF). The admin panel does
+    // not need resizing: images load straight from their source; /_next/image now 404s.
+    // Revisit after the Next.js upgrade.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'https',

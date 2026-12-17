@@ -32,3 +32,17 @@ describe('validateCoursePrice', () => {
     expect(result.valid).toBe(false);
   });
 });
+
+import { MAX_PRICE_INR, optionalPriceProblem } from './coursePriceValidation.js';
+describe('optionalPriceProblem', () => {
+  it('accepts empty and valid prices', () => {
+    for (const v of [undefined, null, '', 0, '0', 499, '588.82', MAX_PRICE_INR]) expect(optionalPriceProblem(v, 'Price')).toBeNull();
+  });
+  it('refuses negative, non-numbers and absurd prices', () => {
+    expect(optionalPriceProblem(-1, 'Price')).toMatch(/negative/);
+    expect(optionalPriceProblem('abc', 'Price')).toMatch(/number/);
+    expect(optionalPriceProblem(true, 'Price')).toMatch(/number/);
+    expect(optionalPriceProblem(Infinity, 'Price')).toMatch(/number/);
+    expect(optionalPriceProblem(MAX_PRICE_INR + 1, 'Bundle price')).toMatch(/^Bundle price must be at most/);
+  });
+});

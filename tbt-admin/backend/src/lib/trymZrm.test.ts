@@ -5,7 +5,7 @@ import {
   unlockMessage, webhookHealth,
   attentionReason, buildPaymentListWhere, checkSecret, needsAttention, parsePaymentListFilters,
   claimPendingTrymZrm, cleanValue, maskEmail, maskPhone, normEmail, normPhone, parseAmount, parsePaidAt,
-  parseTrymPayment, processTrymPayment, secretOk,
+  isAmountShort, parseTrymPayment, processTrymPayment, secretOk,
   type PaymentStatus, type StoredPayment, type TrymPayment, type TrymZrmStore,
 } from './trymZrm.js';
 
@@ -77,7 +77,7 @@ function memStore(opts: { members?: Member[]; courseConfigured?: boolean } = {})
       events.push({ paymentId, kind, detail });
     },
     async pendingFor({ memberId, email, phoneE164, contactId }) {
-      return rows.filter((r) => r.status === 'pending' && !r.memberId && !r.blocked.includes(memberId) && (
+      return rows.filter((r) => r.status === 'pending' && !r.memberId && !r.blocked.includes(memberId) && !r.p.warnings.includes('amount_short') && (
         (email && r.p.email === email) || (phoneE164 && r.p.phoneE164 === phoneE164) || (contactId && r.contactId === contactId)));
     },
   };
@@ -250,11 +250,44 @@ describe('processTrymPayment', () => {
     expect(l.warn).toHaveBeenCalled();
   });
 
-  it('unlocks anyway on an unexpected amount, with a warning', async () => {
+  it('holds a payment below the ZRM price for review instead of unlocking', async () => {
     const s = memStore({ members: [{ ...member }] });
     const l = log();
-    expect((await processTrymPayment(s.store, parse({ amount: '499' }), body(), l)).outcome).toBe('granted');
+    const p = parse({ amount: '499' });
+    expect(p.warnings).toEqual(expect.arrayContaining(['amount_unexpected', 'amount_short']));
+    expect(p.needsReview).toBe(true);
+    const r = await processTrymPayment(s.store, p, body(), l);
+    expect(r.outcome).toBe('pending');
+    expect(s.grants).toEqual([]);
+    expect(s.events.map((e) => e.kind)).toContain('held_amount');
     expect(l.warn).toHaveBeenCalled();
+    expect(needsAttention(r, p)).toBe(true);
+    expect(attentionReason(r, p)).toMatch(/less than the ZRM price/);
+  });
+
+  it('a short payment is not unlocked later when the member logs in', async () => {
+    const s = memStore({ members: [] });
+    await processTrymPayment(s.store, parse({ amount: '1' }), body(), log());
+    s.members.push({ ...member });
+    expect(await claimPendingTrymZrm(s.store, 'm1', log())).toBe(0);
+    expect(s.grants).toEqual([]);
+  });
+
+  it('holds another currency, but still unlocks an overpayment', async () => {
+    const s = memStore({ members: [{ ...member }] });
+    expect((await processTrymPayment(s.store, parse({ currency: 'USD' }), body(), log())).outcome).toBe('pending');
+    const over = parse({ amount: '600', transactionId: 'txn_over' });
+    expect(over.warnings).toContain('amount_unexpected');
+    expect(over.warnings).not.toContain('amount_short');
+    expect((await processTrymPayment(s.store, over, body(), log())).outcome).toBe('granted');
+  });
+
+  it('isAmountShort uses the configured price and tolerates paise rounding', () => {
+    expect(isAmountShort(588.82, 'INR', 588.82)).toBe(false);
+    expect(isAmountShort(588.818, 'inr', 588.82)).toBe(false);
+    expect(isAmountShort(588.8, 'INR', 588.82)).toBe(true);
+    expect(isAmountShort(null, null, 588.82)).toBe(false);
+    expect(isAmountShort(699, 'INR', 699)).toBe(false);
   });
 
   it('leaves it pending when no ZRM course is configured', async () => {

@@ -56,6 +56,7 @@ const warningText = (w: string, expected: number) => ({
   no_contact_details: "No email, phone or contact ID",
   product_mismatch: "Not the ZRM product",
   amount_unexpected: `Amount is not ${money(expected, "INR")}`,
+  amount_short: `Paid less than ${money(expected, "INR")} (or not in INR): not unlocked automatically`,
   currency_unexpected: "Currency is not INR",
   paid_at_unparsed: "Payment time could not be read (time received used)",
   paid_at_missing: "No payment time (time received used)",
@@ -75,6 +76,7 @@ const EVENT: Record<string, string> = {
   received: "Received from Trym",
   found_by_check: "Found by the check against Trym (webhook missed it)",
   waiting: "No TBT account matched: waiting",
+  held_amount: "Paid less than the ZRM price: held for review",
   auto_unlocked: "Course unlocked automatically",
   claimed: "Course unlocked when the buyer logged in / was added",
   admin_unlocked: "Course unlocked by an admin",
@@ -382,6 +384,8 @@ function PaymentDetail({ id, expected, onClose }: { id: string; expected: number
                 <p className="text-[12px] text-[#808080]">
                   {p.status === "held_product"
                     ? "This payment is for a different product, so nothing was unlocked."
+                    : p.warnings.includes("amount_short")
+                    ? "Less than the ZRM price was paid, so nothing was unlocked. Unlock it below only if this payment is fine."
                     : "No TBT account had this email or phone when it arrived. It unlocks on its own when they log in or sign up with it, or you can do it now."}
                 </p>
                 <button type="button" className={btnCls} disabled={busy} onClick={doRematch}>
