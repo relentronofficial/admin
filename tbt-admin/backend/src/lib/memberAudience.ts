@@ -45,3 +45,19 @@ export async function whereForAudience(db: Db, where: Record<string, any>, audie
   const rows = (await db.$queryRawUnsafe(HOME_USER_IDS_SQL)) as Array<{ id: string }>;
   return applyAudience(where, audience, rows.map((r) => r.id));
 }
+
+/** The account facts the "/home user" rule reads (same rule as HOME_USER_IDS_SQL). */
+export interface AudienceFacts {
+  signupSource?: string | null;
+  batchId?: string | null;
+  status?: string | null;
+  onboardingSubmittedAt?: Date | string | null;
+  verificationStatus?: string | null;
+}
+
+/** Whether this account is still a /home user, not yet a member (mirrors HOME_USER_IDS_SQL). */
+export function isHomeUser(m: AudienceFacts | null | undefined): boolean {
+  if (!m || m.signupSource !== 'home') return false;
+  if (m.batchId || m.status === 'active' || m.onboardingSubmittedAt) return false;
+  return !['under_review', 'verified', 'changes_requested'].includes(m.verificationStatus ?? '');
+}

@@ -33,6 +33,8 @@ import { buildMemberAnalyticsCountQuery, buildMemberAnalyticsQuery, parseMemberA
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 import { claimTrymZrmFor } from '../pub/trymZrm.js';
 import { deleteClerkUsers, freeClerkEmail, phoneDataDeletes, releaseFromRemovedMembers } from '../../lib/memberIdentityRelease.js';
+import { decideAdminMemberCreate, type ExistingHolder } from '../../lib/adminMemberCreate.js';
+import { phoneLookupVariants } from '../../lib/phoneNumber.js';
 
 // ── Daily Time Spent (admin view) ─────────────────────────────────────────────
 // GET /api/members/:id/daily-activity?days=30  (Clerk admin auth via route hook)
@@ -431,23 +433,51 @@ async function clearStaleClerkEmail(request: FastifyRequest, email: string): Pro
   }
 }
 
+/**
+ * The live (not removed) accounts holding this phone, in any stored format, and
+ * this email, in any letter case. `exceptId` leaves out the account being edited.
+ */
+async function liveHoldersOf(
+  prisma: any, phone: string | null | undefined, email: string | null | undefined, exceptId: string | null = null,
+): Promise<{ byPhone: (ExistingHolder & { clerkId: string | null }) | null; byEmail: (ExistingHolder & { clerkId: string | null }) | null }> {
+  const cols = `id::text AS id, first_name AS "firstName", last_name AS "lastName", member_id AS "memberId",
+    signup_source AS "signupSource", batch_id::text AS "batchId", status::text AS status,
+    onboarding_submitted_at AS "onboardingSubmittedAt", verification_status::text AS "verificationStatus",
+    clerk_id AS "clerkId"`;
+  const phones = phone ? phoneLookupVariants(phone) : [];
+  const mail = (email ?? '').trim().toLowerCase();
+  const [p, e] = await Promise.all([
+    phones.length
+      ? prisma.$queryRawUnsafe(
+          `SELECT ${cols} FROM members WHERE deleted_at IS NULL AND phone = ANY($1::text[])
+             AND ($2::uuid IS NULL OR id <> $2::uuid) ORDER BY created_at LIMIT 1`, phones, exceptId)
+      : [],
+    mail
+      ? prisma.$queryRawUnsafe(
+          `SELECT ${cols} FROM members WHERE deleted_at IS NULL AND LOWER(email) = $1
+             AND ($2::uuid IS NULL OR id <> $2::uuid) ORDER BY created_at LIMIT 1`, mail, exceptId)
+      : [],
+  ]);
+  return { byPhone: (p as any[])[0] ?? null, byEmail: (e as any[])[0] ?? null };
+}
+
 export async function createMemberHandler(request: FastifyRequest, reply: FastifyReply) {
   try {
     const body = createMemberSchema.parse(request.body);
 
-    // Check email uniqueness
-    // Only a live member blocks the email or phone. A removed (soft-deleted)
+    // One person, one account (lib/adminMemberCreate.ts). A live account with
+    // this phone (any format) or email (any case) blocks a second one; when it is
+    // a /home user, that same account is upgraded to a member instead. Checked
+    // before touching Clerk so no rollback is needed. A removed (soft-deleted)
     // member still holds them in the unique indexes, so it gives them up below.
-    const existingEmail = await request.server.prisma.member.findUnique({ where: { email: body.email } });
-    if (existingEmail && !existingEmail.deletedAt) {
-      return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: 'This email address is already registered.' } });
+    const holders = await liveHoldersOf(request.server.prisma, body.phone, body.email);
+    const decision = decideAdminMemberCreate(holders);
+    if (decision.action === 'conflict') {
+      return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: decision.message } });
     }
-
-    // Check phone uniqueness before touching Clerk so no rollback is needed on collision
-    const existingPhone = await request.server.prisma.member.findUnique({ where: { phone: body.phone } });
-    if (existingPhone && !existingPhone.deletedAt) {
-      return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: 'This phone number is already registered.' } });
-    }
+    const upgrade = decision.action === 'upgrade'
+      ? (holders.byPhone?.id === decision.id ? holders.byPhone : holders.byEmail)!
+      : null;
 
     const freed = await releaseFromRemovedMembers(request.server.prisma as any, { email: body.email, phone: body.phone });
     if (freed.released) {
@@ -483,7 +513,9 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
     // Create Clerk user and hash password for user-web login if a password was provided
     let clerkId: string | undefined;
     let passwordHash: string | undefined;
-    if (password) {
+    if (password && upgrade?.clerkId) {
+      passwordHash = await bcrypt.hash(password, 12);
+    } else if (password) {
       const clerkClash = await clearStaleClerkEmail(request, body.email);
       if (clerkClash) return reply.status(409).send({ success: false, error: { code: 'CONFLICT', message: clerkClash } });
       try {
@@ -527,6 +559,7 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
       data.creator = { connect: { id: createdBy } };
     }
 
+    const givenMemberCode = data.memberId;
     // Auto-generate if not provided from frontend.
     if (!data.memberId) {
       data.memberId = `TBT-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -534,7 +567,25 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
 
     let member;
     try {
-      member = await request.server.prisma.member.create({ data });
+      if (upgrade) {
+        // The /home user becomes this member: same account, same login phone
+        // (the /home sign-in and its history stay attached), admin's details.
+        const { memberId: _generated, phone: _phone, ...changes } = data;
+        if (!dob) delete changes.dob;
+        if (!businessEstablishedOn) delete changes.businessEstablishedOn;
+        if (givenMemberCode) changes.memberId = givenMemberCode;
+        changes.status = body.status ?? 'active'; // as for a new admin-added member
+        member = await request.server.prisma.member.update({ where: { id: upgrade.id }, data: changes });
+        // No longer a /home sign-up: a full member, like any admin-added one.
+        await request.server.prisma.$executeRawUnsafe(
+          `UPDATE members SET signup_source = 'admin' WHERE id = $1::uuid`, upgrade.id,
+        );
+        void invalidateCache(request.server.redis ?? null, `me:${upgrade.id}`);
+        void invalidateMemberModuleAccess(request.server.redis ?? null, upgrade.id);
+        request.log.info({ memberId: upgrade.id }, 'admin add member: existing /home user upgraded to member');
+      } else {
+        member = await request.server.prisma.member.create({ data });
+      }
     } catch (prismaErr: any) {
       // Roll back the Clerk user on any DB failure
       if (clerkId) {
@@ -581,8 +632,10 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
       createdAt: member.createdAt,
     });
     void createAdminNotification(request.server.prisma, {
-      title: 'New Member Added',
-      body: `${joinedFullName} was added as a new member.`,
+      title: upgrade ? 'User Upgraded to Member' : 'New Member Added',
+      body: upgrade
+        ? `${joinedFullName} already had a /home sign-up; that account is now a member (no duplicate created).`
+        : `${joinedFullName} was added as a new member.`,
       type: 'member_joined',
       metadata: { memberId: member.id },
     });
@@ -593,6 +646,7 @@ export async function createMemberHandler(request: FastifyRequest, reply: Fastif
     // A ZRM course already paid on Trym with this email/phone unlocks now.
     void claimTrymZrmFor(request.server, member.id);
 
+    if (upgrade) return reply.status(200).send({ success: true, data: { ...member, upgradedFromUser: true }, error: null });
     return reply.status(201).send({ success: true, data: member, error: null });
   } catch (err: any) {
     if (err.name === 'ZodError') {
@@ -682,6 +736,21 @@ export async function updateMemberHandler(request: FastifyRequest, reply: Fastif
       businessCategories,
       ...restBody
     } = body as any;
+
+    // Editing must not give this account another live account's phone (any
+    // format) or email (any case): that would make two accounts for one person.
+    if (restBody.phone || restBody.email) {
+      const clash = await liveHoldersOf(request.server.prisma, restBody.phone, restBody.email, id);
+      const other = clash.byPhone ?? clash.byEmail;
+      if (other) {
+        const who = [other.firstName, other.lastName].filter(Boolean).join(' ') || 'another account';
+        const what = clash.byPhone ? 'phone number' : 'email address';
+        return reply.status(409).send({
+          success: false,
+          error: { code: 'CONFLICT', message: `This ${what} is already registered to ${who}${other.memberId ? ` (${other.memberId})` : ''}.` },
+        });
+      }
+    }
 
     // Handle password update — sync to both Clerk and passwordHash (user-web login)
     let newPasswordHash: string | undefined;
