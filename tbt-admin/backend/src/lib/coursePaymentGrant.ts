@@ -223,3 +223,31 @@ export async function grantPaymentAccess(params: {
   }
   return { courseIds, granted, failed };
 }
+
+/**
+ * Whether a Razorpay receipt (order id, payment id, signature) sent to a course
+ * /verify endpoint may complete this payment record. The signature only proves
+ * the payment is real; it must also be for THIS record's own order, or a
+ * member could pay a cheap order (a coin pack, a cheaper course) and present
+ * its receipt for an expensive course, bundle or All Packages.
+ * Returns null when it may, else the error code to refuse with.
+ */
+export function receiptMismatch(
+  record: { razorpay_order_id?: string | null },
+  receipt: { razorpayOrderId: unknown; razorpayPaymentId: unknown; razorpaySignature: unknown },
+): 'INVALID_PAYMENT_DETAILS' | 'ORDER_MISMATCH' | null {
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = receipt;
+  if (typeof razorpayOrderId !== 'string' || typeof razorpayPaymentId !== 'string' || typeof razorpaySignature !== 'string'
+    || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) return 'INVALID_PAYMENT_DETAILS';
+  if (!record.razorpay_order_id || record.razorpay_order_id !== razorpayOrderId) return 'ORDER_MISMATCH';
+  return null;
+}
+
+/** Whether this Razorpay payment already completed a different course payment record. */
+export async function paymentUsedElsewhere(prisma: PrismaClient, razorpayPaymentId: string, paymentRecordId: string): Promise<boolean> {
+  const rows = await prisma.$queryRawUnsafe<unknown[]>(
+    `SELECT 1 FROM course_payments WHERE razorpay_payment_id = $1 AND id <> $2::uuid LIMIT 1`,
+    razorpayPaymentId, paymentRecordId,
+  );
+  return rows.length > 0;
+}

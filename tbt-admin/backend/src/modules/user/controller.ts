@@ -31,7 +31,7 @@ import { QUALIFYING_SOURCES_SQL, resolveProgramTimezone, programToday, localDayK
 import { computeStreakPointsSummary, type StreakPointsRow } from '../../lib/streakPointsLogic.js';
 import { getRazorpay, verifyPaymentSignature, verifyWebhookSignature } from '../../lib/razorpay.js';
 import { handlePlannerWebhookEvent } from '../../lib/plannerData.js';
-import { grantCourseAccessAfterPayment, grantPaymentAccess, loadPaymentForGrant } from '../../lib/coursePaymentGrant.js';
+import { grantCourseAccessAfterPayment, grantPaymentAccess, loadPaymentForGrant, paymentUsedElsewhere, receiptMismatch } from '../../lib/coursePaymentGrant.js';
 import { trackActivity, recordActiveMinute, ACTIVITY_TIMEZONE, getActivityToday, getTrackingStartDate, getMemberDailyRows } from '../../lib/memberActivity.js';
 import { pageSection } from '../../lib/insights/insightsLogic.js';
 import { isActiveHeartbeat, buildUsageHistory } from '../../lib/memberActivityLogic.js';
@@ -8231,7 +8231,7 @@ export async function verifyRazorpayPaymentHandler(request: FastifyRequest, repl
   }
 
   const [paymentRow] = await request.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT id, status FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
+    `SELECT id, status, razorpay_order_id FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
     paymentRecordId, memberId, courseId,
   ).catch(() => [] as any[]);
 
@@ -8240,8 +8240,19 @@ export async function verifyRazorpayPaymentHandler(request: FastifyRequest, repl
   // Idempotent — already granted
   if (paymentRow.status === 'completed') return ok(reply, { accessGranted: true, courseId });
 
+  // The receipt must be for this record's own order (priced by the server at
+  // create-order), never another, cheaper order the member paid.
+  const mismatch = receiptMismatch(paymentRow, { razorpayOrderId, razorpayPaymentId, razorpaySignature });
+  if (mismatch) {
+    if (mismatch === 'ORDER_MISMATCH') request.log.warn({ memberId, paymentRecordId }, 'course verify: receipt for a different order refused');
+    return fail(reply, 400, mismatch);
+  }
   if (!verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
     return fail(reply, 400, 'SIGNATURE_INVALID');
+  }
+  if (await paymentUsedElsewhere(request.server.prisma, razorpayPaymentId, paymentRecordId)) {
+    request.log.warn({ memberId, paymentRecordId }, 'course verify: payment id already used for another purchase');
+    return fail(reply, 409, 'PAYMENT_ALREADY_USED');
   }
 
   const [courseRow] = await request.server.prisma.$queryRawUnsafe<any[]>(
@@ -8361,14 +8372,14 @@ export async function verifyBundlePaymentHandler(request: FastifyRequest, reply:
   }
 
   const [paymentRow] = await request.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT id, status, bundle_data FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
+    `SELECT id, status, bundle_data, razorpay_order_id FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
     paymentRecordId, memberId, courseId,
   ).catch(() => [] as any[]);
 
   if (!paymentRow) return fail(reply, 404, 'Payment record not found');
   return completePackagePayment(request, reply, {
     paymentRecordId, courseId, razorpayOrderId, razorpayPaymentId, razorpaySignature,
-    alreadyCompleted: paymentRow.status === 'completed', redis,
+    alreadyCompleted: paymentRow.status === 'completed', redis, recordOrderId: paymentRow.razorpay_order_id ?? null,
   });
 }
 
@@ -8471,14 +8482,14 @@ export async function verifyAllAccessPaymentHandler(request: FastifyRequest, rep
   }
 
   const [paymentRow] = await request.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT id, status FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
+    `SELECT id, status, razorpay_order_id FROM course_payments WHERE id = $1::uuid AND member_id = $2::uuid AND course_id = $3::uuid`,
     paymentRecordId, memberId, courseId,
   ).catch(() => [] as any[]);
 
   if (!paymentRow) return fail(reply, 404, 'Payment record not found');
   return completePackagePayment(request, reply, {
     paymentRecordId, courseId, razorpayOrderId, razorpayPaymentId, razorpaySignature,
-    alreadyCompleted: paymentRow.status === 'completed', redis,
+    alreadyCompleted: paymentRow.status === 'completed', redis, recordOrderId: paymentRow.razorpay_order_id ?? null,
   });
 }
 
@@ -8494,11 +8505,23 @@ async function completePackagePayment(
   p: {
     paymentRecordId: string; courseId: string;
     razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string;
-    alreadyCompleted: boolean; redis: any;
+    alreadyCompleted: boolean; redis: any; recordOrderId: string | null;
   },
 ) {
-  if (!p.alreadyCompleted && !verifyPaymentSignature(p.razorpayOrderId, p.razorpayPaymentId, p.razorpaySignature)) {
-    return fail(reply, 400, 'SIGNATURE_INVALID');
+  if (!p.alreadyCompleted) {
+    // Same receipt rules as the single-course verify: this record's own order only.
+    const mismatch = receiptMismatch({ razorpay_order_id: p.recordOrderId }, p);
+    if (mismatch) {
+      if (mismatch === 'ORDER_MISMATCH') request.log.warn({ paymentRecordId: p.paymentRecordId }, 'package verify: receipt for a different order refused');
+      return fail(reply, 400, mismatch);
+    }
+    if (!verifyPaymentSignature(p.razorpayOrderId, p.razorpayPaymentId, p.razorpaySignature)) {
+      return fail(reply, 400, 'SIGNATURE_INVALID');
+    }
+    if (await paymentUsedElsewhere(request.server.prisma, p.razorpayPaymentId, p.paymentRecordId)) {
+      request.log.warn({ paymentRecordId: p.paymentRecordId }, 'package verify: payment id already used for another purchase');
+      return fail(reply, 409, 'PAYMENT_ALREADY_USED');
+    }
   }
   const payment = await loadPaymentForGrant(request.server.prisma, p.paymentRecordId);
   if (!payment) return fail(reply, 404, 'Payment record not found');
