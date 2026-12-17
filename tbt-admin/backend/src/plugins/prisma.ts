@@ -3609,6 +3609,15 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS survey JSONB`);
     await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS utm JSONB`);
     await safeAlter(`ALTER TABLE home_signups ADD COLUMN IF NOT EXISTS survey_at TIMESTAMPTZ`);
+    // Onboarding reminder pop-up (lib/onboardingReminder.ts): how many were
+    // shown to a member on each IST day, and when the last one was.
+    await safeAlter(`CREATE TABLE IF NOT EXISTS onboarding_reminders (
+      member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      day DATE NOT NULL,
+      shown_count INT NOT NULL DEFAULT 0,
+      last_shown_at TIMESTAMPTZ,
+      PRIMARY KEY (member_id, day)
+    )`);
     await safeAlter(`CREATE TABLE IF NOT EXISTS home_sessions (
       token_hash TEXT PRIMARY KEY,
       phone_e164 VARCHAR(20) NOT NULL,

@@ -11,6 +11,7 @@ import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
 import bcrypt from 'bcrypt';
 import { passwordProblem, unlockMentorship } from '../../lib/mentorshipLock.js';
 import crypto from 'node:crypto';
+import { istDay, MIN_GAP_MINUTES, needsOnboardingReminder, reminderDue, reminderItems, REMINDERS_PER_DAY } from '../../lib/onboardingReminder.js';
 
 const PROFILE_SELECT = {
   phone: true, email: true,
@@ -566,4 +567,67 @@ export async function setOnboardingPasswordHandler(req: FastifyRequest, reply: F
   if (!updated.count) return reply.status(409).send({ success: false, data: null, error: 'You already have a password.' });
   await unlockMentorship(req.server.prisma as any, memberId, req.loginId);
   return reply.send({ success: true, data: { hasPassword: true }, error: null });
+}
+
+// POST /api/onboarding/reminder/claim — member-facing. Whether to show the
+// "finish your onboarding form" pop-up now (lib/onboardingReminder.ts). A
+// reminder is counted when it is handed out, in one statement, so two tabs
+// or devices asking at once can't push the day past its limit.
+export async function claimOnboardingReminderHandler(req: FastifyRequest, reply: FastifyReply) {
+  const memberId = req.memberId!;
+  const db = req.server.prisma;
+  const none = () => reply.header('Cache-Control', 'no-store').send({ success: true, data: { show: false }, error: null });
+
+  const member = await db.member.findUnique({
+    where: { id: memberId },
+    select: { status: true, verificationStatus: true, deletedAt: true, onboardingReviewNote: true, ...PROFILE_SELECT } as any,
+  });
+  if (!member || (member as any).deletedAt || !needsOnboardingReminder(member as any)) return none();
+
+  const now = new Date();
+  const day = istDay(now);
+  const [log] = await db.$queryRawUnsafe<Array<{ today: number; last: Date | null }>>(
+    `SELECT COALESCE(SUM(shown_count) FILTER (WHERE day = $2::date), 0)::int AS today, MAX(last_shown_at) AS last
+       FROM onboarding_reminders WHERE member_id = $1::uuid`,
+    memberId, day,
+  );
+  if (!reminderDue({ shownToday: log?.today ?? 0, lastShownAt: log?.last ?? null, now })) return none();
+
+  const [documentCount, videoContentRows, extras] = await Promise.all([
+    db.kycDocument.count({ where: { memberId } }),
+    db.$queryRawUnsafe<any[]>(
+      `SELECT step_key AS "stepKey" FROM onboarding_content WHERE is_active = true AND video_url IS NOT NULL AND video_url <> ''`,
+    ),
+    readProfileExtras(db, memberId),
+  ]);
+  const check = checkOnboardingReadyToSubmit(
+    { ...(member as any), ...extras, watchedVideoSteps: extras.watchedVideoSteps ?? [] },
+    documentCount, videoContentRows.map((r: any) => r.stepKey as string),
+  );
+  const items = reminderItems(check, (member as any).verificationStatus);
+
+  const claimed = await db.$queryRawUnsafe<Array<{ shown: number }>>(
+    `INSERT INTO onboarding_reminders (member_id, day, shown_count, last_shown_at)
+     VALUES ($1::uuid, $2::date, 1, NOW())
+     ON CONFLICT (member_id, day) DO UPDATE
+        SET shown_count = onboarding_reminders.shown_count + 1, last_shown_at = NOW()
+      WHERE onboarding_reminders.shown_count < $3::int
+        AND (onboarding_reminders.last_shown_at IS NULL
+             OR onboarding_reminders.last_shown_at <= NOW() - make_interval(mins => $4::int))
+     RETURNING shown_count AS shown`,
+    memberId, day, REMINDERS_PER_DAY, MIN_GAP_MINUTES,
+  );
+  if (!claimed.length) return none();
+  return reply.header('Cache-Control', 'no-store').send({
+    success: true,
+    data: {
+      show: true,
+      items,
+      changesRequested: (member as any).verificationStatus === 'changes_requested',
+      reviewNote: (member as any).verificationStatus === 'changes_requested' ? ((member as any).onboardingReviewNote ?? null) : null,
+      shownToday: claimed[0].shown,
+      perDay: REMINDERS_PER_DAY,
+    },
+    error: null,
+  });
 }

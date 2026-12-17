@@ -37,7 +37,20 @@ export interface OnboardingButton {
   isActive: boolean;
 }
 
+/** POST /api/onboarding/reminder/claim: whether the "finish your form" pop-up shows now. */
+export interface OnboardingReminderClaim {
+  show: boolean;
+  items?: string[];
+  changesRequested?: boolean;
+  reviewNote?: string | null;
+  shownToday?: number;
+  perDay?: number;
+}
+
 export const onboardingService = {
+  claimReminder: () =>
+    apiClient.post<never, ApiResponse<OnboardingReminderClaim>>("/api/onboarding/reminder/claim", {}),
+
   getState: () => apiClient.get<never, ApiResponse<OnboardingState>>("/api/onboarding"),
 
   saveProgress: (data: Record<string, unknown>) =>

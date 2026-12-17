@@ -10,6 +10,7 @@ import { MentorshipLockGate } from "@/components/guards/MentorshipLockGate";
 import { ActivityHeartbeat } from "@/components/guards/ActivityHeartbeat";
 import { OnboardingTour } from "@/components/features/onboarding-tour/OnboardingTour";
 import { WeeklyReportReminder } from "@/components/features/reports/WeeklyReportReminder";
+import { OnboardingReminder } from "@/components/features/onboarding-reminder/OnboardingReminder";
 import { HelpBotWidget } from "@/components/features/help-bot/HelpBotWidget";
 import { FloatingCallButton } from "@/components/features/support-calls/FloatingCallButton";
 import { Suspense } from "react";
@@ -43,6 +44,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
       <Suspense fallback={null}>
         <WeeklyReportReminder />
       </Suspense>
+      {/* Until the onboarding form is submitted: up to 5 reminders a day (server-scheduled). */}
+      <OnboardingReminder />
       {/* TBT Assistant — floating AI help chat ("coming soon" for members it isn't opened to). */}
       <HelpBotWidget />
       {/* Floating call button (bottom-left): book or manage Expert Support Calls from any page. */}
