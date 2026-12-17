@@ -5,6 +5,25 @@ const nextConfig = {
   // REQUIRED for Docker/Cloud Run — Dockerfile copies .next/standalone; removing this breaks the container
   output: "standalone",
   eslint: { ignoreDuringBuilds: true },
+  poweredByHeader: false,
+  // Browser security headers. The admin panel is never shown inside another
+  // site's frame (clickjacking), always uses HTTPS, and only it may use the
+  // camera / microphone (live calls) and location.
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self)" },
+        ],
+      },
+    ];
+  },
   images: {
     remotePatterns: [
       {

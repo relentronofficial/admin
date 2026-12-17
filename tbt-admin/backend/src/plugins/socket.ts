@@ -148,7 +148,25 @@ async function socketPlugin(fastify: FastifyInstance, _opts: FastifyPluginOption
       fastify.log.info(`Admin ${socket.data.adminId} connected (${socket.id})`);
     }
 
-    socket.on('join:workshop', (slug: string) => socket.join(`workshop:${slug}`));
+    // A workshop limited to some batches keeps its live Q&A to those batches,
+    // the same rule as the workshop page (403 for other members).
+    socket.on('join:workshop', async (slug: string) => {
+      if (typeof slug !== 'string' || !slug || slug.length > 200) return;
+      if (socket.data.role !== 'admin') {
+        if (!socket.data.memberId) return;
+        const rows = await fastify.prisma
+          .$queryRawUnsafe<{ ok: boolean }[]>(
+            `SELECT (w.batch_ids IS NULL OR jsonb_typeof(w.batch_ids) <> 'array' OR jsonb_array_length(w.batch_ids) = 0
+                     OR w.batch_ids ? COALESCE(m.batch_id::text, '')) AS ok
+               FROM workshops w, members m
+              WHERE w.slug = $1 AND m.id = $2::uuid`,
+            slug, socket.data.memberId,
+          )
+          .catch(() => []);
+        if (!rows[0]?.ok) return;
+      }
+      socket.join(`workshop:${slug}`);
+    });
     socket.on('leave:workshop', (slug: string) => socket.leave(`workshop:${slug}`));
 
     socket.on('join:live', (webinarId: string) => {

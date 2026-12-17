@@ -26,6 +26,7 @@ import {
   deleteCourseFaqHandler, reorderCourseFaqsHandler,
   listEpisodeFormSubmissionsHandler,
 } from './controller.js';
+import { requireAdminRole } from '../../lib/adminRole.js';
 
 export async function courseRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', fastify.authenticate);
@@ -47,7 +48,7 @@ export async function courseRoutes(fastify: FastifyInstance) {
   fastify.get('/:id/access', listCourseAccessHandler);
   fastify.post('/:id/grant-access', grantCourseAccessHandler);
   fastify.delete('/:id/access/:accessId', revokeCourseAccessHandler);
-  fastify.post('/:id/payments/:paymentId/approve', approveCoursePaymentHandler);
+  fastify.post('/:id/payments/:paymentId/approve', { preHandler: requireAdminRole() }, approveCoursePaymentHandler);
   fastify.post('/:id/payments/:paymentId/refund', refundCoursePaymentHandler);
 
   // Analytics & leaderboard

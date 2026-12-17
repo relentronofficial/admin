@@ -10,6 +10,7 @@ import { readProfileExtras, writeProfileExtras } from '../../lib/memberProfileEx
 import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
 import bcrypt from 'bcrypt';
 import { passwordProblem, unlockMentorship } from '../../lib/mentorshipLock.js';
+import crypto from 'node:crypto';
 
 const PROFILE_SELECT = {
   phone: true, email: true,
@@ -175,7 +176,8 @@ export async function presignOnboardingDocumentHandler(req: FastifyRequest, repl
   }
 
   (req.body as any).bucket = 'kyc-documents';
-  (req.body as any).pathPrefix = `members/${memberId}`;
+  // ID documents get an unguessable folder (the upload lands under members/<id>/).
+  (req.body as any).pathPrefix = `kyc/${crypto.randomBytes(16).toString('hex')}`;
   return getPresignedUrlHandler(req, reply);
 }
 
@@ -197,7 +199,8 @@ export async function uploadOnboardingDocumentHandler(req: FastifyRequest, reply
 
   const contentType = (req.headers['content-type'] ?? 'application/octet-stream').split(';')[0].trim();
   const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '-');
-  const key = `members/${memberId}/${Date.now()}-${safeFilename}`;
+  // ID documents: an unguessable folder, so a link can't be worked out from the member id and time.
+  const key = `members/${memberId}/kyc/${crypto.randomBytes(16).toString('hex')}/${Date.now()}-${safeFilename}`;
 
   let publicUrl: string | undefined;
 
@@ -211,7 +214,7 @@ export async function uploadOnboardingDocumentHandler(req: FastifyRequest, reply
       });
       if (res.ok) {
         publicUrl = `https://${env.BUNNY_CDN_URL}/${key}`;
-        req.log.info(`KYC doc uploaded to Bunny: ${publicUrl}`);
+        req.log.info({ memberId }, 'KYC doc uploaded to Bunny');
       } else {
         req.log.warn(`Bunny KYC upload [${res.status}] – trying R2`);
       }
@@ -230,7 +233,7 @@ export async function uploadOnboardingDocumentHandler(req: FastifyRequest, reply
       });
       await s3.send(new PutObjectCommand({ Bucket: env.CLOUDFLARE_R2_BUCKET_NAME, Key: key, Body: body, ContentType: contentType }));
       publicUrl = env.BUNNY_CDN_URL ? `https://${env.BUNNY_CDN_URL}/${key}` : `https://${env.CLOUDFLARE_R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.CLOUDFLARE_R2_BUCKET_NAME}/${key}`;
-      req.log.info(`KYC doc uploaded to R2: ${publicUrl}`);
+      req.log.info({ memberId }, 'KYC doc uploaded to R2');
     } catch (e: any) {
       req.log.error(`R2 KYC upload failed: ${e.message}`);
     }

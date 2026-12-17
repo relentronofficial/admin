@@ -6,6 +6,8 @@ import { env } from '../../config/env.js';
 import { deleteBunnyVideo } from '../../lib/bunny.js';
 import { cdnObjectUrl } from '../../lib/resourceUrl.js';
 import sharp from 'sharp';
+import crypto from 'node:crypto';
+import { uploadKey, uploadTypeProblem } from '../../lib/uploadPolicy.js';
 
 // Image MIME types that will be converted to WebP before storage
 const CONVERTIBLE_IMAGE_TYPES = new Set([
@@ -24,6 +26,15 @@ function cdnPublicUrl(key: string): string {
 export async function uploadImageHandler(req: FastifyRequest, reply: FastifyReply) {
   const { pathPrefix = 'uploads', filename = 'file' } = req.query as { pathPrefix?: string; filename?: string };
   const rawContentType = (req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const isAdmin = !!req.adminId;
+  const memberId = isAdmin ? null : (req.memberId ?? null);
+  if (!isAdmin && !memberId) {
+    return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Please sign in again.' } });
+  }
+  const typeProblem = uploadTypeProblem(rawContentType, isAdmin);
+  if (typeProblem) {
+    return reply.status(400).send({ success: false, error: { code: 'BAD_REQUEST', message: typeProblem } });
+  }
   let body = req.body as Buffer;
   let contentType = rawContentType;
   let safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '-');
@@ -45,7 +56,8 @@ export async function uploadImageHandler(req: FastifyRequest, reply: FastifyRepl
     }
   }
 
-  const key = `${pathPrefix}/${Date.now()}-${safeFilename}`;
+  // A member's file always goes under their own folder (lib/uploadPolicy.ts).
+  const key = uploadKey({ filename: safeFilename, pathPrefix, memberId, nonce: crypto.randomBytes(6).toString('hex') });
 
   // Primary: Bunny Storage — natively served by BUNNY_CDN_URL (no extra CDN wiring needed)
   if (env.BUNNY_STORAGE_HOSTNAME && env.BUNNY_STORAGE_ZONE && env.BUNNY_STORAGE_ACCESS_KEY && env.BUNNY_CDN_URL) {
@@ -127,9 +139,19 @@ export async function getPresignedUrlHandler(request: FastifyRequest, reply: Fas
     });
   }
 
-  const targetBucket = bucket || 'avatars';
-  const targetPrefix = pathPrefix || 'admins/photos';
-  const key = `${targetPrefix}/${Date.now()}-${filename}`;
+  // Members only reach here through authenticateAdminOrMember: their files are
+  // kept to their own folder and to safe types (lib/uploadPolicy.ts).
+  const isAdmin = !!request.adminId;
+  const memberId = isAdmin ? null : (request.memberId ?? null);
+  if (!isAdmin && !memberId) {
+    return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Please sign in again.' } });
+  }
+  const typeProblem = uploadTypeProblem(String(contentType), isAdmin);
+  if (typeProblem) {
+    return reply.status(400).send({ success: false, error: { code: 'BAD_REQUEST', message: typeProblem } });
+  }
+  void bucket; // one bucket for everything; the old per-bucket name is ignored
+  const key = uploadKey({ filename: String(filename), pathPrefix, memberId, nonce: crypto.randomBytes(6).toString('hex') });
 
   // Cloudflare R2 presigned PUT, delivered via Bunny CDN
   const command = new PutObjectCommand({

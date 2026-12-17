@@ -44,6 +44,7 @@ import {
 import { adminRevokeMemberSessions } from '../user-auth/controller.js';
 import { getMemberSetupFormHandler, listSetupFormsHandler, reviewSetupFormHandler } from '../user/ecommerceSetupForm.controller.js';
 import { getRestrictAccessHandler, setRestrictAccessHandler, unlockNextSetHandler } from './restrictAccess.controller.js';
+import { requireAdminRole } from '../../lib/adminRole.js';
 
 export async function memberRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', fastify.authenticate);
@@ -95,7 +96,8 @@ export async function memberRoutes(fastify: FastifyInstance) {
   // Useful when disabling a leaked account or after a support handoff.
   fastify.post('/:id/sessions/revoke', (req, reply) =>
     adminRevokeMemberSessions(fastify, req, reply));
-  fastify.delete('/:id', deleteMemberHandler);
+  // Permanent delete is admin / super admin only.
+  fastify.delete('/:id', { preHandler: requireAdminRole() }, deleteMemberHandler);
   fastify.get('/:id/progress', getMemberProgressHandler);
   fastify.get('/:id/badges', listMemberBadgesHandler);
   fastify.post('/:id/badges', assignBadgeHandler);
