@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     include: [
       'src/lib/memberJwt.test.ts',
+      'src/modules/courses/moneyRoles.handlers.test.ts',
       'src/modules/user/coursePaymentVerify.handlers.test.ts',
       'src/lib/onboardingReminder.test.ts',
       'src/lib/adminMemberCreate.test.ts',

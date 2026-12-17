@@ -33,7 +33,7 @@ export async function courseRoutes(fastify: FastifyInstance) {
 
   // Static paths before /:id to prevent param capture
   fastify.get('/payments', listCoursePaymentsHandler);
-  fastify.post('/payments/repair-package-access', repairPackageAccessHandler);
+  fastify.post('/payments/repair-package-access', { preHandler: requireAdminRole() }, repairPackageAccessHandler);
 
   fastify.get('/', listCoursesHandler);
   fastify.post('/', createCourseHandler);
@@ -46,10 +46,10 @@ export async function courseRoutes(fastify: FastifyInstance) {
 
   // Access management
   fastify.get('/:id/access', listCourseAccessHandler);
-  fastify.post('/:id/grant-access', grantCourseAccessHandler);
-  fastify.delete('/:id/access/:accessId', revokeCourseAccessHandler);
+  fastify.post('/:id/grant-access', { preHandler: requireAdminRole() }, grantCourseAccessHandler);
+  fastify.delete('/:id/access/:accessId', { preHandler: requireAdminRole() }, revokeCourseAccessHandler);
   fastify.post('/:id/payments/:paymentId/approve', { preHandler: requireAdminRole() }, approveCoursePaymentHandler);
-  fastify.post('/:id/payments/:paymentId/refund', refundCoursePaymentHandler);
+  fastify.post('/:id/payments/:paymentId/refund', { preHandler: requireAdminRole() }, refundCoursePaymentHandler);
 
   // Analytics & leaderboard
   fastify.get('/:id/analytics', getCourseAnalyticsHandler);

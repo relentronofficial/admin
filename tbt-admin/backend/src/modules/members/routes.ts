@@ -108,8 +108,8 @@ export async function memberRoutes(fastify: FastifyInstance) {
   fastify.get('/:id/watch-analytics', getMemberWatchAnalyticsHandler);
   fastify.get('/:id/activity-timeline', getMemberActivityTimelineHandler);
   fastify.get('/:id/daily-activity', getMemberDailyActivityHandler);
-  fastify.post('/:id/coins', addMemberCoinsHandler);
-  fastify.post('/coins/grant', grantCoinsHandler);
+  fastify.post('/:id/coins', { preHandler: requireAdminRole() }, addMemberCoinsHandler);
+  fastify.post('/coins/grant', { preHandler: requireAdminRole() }, grantCoinsHandler);
 
   // ARM-01: Admin revenue management for member mentorship dashboard
   fastify.get('/:id/mentorship/revenue',         getMemberRevenueAdminHandler);
