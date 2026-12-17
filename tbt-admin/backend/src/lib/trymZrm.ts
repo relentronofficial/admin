@@ -197,6 +197,16 @@ export interface TrymPayment {
   source: 'webhook' | 'trym_check';
 }
 
+/**
+ * A payment that must not unlock ZRM by itself: less than the ZRM price, or in
+ * another currency. It is stored, flagged for review and the admin decides.
+ * An overpayment still unlocks (flagged amount_unexpected only).
+ */
+export function isAmountShort(amount: number | null, currency: string | null, expected: number): boolean {
+  if (currency && currency.toUpperCase() !== ZRM_EXPECTED_CURRENCY) return true;
+  return amount != null && amount < expected - 0.005;
+}
+
 export interface ParseOptions {
   /** The ZRM price set on the Trym payments tab; ZRM_EXPECTED_AMOUNT when not set. */
   expectedAmount?: number | null;
@@ -235,6 +245,7 @@ export function parseTrymPayment(body: unknown, receivedAt: Date, opts: ParseOpt
   if (!productOk) warnings.push('product_mismatch');
   if (amount !== (opts.expectedAmount ?? ZRM_EXPECTED_AMOUNT)) warnings.push('amount_unexpected');
   if (currency !== ZRM_EXPECTED_CURRENCY) warnings.push('currency_unexpected');
+  if (isAmountShort(amount, currency, opts.expectedAmount ?? ZRM_EXPECTED_AMOUNT)) { needsReview = true; warnings.push('amount_short'); }
   if (!paid.parsed) warnings.push(paid.raw ? 'paid_at_unparsed' : 'paid_at_missing');
   if (phoneRaw && !phoneE164) warnings.push('phone_invalid');
   if (!email && !phoneE164 && !contactId) { needsReview = true; warnings.push('no_contact_details'); }
@@ -286,7 +297,7 @@ export interface TrymZrmStore {
 
 export const PAYMENT_EVENT_KINDS = [
   'received', 'found_by_check', 'waiting', 'auto_unlocked', 'claimed', 'admin_unlocked', 'rematched',
-  'reviewed', 'undone', 'member_created', 'whatsapp_sent', 'whatsapp_failed', 'ageing_alert',
+  'reviewed', 'undone', 'member_created', 'whatsapp_sent', 'whatsapp_failed', 'ageing_alert', 'held_amount',
 ] as const;
 export type PaymentEventKind = (typeof PAYMENT_EVENT_KINDS)[number];
 
@@ -308,6 +319,7 @@ export function needsAttention(r: ProcessResult, p: Pick<TrymPayment, 'needsRevi
 /** Plain-words reason for the admin alert. */
 export function attentionReason(r: ProcessResult, p: Pick<TrymPayment, 'needsReview' | 'warnings'>): string {
   if (r.outcome === 'held_product') return 'a different product was paid for, so the course was not unlocked';
+  if (p.warnings.includes('amount_short')) return 'less than the ZRM price (or another currency) was paid, so the course was not unlocked; unlock it by hand if this is fine';
   if (r.outcome === 'pending') return 'no TBT account has this email or phone yet, so it is waiting';
   if (p.warnings.includes('no_transaction_id')) return 'Trym sent no transaction ID; please check it';
   if (p.warnings.includes('no_contact_details')) return 'Trym sent no email, phone or contact ID';
@@ -335,8 +347,14 @@ export async function processTrymPayment(
     log.warn({ ...logCtx, productName: p.productName }, 'trym zrm payment: product mismatch — stored, not unlocked');
     return done('held_product');
   }
-  if (p.warnings.some((w) => w === 'amount_unexpected' || w === 'currency_unexpected')) {
-    log.warn(logCtx, 'trym zrm payment: unexpected amount/currency — unlocking anyway');
+  if (p.warnings.includes('amount_short')) {
+    // Paid less than the ZRM price (or another currency): never unlock by itself.
+    log.warn(logCtx, 'trym zrm payment: amount below the ZRM price — held for review, not unlocked');
+    await store.recordEvent(stored.id, 'held_amount', { amount: p.amount, currency: p.currency });
+    return done('pending');
+  }
+  if (p.warnings.includes('amount_unexpected')) {
+    log.warn(logCtx, 'trym zrm payment: amount above the ZRM price — unlocking');
   }
 
   const memberId = await store.findMember({ email: p.email, phoneE164: p.phoneE164, contactId: p.contactId });
@@ -562,6 +580,9 @@ export function txnToPayment(t: TrymTxn, expectedAmount: number, now: Date): Try
   const contactId = cleanValue(t.contactId);
   const warnings = ['found_by_check'];
   if (amount !== expectedAmount) warnings.push('amount_unexpected');
+  const txnCurrency = (t.currency ?? ZRM_EXPECTED_CURRENCY).toUpperCase();
+  if (txnCurrency !== ZRM_EXPECTED_CURRENCY) warnings.push('currency_unexpected');
+  if (isAmountShort(amount, txnCurrency, expectedAmount)) warnings.push('amount_short');
   if (!email && !contactId) warnings.push('no_contact_details');
   return {
     dedupeKey: `txn:${t._id}`, transactionId: t._id, orderId: cleanValue(t.entityId), contactId,

@@ -119,6 +119,7 @@ export function prismaTrymZrmStore(prisma: Prisma, opts: TrymStoreOptions = {}):
       const rows = await prisma.$queryRawUnsafe(
         `SELECT id::text AS id, dedupe_key, transaction_id, paid_at, contact_id FROM trym_zrm_payments
          WHERE status = 'pending' AND member_id IS NULL AND NOT ($4::uuid = ANY(blocked_member_ids))
+           AND NOT (warnings ? 'amount_short')
            AND (($1::text IS NOT NULL AND email = $1) OR ($2::text IS NOT NULL AND phone_e164 = $2)
                 OR ($3::text IS NOT NULL AND contact_id = $3))
          ORDER BY paid_at ASC`,

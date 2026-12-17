@@ -1,3 +1,4 @@
+import { optionalPriceProblem } from '../../lib/coursePriceValidation.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
@@ -205,6 +206,15 @@ export async function updateCreditPricingHandler(
 ) {
   const { creditType } = req.params;
   const { priceInr, label, description } = req.body as any;
+  const priceProblem = priceInr === undefined || priceInr === null || priceInr === ''
+    ? 'Price is required' : optionalPriceProblem(priceInr, 'Price');
+  if (priceProblem) return reply.status(400).send({ success: false, data: null, error: priceProblem });
+  if (typeof label !== 'string' || !label.trim() || label.length > 100) {
+    return reply.status(400).send({ success: false, data: null, error: 'Label is required (up to 100 characters)' });
+  }
+  if (description != null && (typeof description !== 'string' || description.length > 1000)) {
+    return reply.status(400).send({ success: false, data: null, error: 'Description must be text (up to 1000 characters)' });
+  }
 
   await req.server.prisma.$executeRawUnsafe(
     `UPDATE credit_pricing SET price_inr = $1, label = $2, description = $3, updated_at = NOW() WHERE credit_type = $4`,

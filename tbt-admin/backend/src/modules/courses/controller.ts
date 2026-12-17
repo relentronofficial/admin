@@ -8,7 +8,7 @@ import { invalidateCache } from '../../lib/cache.js';
 import { grantPaymentAccess, loadPaymentForGrant, resolvePaymentCourseIds } from '../../lib/coursePaymentGrant.js';
 import { resourceUrlError } from '../../lib/resourceUrl.js';
 import { notifyMembers } from '../../lib/notifications.js';
-import { validateCoursePrice } from '../../lib/coursePriceValidation.js';
+import { optionalPriceProblem, validateCoursePrice } from '../../lib/coursePriceValidation.js';
 import { planEpisodeOrder, sectionPositions, parseEpisodePosition, type OrderChange } from '../../lib/episodeOrdering.js';
 import { storedProofItems } from '../../lib/taskProofItems.js';
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
@@ -294,6 +294,10 @@ export async function getCourseHandler(req: FastifyRequest, reply: FastifyReply)
 export async function updateCourseHandler(req: FastifyRequest, reply: FastifyReply) {
   const { id } = req.params as any;
   const body = req.body as any;
+  for (const [key, label] of [['price', 'Price'], ['bundlePrice', 'Bundle price'], ['allAccessPrice', 'All Packages price'], ['originalPrice', 'Original price']] as const) {
+    const problem = optionalPriceProblem(body?.[key], label);
+    if (problem) return reply.status(400).send({ success: false, data: null, error: problem });
+  }
   const data: any = {};
   [
     'title', 'slug', 'description', 'thumbnailUrl', 'requiredTier', 'isActive', 'isPublished',
