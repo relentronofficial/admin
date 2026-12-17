@@ -35,9 +35,12 @@ async function fixUser() {
     });
 
     // ACTION: Reset password to be absolutely sure
-    console.log('🔧 Resetting password to: Manoj!@#8520');
+    // Never commit credentials: this repo is public.
+    const newPassword = process.env.NEW_ADMIN_PASSWORD;
+    if (!newPassword) throw new Error('Set NEW_ADMIN_PASSWORD to reset the password.');
+    console.log('🔧 Resetting password...');
     await clerk.users.updateUser(user.id, {
-      password: 'Manoj!@#8520',
+      password: newPassword,
       skipPasswordChecks: true
     });
 

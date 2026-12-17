@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { env } from '../../config/env.js';
 import { whatsappIntakeHandler, whatsappIntakeVerifyHandler } from './controller.js';
+import { hasWebhookSecret } from '../../lib/webhookSecret.js';
 
 // Verify the ?secret= query param matches CRON_SECRET.
 // The webhook URL is registered at the BSP with the secret embedded,
@@ -8,8 +9,7 @@ import { whatsappIntakeHandler, whatsappIntakeVerifyHandler } from './controller
 function checkSecret(req: any): boolean {
   // No secret configured: allow only outside production (dev/test). In
   // production a missing secret must not open the webhook to everyone.
-  if (!env.CRON_SECRET) return process.env.NODE_ENV !== 'production';
-  return (req.query as any)?.secret === env.CRON_SECRET;
+  return hasWebhookSecret((req.query as any)?.secret, env.CRON_SECRET);
 }
 
 export async function devopsRoutes(fastify: FastifyInstance) {
