@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { canManageMoney, changedCourseMoneyFields, COURSE_MONEY_COLUMNS } from '../../lib/adminRole.js';
 import { clampLifelineCount } from '../../lib/lifelineCap.js';
 import {
   notifyCourseAccessGranted,
@@ -294,6 +295,20 @@ export async function getCourseHandler(req: FastifyRequest, reply: FastifyReply)
 export async function updateCourseHandler(req: FastifyRequest, reply: FastifyReply) {
   const { id } = req.params as any;
   const body = req.body as any;
+  // Mentors / moderators may edit course content, but not what it costs or who
+  // gets it free: only admin / super_admin may change those fields.
+  if (!canManageMoney(req.adminRole) && body && typeof body === 'object') {
+    const [current] = await req.server.prisma.$queryRawUnsafe<any[]>(
+      `SELECT ${COURSE_MONEY_COLUMNS.join(', ')} FROM courses WHERE id = $1::uuid`, id,
+    ).catch(() => [] as any[]);
+    const changed = changedCourseMoneyFields(current, body);
+    if (changed.length) {
+      return reply.status(403).send({
+        success: false, data: null,
+        error: `Forbidden: only an admin or super admin can change ${changed.join(', ')}.`,
+      });
+    }
+  }
   const data: any = {};
   [
     'title', 'slug', 'description', 'thumbnailUrl', 'requiredTier', 'isActive', 'isPublished',
