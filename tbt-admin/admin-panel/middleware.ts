@@ -8,10 +8,10 @@ const isPublicRoute = createRouteMatcher([
   "/api/webhook(.*)"
 ]);
 
-export default clerkMiddleware((auth, req) => {
-  // If the route is not public, protect it
+export default clerkMiddleware(async (auth, req) => {
+  // If the route is not public, protect it (Clerk v6: auth.protect() is async)
   if (!isPublicRoute(req)) {
-    auth().protect();
+    await auth.protect();
   }
 });
 

@@ -22,9 +22,15 @@
   "devDependencies": {
     "client-only": "^0.0.1",
     "concurrently": "^9.2.1",
-    "eslint-config-next": "14.2.35",
-    "next": "14.2.35",
+    "eslint-config-next": "15.5.31",
+    "next": "15.5.31",
     "prettier": "^3.2.5",
     "typescript": "^5.4.5"
+  },
+  "overrides": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   }
 }
