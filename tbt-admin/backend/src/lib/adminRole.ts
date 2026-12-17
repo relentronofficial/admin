@@ -39,3 +39,48 @@ export function requireAdminRole(roles: readonly string[] = SENSITIVE_ACTION_ROL
     }
   };
 }
+
+/** Whether this admin role may move money, set prices or hand out paid access. */
+export function canManageMoney(role: string | undefined | null): boolean {
+  return !!role && (SENSITIVE_ACTION_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * Course fields that set what a course costs or who gets it without paying.
+ * Body key → current DB column (from SELECT ... FROM courses).
+ */
+const COURSE_MONEY_FIELDS: Array<[string, string, 'number' | 'list' | 'bool' | 'text']> = [
+  ['price', 'price', 'number'],
+  ['originalPrice', 'original_price', 'number'],
+  ['bundlePrice', 'bundle_price', 'number'],
+  ['allAccessPrice', 'all_access_price', 'number'],
+  ['bundleCourseIds', 'bundle_course_ids', 'list'],
+  ['accessDurationDays', 'access_duration_days', 'number'],
+  ['paymentLinkUrl', 'payment_link_url', 'text'],
+  ['freeForApprovedMembers', 'free_for_approved_members', 'bool'],
+];
+export const COURSE_MONEY_COLUMNS = COURSE_MONEY_FIELDS.map(([, col]) => col);
+
+function normMoney(v: unknown, kind: 'number' | 'list' | 'bool' | 'text'): string {
+  if (kind === 'bool') return String(v === true);
+  if (kind === 'list') {
+    const arr = Array.isArray(v) ? v : (typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch { return []; } })() : []);
+    return JSON.stringify([...(Array.isArray(arr) ? arr : [])].map(String).sort());
+  }
+  if (v === null || v === undefined || v === '') return '';
+  if (kind === 'number') { const n = Number(v); return Number.isFinite(n) ? String(n) : String(v); }
+  return String(v);
+}
+
+/**
+ * Money fields a course edit would actually change. The admin form re-sends every
+ * field on save, so an unchanged price is not a change. Returns the body keys.
+ */
+export function changedCourseMoneyFields(current: Record<string, unknown> | null | undefined, body: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const [key, col, kind] of COURSE_MONEY_FIELDS) {
+    if (!(key in body) || body[key] === undefined) continue;
+    if (normMoney(body[key], kind) !== normMoney(current?.[col], kind)) out.push(key);
+  }
+  return out;
+}
