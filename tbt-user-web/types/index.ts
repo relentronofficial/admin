@@ -397,6 +397,13 @@ export interface UiStrings {
 
   // Advertisement overlay (TBT_ADS_SPECKIT.md §9). Optional like the rest —
   // components fall back to English defaults until the backend ships the keys.
+  // Onboarding reminder pop-up (components/features/onboarding-reminder).
+  onboardingReminderTitle?: string;
+  onboardingReminderBody?: string;
+  onboardingReminderChangesTitle?: string;
+  onboardingReminderChangesBody?: string;
+  onboardingReminderCta?: string;
+  onboardingReminderLater?: string;
   adSkipLabel?: string;
   adSkipInLabel?: string;
   adCloseLabel?: string;
