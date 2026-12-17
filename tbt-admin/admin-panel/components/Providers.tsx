@@ -24,50 +24,66 @@ function jwtExpiry(token: string): number {
   }
 }
 
+// Pages start their data requests on first render, before Clerk has loaded.
+// The token step is therefore registered once, as soon as this module loads,
+// and holds each request until Clerk is ready (at most CLERK_READY_WAIT_MS),
+// so the first round carries the login token instead of failing with a 401
+// and being retried.
+const CLERK_READY_WAIT_MS = 10_000;
+let _getToken: (() => Promise<string | null>) | null = null;
+let _markClerkReady: () => void = () => {};
+const _clerkReady = new Promise<void>((resolve) => { _markClerkReady = resolve; });
+
+function waitForClerk(): Promise<void> {
+  return Promise.race([
+    _clerkReady,
+    new Promise<void>((resolve) => setTimeout(resolve, CLERK_READY_WAIT_MS)),
+  ]);
+}
+
+if (typeof window !== "undefined") {
+  apiClient.interceptors.request.use(async (config) => {
+    try {
+      await waitForClerk();
+      if (!_getToken) return config;
+      const now = Date.now();
+      if (!_cachedToken || now >= _tokenExpiresAt) {
+        _cachedToken = await _getToken();
+        if (_cachedToken) {
+          const exp = jwtExpiry(_cachedToken);
+          // Refresh 8s before actual expiry; fall back to 52s if exp unreadable
+          _tokenExpiresAt = exp > now + 8_000 ? exp - 8_000 : now + 52_000;
+        }
+      }
+      if (_cachedToken) {
+        config.headers.Authorization = `Bearer ${_cachedToken}`;
+      }
+    } catch {
+      _cachedToken = null;
+      _tokenExpiresAt = 0;
+    }
+    return config;
+  });
+}
+
 function AuthInterceptor() {
   const { getToken, isLoaded } = useAuth();
   const getTokenRef = useRef(getToken);
   const queryClient = useQueryClient();
   initAdminSocket(() => getTokenRef.current());
 
-  // Keep the ref current without triggering interceptor re-registration
+  // Keep the latest getToken for the request step and the socket
   useEffect(() => {
     getTokenRef.current = getToken;
+    _getToken = () => getTokenRef.current();
     // Invalidate cache when getToken identity changes (e.g., user switch)
     _cachedToken = null;
     _tokenExpiresAt = 0;
   }, [getToken]);
 
-  // Register once when Clerk loads — ref ensures the latest getToken is always used
+  // Release requests that were waiting for Clerk
   useEffect(() => {
-    if (!isLoaded) return;
-
-    const interceptor = apiClient.interceptors.request.use(async (config) => {
-      try {
-        const now = Date.now();
-        if (!_cachedToken || now >= _tokenExpiresAt) {
-          _cachedToken = await getTokenRef.current();
-          if (_cachedToken) {
-            const exp = jwtExpiry(_cachedToken);
-            // Refresh 8s before actual expiry; fall back to 52s if exp unreadable
-            _tokenExpiresAt = exp > now + 8_000 ? exp - 8_000 : now + 52_000;
-          }
-        }
-        if (_cachedToken) {
-          config.headers.Authorization = `Bearer ${_cachedToken}`;
-        }
-      } catch (error) {
-        _cachedToken = null;
-        _tokenExpiresAt = 0;
-      }
-      return config;
-    });
-
-    return () => {
-      _cachedToken = null;
-      _tokenExpiresAt = 0;
-      apiClient.interceptors.request.eject(interceptor);
-    };
+    if (isLoaded) _markClerkReady();
   }, [isLoaded]);
 
   // Global listener — fires regardless of which page the admin is on
