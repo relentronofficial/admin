@@ -26,5 +26,8 @@
     "next": "14.2.35",
     "prettier": "^3.2.5",
     "typescript": "^5.4.5"
+  },
+  "overrides": {
+    "fast-jwt": "^6.3.8"
   }
 }
