@@ -25,6 +25,7 @@ import { insertEvent, logOf, prismaTrymZrmStore } from '../pub/trymZrm.js';
 import { invalidateCache } from '../../lib/cache.js';
 import { env } from '../../config/env.js';
 import { runTrymCheck } from './trymCheck.js';
+import { phoneLookupVariants } from '../../lib/phoneNumber.js';
 
 const ok = (reply: FastifyReply, data: unknown, meta?: unknown) =>
   reply.header('Cache-Control', 'no-store').send({ success: true, data, ...(meta ? { meta } : {}), error: null });
@@ -350,8 +351,9 @@ export async function trymAdminCreateMemberHandler(
   if (!phone) return fail(reply, 400, 'Enter a valid phone number.');
   const db = req.server.prisma;
   const clash = await db.$queryRawUnsafe<any[]>(
-    `SELECT id::text AS id, (LOWER(email) = $1) AS by_email FROM members WHERE LOWER(email) = $1 OR phone = $2 LIMIT 1`,
-    email, phone,
+    // Every stored format of the phone, so a legacy "98765 43210" row is found too.
+    `SELECT id::text AS id, (LOWER(email) = $1) AS by_email FROM members WHERE LOWER(email) = $1 OR phone = ANY($2::text[]) LIMIT 1`,
+    email, phoneLookupVariants(phone),
   );
   if (clash[0]) {
     return fail(reply, 409, clash[0].by_email

@@ -226,8 +226,11 @@ export default function AddMemberPage() {
         currentChallenges: [challenge1, challenge2, challenge3].filter(Boolean),
       };
 
-      await createMember.mutateAsync(payload);
-      toast.success("Member added successfully!");
+      const saved: any = await createMember.mutateAsync(payload);
+      // The phone/email already belonged to a /home user: that account became the member.
+      toast.success(saved?.upgradedFromUser
+        ? "This person had already signed up as a user. Their account is now a member (no duplicate created)."
+        : "Member added successfully!");
       router.push("/members");
     } catch (err: any) {
       toast.error(err.message || "Failed to add member");
