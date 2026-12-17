@@ -6,6 +6,10 @@ import "@livekit/components-styles";
 import { cn } from "@/lib/utils";
 import { Providers } from "@/components/Providers";
 
+// Every admin page is behind Clerk login, so nothing is pre-rendered at build
+// time. Clerk v6 needs the publishable key to render, and CI builds without it.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "TBT Admin",
   icons: {
