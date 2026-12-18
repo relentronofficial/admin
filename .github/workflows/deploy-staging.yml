@@ -207,28 +207,43 @@ jobs:
         with:
           node-version: '24'
 
-      # Staging schema check runs against the production Cloud SQL instance
-      # (same schema target as prod — staging DB only holds test data).
-      - name: Start Cloud SQL Auth Proxy (staging schema check)
+      # Staging schema sync runs against the STAGING Cloud SQL instance. It used
+      # to target production, so deploying an unmerged branch to staging applied
+      # its additive schema changes to the production database before review.
+      # The staging instance is normally stopped to save cost: start it first.
+      - name: Check the staging database is running
+        run: |
+          STATE=$(gcloud sql instances describe tbt-db-staging --project=$GCP_PROJECT --format='value(state)')
+          if [ "$STATE" != "RUNNABLE" ]; then
+            echo "::error::Staging database tbt-db-staging is $STATE. Start it first: gcloud sql instances patch tbt-db-staging --activation-policy=ALWAYS --project=$GCP_PROJECT (stop it again afterwards with --activation-policy=NEVER)."
+            exit 1
+          fi
+
+      - name: Start Cloud SQL Auth Proxy (staging database)
         run: |
           curl -sLo cloud-sql-proxy \
             https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
           chmod +x cloud-sql-proxy
           ./cloud-sql-proxy --port=5433 \
-            tbt-lms-platform:asia-south1:tbt-db-production &
+            tbt-lms-platform:asia-south1:tbt-db-staging &
           sleep 3
 
       - name: Apply database schema (staging) — additive only, guarded
         working-directory: tbt-admin/backend
-        env:
-          CLOUDSQL_DB_PASSWORD: ${{ secrets.CLOUDSQL_DB_PASSWORD }}
         run: |
           set -euo pipefail
-          CLOUDSQL_URL=$(python3 -c "
-          import os, urllib.parse
-          pw = os.environ['CLOUDSQL_DB_PASSWORD']
-          print(f'postgresql://postgres:{urllib.parse.quote(pw, safe=\"\")}@127.0.0.1:5433/tbt_production')
+          # Staging credentials come from Secret Manager (the same secret the
+          # staging backend uses), re-pointed at the local proxy. Masked in logs.
+          STG_URL=$(gcloud secrets versions access latest --secret="stg-DIRECT_URL" --project=$GCP_PROJECT)
+          echo "::add-mask::$STG_URL"
+          CLOUDSQL_URL=$(STG_URL="$STG_URL" python3 -c "
+          import os, urllib.parse as u
+          p = u.urlsplit(os.environ['STG_URL'])
+          q = [(k, v) for k, v in u.parse_qsl(p.query) if k not in ('host', 'socket', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert')]
+          auth = u.quote(u.unquote(p.username or ''), safe='') + ':' + u.quote(u.unquote(p.password or ''), safe='')
+          print(u.urlunsplit(('postgresql', auth + '@127.0.0.1:5433', p.path, u.urlencode(q), '')))
           ")
+          echo "::add-mask::$CLOUDSQL_URL"
           npm install --ignore-scripts
           npx prisma migrate diff --from-url "$CLOUDSQL_URL" --to-schema-datamodel prisma/schema.prisma --script > schema-diff.sql
           npx tsx scripts/schema-guard.ts schema-diff.sql schema-apply.sql
