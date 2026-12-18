@@ -127,6 +127,9 @@ jobs:
     needs: [build-and-test]
     if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       image: ${{ steps.push.outputs.image }}
     steps:
@@ -135,7 +138,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -162,6 +169,9 @@ jobs:
     needs: [build-and-test, build-backend]
     if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.backend_changed == 'true' && needs.build-backend.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: production
     steps:
       - uses: actions/checkout@v4
@@ -169,7 +179,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -265,6 +279,9 @@ jobs:
     needs: [build-user-web]
     if: github.ref == 'refs/heads/main' && needs.build-user-web.outputs.changed == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     env:
       API_URL: https://tbt-backend-464464507912.asia-south1.run.app
       SITE_ORIGIN: https://app.tamilbusinesstribe.com
@@ -276,7 +293,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -322,6 +343,9 @@ jobs:
     needs: [build-user-web-image, test-deploy-scripts]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-user-web-image.result == 'success' && needs.test-deploy-scripts.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: production
     env:
       SERVICE: tbt-user-web
@@ -338,7 +362,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -403,6 +431,9 @@ jobs:
     needs: [build-and-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       image: ${{ steps.push.outputs.image }}
     steps:
@@ -411,7 +442,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
@@ -449,6 +484,9 @@ jobs:
     needs: [build-and-test, build-admin-image]
     if: github.ref == 'refs/heads/main' && needs.build-admin-image.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: production
     steps:
       - uses: actions/checkout@v4
@@ -456,7 +494,11 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
