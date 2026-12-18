@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 // Plugins
 import sentryPlugin from './plugins/sentry.js';
 import prismaPlugin from './plugins/prisma.js';
+import { installDbAwareErrorHandler } from './lib/dbErrorHandler.js';
 import redisPlugin from './plugins/redis.js';
 import clerkPlugin from './plugins/clerk.js';
 import jwtPlugin from './plugins/jwt.js';
@@ -109,6 +110,9 @@ async function bootstrap() {
         done(e, undefined);
       }
     });
+
+    // Database blips (Cloud SQL restart) answer 503 + Retry-After instead of 500.
+    installDbAwareErrorHandler(fastify);
 
     // Register Plugins
     await fastify.register(sentryPlugin);
@@ -268,6 +272,20 @@ async function bootstrap() {
     // Root + Health Check
     fastify.get('/', async () => ({ name: 'TBT Admin API', status: 'ok' }));
     fastify.get('/health', async () => ({ status: 'ok', timestamp: new Date().toISOString() }));
+    // Database reachability, for manual checks and dashboards only. Uptime
+    // checks and Cloud Run probes stay on /health, so a database blip never
+    // gets a healthy instance restarted.
+    fastify.get('/health/db', async (_req, reply) => {
+      try {
+        await Promise.race([
+          fastify.prisma.$queryRawUnsafe('SELECT 1'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('db health timeout')), 2_000)),
+        ]);
+        return { status: 'ok', timestamp: new Date().toISOString() };
+      } catch {
+        return reply.status(503).header('Retry-After', '5').send({ status: 'unavailable', timestamp: new Date().toISOString() });
+      }
+    });
 
     // ── Deep-link app-association files ─────────────────────────────
     // Served at fixed well-known paths so Android/iOS can verify our
