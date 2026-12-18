@@ -248,6 +248,7 @@ jobs:
             --port=8000 \
             ${{ vars.GCP_RUNTIME_SA && format('--service-account={0}', vars.GCP_RUNTIME_SA) || '' }} \
             --max-instances=2 \
+            --update-labels=app=lms,team=tbt,env=staging,component=backend \
             --quiet
 
   # ── Build user-web Docker image for staging ──────────────────────────────
@@ -364,6 +365,7 @@ jobs:
             --max-instances=2 \
             ${{ vars.GCP_RUNTIME_SA && format('--service-account={0}', vars.GCP_RUNTIME_SA) || '' }} \
             --set-env-vars="NODE_ENV=production" \
+            --update-labels=app=lms,team=tbt,env=staging,component=web \
             --no-traffic \
             --tag=candidate \
             --quiet

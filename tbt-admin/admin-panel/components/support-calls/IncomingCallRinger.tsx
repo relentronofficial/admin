@@ -3,8 +3,10 @@
 // Global incoming-call ringer for in-app support voice calls. Mounted once in
 // Providers so a member's call rings on every admin page, like a phone call:
 // ringtone + Accept / Decline. The waiting list is server-derived (LiveKit room
-// state via GET /api/support-entitlements/calls/incoming, polled every 5 s);
-// the admin:support_call_waiting socket event only makes it ring sooner.
+// state via GET /api/support-entitlements/calls/incoming). The backend pushes
+// admin:support_call_waiting / admin:support_incoming_calls_changed whenever that
+// list may have changed, and the ringer refetches then. A slow poll stays as a
+// safety net: every 60 s while the socket is up, every 30 s while it is down.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useQueryClient } from "@tanstack/react-query";
@@ -73,24 +75,40 @@ export function IncomingCallRinger() {
   const { data: me } = useMe();
   const enabled = !!(isLoaded && isSignedIn && me?.role && CALL_ROLES.has(me.role));
   const qc = useQueryClient();
-  const { data: incoming = [] } = useIncomingSupportCalls(enabled);
+  const [socketUp, setSocketUp] = useState(false);
+  const { data: incoming = [] } = useIncomingSupportCalls(enabled, socketUp ? 60_000 : 30_000);
   const join = useJoinSupportSessionAudio();
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState<IncomingSupportCall | null>(null);
   const notifiedRef = useRef<Set<string>>(new Set());
 
-  // Ring sooner than the next poll when the backend says a member just started a call.
+  // Refetch when the backend says the incoming list may have changed (a member
+  // started or left a call, a host picked up or hung up, a slot changed), and
+  // catch up after a reconnect, since pushes sent while offline are lost.
   useEffect(() => {
     if (!enabled) return;
     let off: (() => void) | undefined;
+    let cancelled = false;
     void getAdminSocket()
       .then((socket) => {
+        if (cancelled) return;
         const refetch = () => void qc.invalidateQueries({ queryKey: ["support-calls-incoming"] });
+        const onConnect = () => { setSocketUp(true); refetch(); };
+        const onDisconnect = () => setSocketUp(false);
+        setSocketUp(socket.connected);
         socket.on("admin:support_call_waiting", refetch);
-        off = () => socket.off("admin:support_call_waiting", refetch);
+        socket.on("admin:support_incoming_calls_changed", refetch);
+        socket.on("connect", onConnect);
+        socket.on("disconnect", onDisconnect);
+        off = () => {
+          socket.off("admin:support_call_waiting", refetch);
+          socket.off("admin:support_incoming_calls_changed", refetch);
+          socket.off("connect", onConnect);
+          socket.off("disconnect", onDisconnect);
+        };
       })
-      .catch(() => {});
-    return () => off?.();
+      .catch(() => setSocketUp(false));
+    return () => { cancelled = true; off?.(); };
   }, [enabled, qc]);
 
   // A declined call rings again only if it is no longer waiting and comes back (member re-dials).

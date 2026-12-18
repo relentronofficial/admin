@@ -241,6 +241,17 @@ export async function livekitWebhookHandler(req: FastifyRequest, reply: FastifyR
     return handleOnboardingMeetingWebhookEvent(req, reply, onboardingMeetingId, event);
   }
 
+  // Support-call rooms: someone joined or left, so the admin panels' incoming-call
+  // list may have changed. The list itself is read live from LiveKit.
+  const { supportCallSessionIdFromRoom, notifyIncomingCallsChanged } = await import('../../lib/supportCallAudio.js');
+  const supportSessionId = supportCallSessionIdFromRoom(roomName);
+  if (supportSessionId) {
+    if (event.event === 'participant_joined' || event.event === 'participant_left' || event.event === 'room_finished') {
+      notifyIncomingCallsChanged((req.server as any).io, { sessionId: supportSessionId, reason: String(event.event) });
+    }
+    return reply.send({ success: true });
+  }
+
   const prefix = 'workshop-live-';
   if (!roomName.startsWith(prefix)) return reply.send({ success: true });
 

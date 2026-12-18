@@ -85,7 +85,7 @@ import {
   refundCallCoins,
   SESSION_COLUMNS,
 } from '../../lib/supportCallData.js';
-import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity } from '../../lib/supportCallAudio.js';
+import { isSupportCallAudioConfigured, mintSupportCallAudioToken, supportCallIdentity, notifyIncomingCallsChanged, INCOMING_CALLS_RECHECK_MS } from '../../lib/supportCallAudio.js';
 import { closeLeg, maybeSendUsageAlert, openLeg, openLegs, raiseMissedCall } from '../../lib/supportCallVoice.js';
 import { canRaiseMissedCall } from '../../lib/supportCallHistory.js';
 import {
@@ -7933,6 +7933,8 @@ export async function endSupportCallLegHandler(request: FastifyRequest, reply: F
   const reason = String((request.body as any)?.reason ?? 'hangup');
   const closed = await closeLeg(request.server.prisma as any, { legId, kind: 'member', personId: memberId, reason });
   if (closed) void maybeSendUsageAlert(request.server);
+  // Stop the call ringing in admin panels.
+  notifyIncomingCallsChanged(request.server.io as any, { reason: 'member_left' }, { recheckAfterMs: INCOMING_CALLS_RECHECK_MS });
   return ok(reply, { closed });
 }
 

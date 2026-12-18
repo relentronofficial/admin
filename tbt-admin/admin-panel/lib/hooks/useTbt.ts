@@ -3350,7 +3350,10 @@ export interface IncomingSupportCall {
   waitingSince: string | null;
 }
 
-export const useIncomingSupportCalls = (enabled: boolean) =>
+// Pushed, not polled: the ringer refetches on admin:support_call_waiting and
+// admin:support_incoming_calls_changed. The interval is only a safety net for
+// a missed push (see IncomingCallRinger).
+export const useIncomingSupportCalls = (enabled: boolean, refetchIntervalMs: number = 60_000) =>
   useQuery({
     queryKey: ['support-calls-incoming'],
     queryFn: async () => {
@@ -3358,7 +3361,7 @@ export const useIncomingSupportCalls = (enabled: boolean) =>
       return (res?.data ?? []) as IncomingSupportCall[];
     },
     enabled,
-    refetchInterval: 5_000,
+    refetchInterval: refetchIntervalMs,
     refetchIntervalInBackground: true,
     staleTime: 0,
     retry: false,

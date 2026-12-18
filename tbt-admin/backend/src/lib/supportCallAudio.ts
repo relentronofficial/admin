@@ -10,6 +10,44 @@ export function supportCallRoomName(sessionId: string): string {
   return `${SUPPORT_CALL_ROOM_PREFIX}${sessionId}`;
 }
 
+/** The session id inside a support-call room name, or null for any other room. */
+export function supportCallSessionIdFromRoom(roomName: string): string | null {
+  if (typeof roomName !== 'string' || !roomName.startsWith(SUPPORT_CALL_ROOM_PREFIX)) return null;
+  const id = roomName.slice(SUPPORT_CALL_ROOM_PREFIX.length);
+  return id ? id : null;
+}
+
+/**
+ * Admin-only socket event: the list behind GET /support-entitlements/calls/incoming
+ * may have changed (someone joined or left a call room, a host picked up or hung
+ * up, a slot changed). Admin panels refetch that list when it arrives instead of
+ * polling every few seconds. Carries no member data.
+ */
+export const ADMIN_INCOMING_CALLS_EVENT = 'admin:support_incoming_calls_changed';
+
+/** How long after a join/hang-up request to announce again: the LiveKit room
+ * itself changes a moment after the API call, when the client (dis)connects. */
+export const INCOMING_CALLS_RECHECK_MS = 4_000;
+
+type AdminEmitter = { to: (room: string) => { emit: (event: string, payload: unknown) => unknown } } | null | undefined;
+
+export function notifyIncomingCallsChanged(
+  io: AdminEmitter,
+  change: { sessionId?: string | null; reason: string },
+  opts: { recheckAfterMs?: number } = {},
+): void {
+  const send = () => {
+    try {
+      io?.to('admin').emit(ADMIN_INCOMING_CALLS_EVENT, { sessionId: change.sessionId ?? null, reason: change.reason });
+    } catch { /* a missed push is covered by the panel's slow fallback poll */ }
+  };
+  send();
+  if (opts.recheckAfterMs && opts.recheckAfterMs > 0) {
+    const t = setTimeout(send, opts.recheckAfterMs);
+    (t as any)?.unref?.();
+  }
+}
+
 type LiveKitEnv = { LIVEKIT_API_KEY?: string; LIVEKIT_API_SECRET?: string; LIVEKIT_WS_URL?: string };
 
 export function isSupportCallAudioConfigured(env: LiveKitEnv): boolean {

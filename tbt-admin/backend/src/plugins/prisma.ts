@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import fp from 'fastify-plugin';
 import { PrismaClient } from '@prisma/client';
+import { isRetryableOperation, withDbRetry } from '../lib/dbResilience.js';
 import { env } from '../config/env.js';
 import { AI_CREDITS_DDL } from '../lib/aiCredits.js';
 import { MEMBER_OVERVIEW_DDL } from '../lib/memberOverviewDdl.js';
@@ -319,9 +320,21 @@ function buildDatasourceUrl(raw: string): string {
 
 
 async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions) {
+  // Reads (model finds/counts and SELECT-only raw queries) are retried briefly
+  // when the database connection drops, e.g. during a Cloud SQL restart. Writes
+  // are never retried: they may already have been applied. See lib/dbResilience.ts.
   const prisma = new PrismaClient({
     datasources: { db: { url: buildDatasourceUrl(env.DATABASE_URL) } },
-  });
+  }).$extends({
+    query: {
+      $allOperations({ model, operation, args, query }) {
+        if (!isRetryableOperation(model, operation, args)) return query(args);
+        return withDbRetry(() => query(args), {
+          onRetry: (err, attempt) => fastify.log.warn({ err, model, operation, attempt }, 'database read failed — retrying'),
+        });
+      },
+    },
+  }) as unknown as PrismaClient;
 
   try {
     await prisma.$connect();
