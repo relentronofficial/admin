@@ -5,7 +5,7 @@ name: Deploy to Staging
 #
 # Usage: Actions → "Deploy to Staging" → Run workflow
 #   commit_sha  — the SHA to deploy (leave blank for latest main)
-#   services    — backend, user-web, or both
+#   services    — backend, user-web, both (backend + user-web), or admin
 #
 # The commit must exist on the main branch. Build and typecheck run
 # against the selected commit before any deploy step.
@@ -26,6 +26,7 @@ on:
           - backend
           - user-web
           - both
+          - admin
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -258,7 +259,7 @@ jobs:
             --region $GCP_REGION \
             --project $GCP_PROJECT \
             --set-secrets="DATABASE_URL=stg-DATABASE_URL:latest,DIRECT_URL=stg-DIRECT_URL:latest,CLERK_SECRET_KEY=stg-CLERK_SECRET_KEY:latest,CLERK_PUBLISHABLE_KEY=stg-CLERK_PUBLISHABLE_KEY:latest,CLOUDFLARE_R2_ACCOUNT_ID=prod-CLOUDFLARE_R2_ACCOUNT_ID:latest,CLOUDFLARE_R2_ACCESS_KEY_ID=prod-CLOUDFLARE_R2_ACCESS_KEY_ID:latest,CLOUDFLARE_R2_SECRET_ACCESS_KEY=prod-CLOUDFLARE_R2_SECRET_ACCESS_KEY:latest,CLOUDFLARE_R2_BUCKET_NAME=prod-CLOUDFLARE_R2_BUCKET_NAME:latest,BUNNY_STREAM_LIBRARY_ID=prod-BUNNY_STREAM_LIBRARY_ID:latest,BUNNY_STREAM_API_KEY=prod-BUNNY_STREAM_API_KEY:latest,UPSTASH_REDIS_URL=prod-UPSTASH_REDIS_URL:latest,UPSTASH_REDIS_TOKEN=prod-UPSTASH_REDIS_TOKEN:latest,UPSTASH_REDIS_REST_URL=prod-UPSTASH_REDIS_REST_URL:latest,UPSTASH_REDIS_REST_TOKEN=prod-UPSTASH_REDIS_REST_TOKEN:latest,JWT_ACCESS_SECRET=prod-JWT_ACCESS_SECRET:latest,MSG91_AUTH_KEY=prod-MSG91_AUTH_KEY:latest,MSG91_SENDER_ID=prod-MSG91_SENDER_ID:latest,MSG91_TEMPLATE_ID=prod-MSG91_TEMPLATE_ID:latest,WABA_ACCESS_TOKEN=prod-WABA_ACCESS_TOKEN:latest,WABA_PHONE_NUMBER_ID=prod-WABA_PHONE_NUMBER_ID:latest,WABA_FROM_NUMBER=prod-WABA_FROM_NUMBER:latest,WABA_TEMPLATE_NAME=prod-WABA_TEMPLATE_NAME:latest,WABA_TEMPLATE_LANGUAGE=prod-WABA_TEMPLATE_LANGUAGE:latest,WABA_API_BASE_URL=prod-WABA_API_BASE_URL:latest,ADMIN_WHATSAPP_NUMBER=prod-WABA_FROM_NUMBER:latest,SENTRY_DSN=prod-SENTRY_DSN:latest,LIVEKIT_WS_URL=prod-LIVEKIT_WS_URL:latest,LIVEKIT_API_KEY=prod-LIVEKIT_API_KEY:latest,LIVEKIT_API_SECRET=prod-LIVEKIT_API_SECRET:latest,RAZORPAY_KEY_SECRET=prod-RAZORPAY_KEY_SECRET:latest,RAZORPAY_WEBHOOK_SECRET=prod-RAZORPAY_WEBHOOK_SECRET:latest" \
-            --set-env-vars="^|^NODE_ENV=production|WABA_WEBHOOK_SECRET=${{ secrets.WABA_WEBHOOK_SECRET }}|USER_WEB_URL=${{ secrets.STG_USER_WEB_URL }}|ADMIN_WEB_URL=${{ secrets.STG_ADMIN_WEB_URL }}|BUNNY_CDN_URL=tamil-business-tribe-cdn.b-cdn.net|CORS_EXTRA_ORIGINS=https://tbt-user-web-464464507912.asia-south1.run.app,https://tbt-user-web-staging-464464507912.asia-south1.run.app,https://tbt-user-web-staging-nt77kcmmiq-el.a.run.app|RAZORPAY_KEY_ID=rzp_live_RDQWFy37zMYb8A|MENTORSHIP_DEMO_MEMBER_ID=${{ secrets.MENTORSHIP_DEMO_MEMBER_ID }}|MENTORSHIP_DEMO_EMAIL=${{ secrets.MENTORSHIP_DEMO_EMAIL }}" \
+            --set-env-vars="^|^NODE_ENV=production|WABA_WEBHOOK_SECRET=${{ secrets.WABA_WEBHOOK_SECRET }}|USER_WEB_URL=${{ secrets.STG_USER_WEB_URL }}|ADMIN_WEB_URL=${{ secrets.STG_ADMIN_WEB_URL }}|BUNNY_CDN_URL=tamil-business-tribe-cdn.b-cdn.net|CORS_EXTRA_ORIGINS=https://tbt-user-web-464464507912.asia-south1.run.app,https://tbt-user-web-staging-464464507912.asia-south1.run.app,https://tbt-user-web-staging-nt77kcmmiq-el.a.run.app,https://tbt-admin-staging-464464507912.asia-south1.run.app,https://tbt-admin-staging-nt77kcmmiq-el.a.run.app|RAZORPAY_KEY_ID=rzp_live_RDQWFy37zMYb8A|MENTORSHIP_DEMO_MEMBER_ID=${{ secrets.MENTORSHIP_DEMO_MEMBER_ID }}|MENTORSHIP_DEMO_EMAIL=${{ secrets.MENTORSHIP_DEMO_EMAIL }}" \
             --add-cloudsql-instances=tbt-lms-platform:asia-south1:tbt-db-staging \
             --port=8000 \
             ${{ vars.GCP_RUNTIME_SA && format('--service-account={0}', vars.GCP_RUNTIME_SA) || '' }} \
@@ -390,6 +391,173 @@ jobs:
           CANDIDATE_URL=$(gcloud run services describe $SERVICE --region $GCP_REGION --project $GCP_PROJECT --format=json \
             | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
           bash .github/scripts/verify-user-web-target.sh bundle "$CANDIDATE_URL" "$API_URL"
+
+      - name: Route traffic to the new revision
+        run: gcloud run services update-traffic $SERVICE --to-latest --region $GCP_REGION --project $GCP_PROJECT --quiet
+
+  # ── Build admin panel image for staging ──────────────────────────────────
+  # Only on services=admin. Bakes the STAGING Clerk publishable key and the
+  # STAGING backend URL into the bundle (both are build-time NEXT_PUBLIC_*
+  # values); the Dockerfile's defaults point at production and are never used.
+  # The key is read, checked and passed to docker build inside one step, so it
+  # never reaches GITHUB_ENV or another step, and it is masked in the log.
+  build-admin-staging:
+    needs: resolve-commit
+    if: inputs.services == 'admin'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      API_URL: https://tbt-backend-staging-464464507912.asia-south1.run.app
+      PROD_API_HOST: tbt-backend-464464507912.asia-south1.run.app
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-commit.outputs.sha }}
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
+
+      - name: Build admin image with staging Clerk key and staging backend
+        id: build
+        run: |
+          set -euo pipefail
+          clerk_domain() {  # publishable key -> Clerk instance domain (public metadata)
+            python3 -c 'import base64,sys; b=sys.argv[1].split("_",2)[2]; b+="="*(-len(b)%4); print(base64.b64decode(b).decode().rstrip("$"))' "$1"
+          }
+          STG_PK=$(gcloud secrets versions access latest --secret="stg-CLERK_PUBLISHABLE_KEY" --project=$GCP_PROJECT)
+          echo "::add-mask::$STG_PK"
+          # The Dockerfile default is the production admin's Clerk key; it is
+          # read only to refuse a staging build that would end up on it.
+          DEFAULT_PK=$(sed -n 's/^ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' tbt-admin/admin-panel/Dockerfile)
+          case "$STG_PK" in pk_test_*|pk_live_*) ;; *) echo "::error::stg-CLERK_PUBLISHABLE_KEY is not a Clerk publishable key"; exit 1 ;; esac
+          STG_DOMAIN=$(clerk_domain "$STG_PK")
+          # Staging must not share a Clerk instance with production admin.
+          [ -n "$DEFAULT_PK" ] || { echo "::error::could not read the Dockerfile's default Clerk key to compare against"; exit 1; }
+          if [ "$(clerk_domain "$DEFAULT_PK")" = "$STG_DOMAIN" ]; then
+            echo "::error::stg-CLERK_PUBLISHABLE_KEY points at the production admin Clerk instance ($STG_DOMAIN). Refusing to build."
+            exit 1
+          fi
+          echo "Staging Clerk instance: $STG_DOMAIN"
+          SHA="${{ needs.resolve-commit.outputs.sha }}"
+          REPO="asia-south1-docker.pkg.dev/$GCP_PROJECT/cloud-run-source-deploy/tbt-admin-staging"
+          TAG="$REPO:commit-${SHA}"
+          docker build \
+            --build-arg "NEXT_PUBLIC_API_URL=$API_URL" \
+            --build-arg "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$STG_PK" \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-in \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/dashboard \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/dashboard \
+            -t "$TAG" tbt-admin/admin-panel
+
+          # Isolation check on the built bundle, before anything is pushed.
+          work=$(mktemp -d)
+          cid=$(docker create "$TAG")
+          docker cp "$cid:/app/.next" "$work/next" >/dev/null
+          docker rm "$cid" >/dev/null
+          # Browser bundle (.next/static) is what calls the API with the admin's
+          # Clerk token. (The devops page's server-side health ping of the prod
+          # backend's public config endpoint is not in it.)
+          grep -rqF "$API_URL" "$work/next/static" || { echo "::error::browser bundle does not contain the staging backend URL"; exit 1; }
+          if grep -rqF "$PROD_API_HOST" "$work/next/static"; then echo "::error::browser bundle contains the production backend URL"; exit 1; fi
+          grep -rqF "$STG_PK" "$work/next" || { echo "::error::bundle does not contain the staging Clerk key"; exit 1; }
+          if grep -rqF "$DEFAULT_PK" "$work/next"; then echo "::error::bundle contains the production admin Clerk key"; exit 1; fi
+          echo "OK: bundle uses only the staging backend and the staging Clerk instance"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Push admin image (staging)
+        id: push
+        run: |
+          TAG="${{ steps.build.outputs.tag }}"
+          docker push "$TAG"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$TAG" | cut -d'@' -f2)
+          echo "image=${TAG%%:*}@$DIGEST" >> $GITHUB_OUTPUT
+          echo "Built: ${TAG%%:*}@$DIGEST"
+
+  # ── Deploy admin panel to staging ────────────────────────────────────────
+  # Deploys only the image (plus the staging secret and labels). CPU, memory,
+  # scaling, concurrency, timeout, ingress, other env vars and the runtime
+  # service account stay as they are on tbt-admin-staging. The new revision
+  # gets no traffic until its sign-in page answers.
+  deploy-admin-staging:
+    needs: [resolve-commit, build-admin-staging]
+    if: ${{ !cancelled() && needs.build-admin-staging.result == 'success' && inputs.services == 'admin' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: staging
+    env:
+      SERVICE: tbt-admin-staging
+      API_URL: https://tbt-backend-staging-464464507912.asia-south1.run.app
+      # Both addresses Cloud Run serves tbt-admin-staging on; the staging
+      # backend must allow each (CORS_EXTRA_ORIGINS in deploy-backend-staging).
+      ADMIN_ORIGINS: https://tbt-admin-staging-464464507912.asia-south1.run.app https://tbt-admin-staging-nt77kcmmiq-el.a.run.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-commit.outputs.sha }}
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          # Keyless (Workload Identity Federation) once the GCP_WIF_PROVIDER repo
+          # variable is set by infra/gcp/setup-wif.sh; the JSON key until then.
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_WIF_PROVIDER && 'github-actions@tbt-lms-platform.iam.gserviceaccount.com' || '' }}
+          credentials_json: ${{ !vars.GCP_WIF_PROVIDER && secrets.GCP_SA_KEY || '' }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy admin to Cloud Run (staging) — no traffic yet
+        run: |
+          gcloud run deploy $SERVICE \
+            --image ${{ needs.build-admin-staging.outputs.image }} \
+            --region $GCP_REGION \
+            --project $GCP_PROJECT \
+            --update-secrets="CLERK_SECRET_KEY=stg-CLERK_SECRET_KEY:latest" \
+            --update-labels=app=lms,team=tbt,env=staging,component=admin \
+            --no-traffic \
+            --tag=candidate \
+            --quiet
+
+      - name: Check the new revision answers before routing traffic
+        run: |
+          CANDIDATE_URL=$(gcloud run services describe $SERVICE --region $GCP_REGION --project $GCP_PROJECT --format=json \
+            | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 90 "$CANDIDATE_URL/sign-in" || true)
+          [ "$code" = "200" ] || { echo "::error::new revision /sign-in returned $code — traffic stays on the old revision"; exit 1; }
+          echo "OK: $CANDIDATE_URL/sign-in -> 200"
+          # Signed out, a protected page must answer quickly (production answers 404),
+          # not 429/5xx — the old staging build looped through Clerk rewrites.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$CANDIDATE_URL/dashboard" || true)
+          case "$code" in 2??|3??|404) echo "OK: signed-out /dashboard -> $code" ;;
+            *) echo "::error::signed-out /dashboard returned $code — traffic stays on the old revision"; exit 1 ;; esac
+
+      - name: Check the staging backend accepts this admin (CORS)
+        run: |
+          set -euo pipefail
+          bash .github/scripts/verify-user-web-target.sh wake "$API_URL"
+          for origin in $ADMIN_ORIGINS; do
+            bash .github/scripts/verify-user-web-target.sh cors "$API_URL" "$origin"
+          done
 
       - name: Route traffic to the new revision
         run: gcloud run services update-traffic $SERVICE --to-latest --region $GCP_REGION --project $GCP_PROJECT --quiet
