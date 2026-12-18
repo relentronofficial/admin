@@ -221,6 +221,8 @@ jobs:
             --add-cloudsql-instances=tbt-lms-platform:asia-south1:tbt-db-production \
             --min-instances=1 \
             --max-instances=5 \
+            --no-cpu-throttling \
+            --update-labels=app=lms,team=tbt,env=prod,component=backend \
             --quiet
 
       - name: Tag production release for rollback protection
@@ -359,6 +361,7 @@ jobs:
             --memory=512Mi \
             --min-instances=1 \
             --max-instances=16 \
+            --update-labels=app=lms,team=tbt,env=prod,component=web \
             --set-env-vars="NODE_ENV=production" \
             --no-traffic \
             --tag=candidate \
@@ -470,6 +473,7 @@ jobs:
         run: |
           gcloud run deploy tbt-admin \
             --image ${{ needs.build-admin-image.outputs.image }} \
+            --update-labels=app=lms,team=tbt,env=prod,component=admin \
             --region $GCP_REGION \
             --project $GCP_PROJECT \
             --port=3000 \

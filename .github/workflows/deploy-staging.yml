@@ -233,6 +233,7 @@ jobs:
             --add-cloudsql-instances=tbt-lms-platform:asia-south1:tbt-db-staging \
             --port=8000 \
             --max-instances=2 \
+            --update-labels=app=lms,team=tbt,env=staging,component=backend \
             --quiet
 
   # ── Build user-web Docker image for staging ──────────────────────────────
@@ -334,6 +335,7 @@ jobs:
             --min-instances=0 \
             --max-instances=2 \
             --set-env-vars="NODE_ENV=production" \
+            --update-labels=app=lms,team=tbt,env=staging,component=web \
             --no-traffic \
             --tag=candidate \
             --quiet
