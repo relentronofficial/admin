@@ -248,30 +248,6 @@ jobs:
             --project=$GCP_PROJECT
           echo "Rollback tag: prod-release-${{ github.run_number }}"
 
-      - name: Prune old prod-release tags (keep newest 10)
-        if: success()
-        run: |
-          REPO="asia-south1-docker.pkg.dev/$GCP_PROJECT/cloud-run-source-deploy/tbt-backend"
-          readarray -t TAGS < <(
-            gcloud artifacts docker images list "$REPO" \
-              --include-tags \
-              --project=$GCP_PROJECT \
-              --format="value(tags)" 2>/dev/null \
-            | tr ',' '\n' | grep '^prod-release-' | sort -t- -k3 -n
-          )
-          COUNT=${#TAGS[@]}
-          if [ "$COUNT" -gt 10 ]; then
-            DELETE_COUNT=$((COUNT - 10))
-            echo "Pruning $DELETE_COUNT old prod-release tag(s) (keeping newest 10)"
-            for i in $(seq 0 $((DELETE_COUNT - 1))); do
-              TAG="${TAGS[$i]}"
-              gcloud artifacts docker tags delete "${REPO}:${TAG}" --quiet --project=$GCP_PROJECT 2>/dev/null || true
-              echo "  Deleted: $TAG"
-            done
-          else
-            echo "$COUNT prod-release tag(s) — no pruning needed"
-          fi
-
   # ── Build user-web Docker image (main branch only) ───────────────────────
   # Builds the Docker image in GitHub Actions and pushes directly to Artifact
   # Registry. Skips Cloud Build entirely — same approach as build-backend.
