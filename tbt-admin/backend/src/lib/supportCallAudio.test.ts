@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { incomingCalls, supportCallRoomName } from './supportCallAudio.js';
+import { describe, expect, it, vi } from 'vitest';
+import { incomingCalls, supportCallRoomName, supportCallSessionIdFromRoom, notifyIncomingCallsChanged, ADMIN_INCOMING_CALLS_EVENT, INCOMING_CALLS_RECHECK_MS } from './supportCallAudio.js';
 
 const T0 = new Date('2026-12-04T12:30:00Z');
 const sess = (id: string, over: Record<string, unknown> = {}) => ({
@@ -31,5 +31,45 @@ describe('incomingCalls', () => {
 
   it('names rooms per session', () => {
     expect(supportCallRoomName('s1')).toBe('support-call-s1');
+  });
+});
+
+describe('incoming-calls push to admin panels', () => {
+  const fakeIo = () => {
+    const sent: Array<{ room: string; event: string; payload: any }> = [];
+    return { sent, io: { to: (room: string) => ({ emit: (event: string, payload: any) => { sent.push({ room, event, payload }); return true; } }) } };
+  };
+
+  it('reads the session id out of a support-call room name only', () => {
+    expect(supportCallSessionIdFromRoom(supportCallRoomName('abc-123'))).toBe('abc-123');
+    expect(supportCallSessionIdFromRoom('workshop-live-abc')).toBeNull();
+    expect(supportCallSessionIdFromRoom('support-call-')).toBeNull();
+    expect(supportCallSessionIdFromRoom(undefined as any)).toBeNull();
+  });
+
+  it('emits to the admin room only, with no member data', () => {
+    const { sent, io } = fakeIo();
+    notifyIncomingCallsChanged(io, { sessionId: 's1', reason: 'participant_left' });
+    expect(sent).toEqual([{ room: 'admin', event: ADMIN_INCOMING_CALLS_EVENT, payload: { sessionId: 's1', reason: 'participant_left' } }]);
+  });
+
+  it('announces again after the recheck delay, when the room itself has changed', () => {
+    vi.useFakeTimers();
+    try {
+      const { sent, io } = fakeIo();
+      notifyIncomingCallsChanged(io, { reason: 'host_joined' }, { recheckAfterMs: INCOMING_CALLS_RECHECK_MS });
+      expect(sent).toHaveLength(1);
+      vi.advanceTimersByTime(INCOMING_CALLS_RECHECK_MS);
+      expect(sent).toHaveLength(2);
+      expect(sent[1].payload).toEqual({ sessionId: null, reason: 'host_joined' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never throws, even without a socket server or when emit fails', () => {
+    expect(() => notifyIncomingCallsChanged(undefined, { reason: 'x' })).not.toThrow();
+    const broken = { to: () => ({ emit: () => { throw new Error('adapter down'); } }) };
+    expect(() => notifyIncomingCallsChanged(broken, { reason: 'x' })).not.toThrow();
   });
 });
