@@ -18,6 +18,7 @@ Complete reference for all Socket.IO events in the TBT platform.
 | `message:new` | `user:{memberId}` | Future messages controller | Navbar, `/messages` page | Admin sends a direct message | `{ messageId }` |
 | `workshop:enrolled` | `user:{memberId}` | `workshops/controller.ts` | `/workshops` page | Admin enrolls a member in a workshop | `{ workshopId, workshopTitle }` |
 | `workshop:removed` | `user:{memberId}` | `workshops/controller.ts` | `/workshops` page | Admin removes a member from a workshop | `{ workshopId }` |
+| `admin:support_incoming_calls_changed` | `admin` | `lib/supportCallAudio.ts#notifyIncomingCallsChanged` (support-entitlements + user controllers, LiveKit webhook in `pub/controller.ts`) | `IncomingCallRinger` refetches `GET /api/support-entitlements/calls/incoming` (replaces the old 5 s poll; a 60 s / 30 s-when-offline poll stays as a safety net) | Someone joins or leaves a support-call room (LiveKit webhook), a host picks up or hangs up, a member hangs up, a slot changes. Join/hang-up requests announce again ~4 s later, once the room itself has changed | `{ sessionId \| null, reason }` (no member data) |
 | `admin:member_joined` | `admin` | `members/controller.ts` | Admin `/dashboard` | A new member account is created | `{ memberId, fullName, createdAt }` |
 
 ## Client → Server Events

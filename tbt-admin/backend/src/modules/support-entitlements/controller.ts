@@ -40,6 +40,8 @@ import {
   mintSupportCallAudioToken,
   supportCallIdentity,
   supportCallRoomName,
+  notifyIncomingCallsChanged,
+  INCOMING_CALLS_RECHECK_MS,
   type RoomPerson,
 } from '../../lib/supportCallAudio.js';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
@@ -314,6 +316,8 @@ function adminSessionDto(r: any, now = new Date(), acting?: ActingAdmin) {
 /** Tells open member calendars to refetch a category. Carries no member or meeting data. */
 function broadcastSlotsChanged(req: FastifyRequest, category: string) {
   (req.server as any).io?.emit('support_calls:changed', { category });
+  // A cancelled or moved slot can stop (or start) a call ringing in admin panels.
+  notifyIncomingCallsChanged((req.server as any).io, { reason: 'slot_changed' });
 }
 
 type Db = { $queryRawUnsafe: (q: string, ...v: any[]) => Promise<any> };
@@ -788,6 +792,8 @@ export async function joinSupportSessionAudioHandler(req: FastifyRequest<{ Param
   } catch (err) {
     req.log.warn({ err, sessionId: s.id }, 'support call leg open failed');
   }
+  // Other admins' ringers stop once this host is in the room.
+  notifyIncomingCallsChanged((req.server as any).io, { sessionId: s.id, reason: 'host_joined' }, { recheckAfterMs: INCOMING_CALLS_RECHECK_MS });
   const rec = await req.server.prisma.$queryRawUnsafe<any[]>(
     `SELECT id FROM support_call_recordings WHERE session_id = $1::uuid AND status = 'recording' LIMIT 1`, s.id,
   ).catch(() => []);
@@ -850,6 +856,8 @@ export async function endHostCallLegHandler(req: FastifyRequest<{ Params: { legI
   const reason = String((req.body as any)?.reason ?? 'hangup');
   const closed = await closeLeg(req.server.prisma as any, { legId: req.params.legId, kind: 'host', personId: acting.id, reason });
   if (closed) void maybeSendUsageAlert(req.server);
+  // A member still waiting rings again once the host has left.
+  notifyIncomingCallsChanged((req.server as any).io, { reason: 'host_left' }, { recheckAfterMs: INCOMING_CALLS_RECHECK_MS });
   return reply.send({ success: true, data: { closed }, error: null });
 }
 
