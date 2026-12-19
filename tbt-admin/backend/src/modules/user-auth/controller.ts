@@ -939,7 +939,7 @@ export async function whatsappDiagnostic(
 }
 
 function interpretationHint(
-  interpreted: 'success' | 'bsp_rejected' | 'bad_credentials' | 'network_error' | 'not_configured',
+  interpreted: 'success' | 'bsp_rejected' | 'bad_credentials' | 'network_error' | 'not_configured' | 'blocked',
 ): string {
   switch (interpreted) {
     case 'success':
@@ -952,6 +952,8 @@ function interpretationHint(
       return 'Could not reach the BSP endpoint. Verify WABA_API_BASE_URL points at the correct @zacx host and Cloud Run has outbound network to it.';
     case 'not_configured':
       return 'One or more WABA_* env vars are missing on Cloud Run. See `configured` field.';
+    case 'blocked':
+      return 'Nothing was sent: outside production only phones in STAGING_MESSAGE_ALLOWLIST can be messaged.';
   }
 }
 

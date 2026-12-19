@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { checkRecipient } from './messageAllowlist.js';
 import { phoneDigitsForMessaging } from './phoneNumber.js';
 
 // International numbers keep their own country code (phoneDigitsForMessaging);
@@ -8,6 +9,7 @@ function normalizePhone(phone: string): string {
 }
 
 export async function sendOtp(phone: string, otp: string): Promise<boolean> {
+  if (!checkRecipient(phone).allowed) return false;
   if (!env.MSG91_AUTH_KEY || !env.MSG91_TEMPLATE_ID || !env.MSG91_SENDER_ID) {
     console.warn('[MSG91] credentials not configured — skipping');
     return false;

@@ -14,6 +14,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: [
+      'src/lib/messageAllowlist.test.ts',
       'src/lib/memberJwt.test.ts',
       'src/modules/courses/moneyRoles.handlers.test.ts',
       'src/modules/user/coursePaymentVerify.handlers.test.ts',
