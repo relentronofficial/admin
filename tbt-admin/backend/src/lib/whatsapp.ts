@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { MESSAGE_BLOCKED, checkRecipient } from './messageAllowlist.js';
 import { phoneDigitsForMessaging } from './phoneNumber.js';
 
 // ── Low-balance side-channel ────────────────────────────────────────────────
@@ -79,6 +80,7 @@ function normalizePhone(phone: string): string {
 }
 
 export async function sendOtpWhatsapp(phone: string, otp: string): Promise<boolean> {
+  if (!checkRecipient(phone).allowed) return false;
   if (!env.WABA_ACCESS_TOKEN || !env.WABA_FROM_NUMBER || !env.WABA_TEMPLATE_NAME) {
     console.warn('[WhatsApp] credentials not configured — skipping');
     return false;
@@ -163,7 +165,7 @@ export interface WhatsappDiagnostic {
     body: string;                        // truncated to 2000 chars
     error?: string;
   };
-  interpreted: 'success' | 'bsp_rejected' | 'bad_credentials' | 'network_error' | 'not_configured';
+  interpreted: 'success' | 'bsp_rejected' | 'bad_credentials' | 'network_error' | 'not_configured' | 'blocked';
 }
 
 export async function sendOtpWhatsappDiagnostic(
@@ -202,6 +204,15 @@ export async function sendOtpWhatsappDiagnostic(
         error: 'One or more WABA_* env vars are unset',
       },
       interpreted: 'not_configured',
+    };
+  }
+
+  if (!checkRecipient(phone).allowed) {
+    return {
+      configured,
+      request,
+      response: { ok: false, status: null, body: '', error: MESSAGE_BLOCKED },
+      interpreted: 'blocked',
     };
   }
 
@@ -271,6 +282,7 @@ export async function sendWhatsappMessage(
   phone: string,
   message: string,
 ): Promise<boolean> {
+  if (!checkRecipient(phone).allowed) return false;
   if (!env.WABA_ACCESS_TOKEN || !env.WABA_FROM_NUMBER) return false;
   const to = normalizePhone(phone);
   try {
@@ -320,6 +332,7 @@ export async function sendWhatsappTemplateMessage(
   variables: string[],
   templateName: string,
 ): Promise<boolean> {
+  if (!checkRecipient(phone).allowed) return false;
   if (!env.WABA_ACCESS_TOKEN || !env.WABA_FROM_NUMBER) return false;
   const to = normalizePhone(phone);
   try {
@@ -437,6 +450,7 @@ export async function sendWhatsappTemplateDetailed(
   variables: string[],
   templateName: string,
 ): Promise<ZacxResult<{ messageId: string }>> {
+  if (!checkRecipient(phone).allowed) return { ok: false, error: MESSAGE_BLOCKED };
   const r = await zacx<{ messageId?: string }>('POST', '/message/send', {
     wabaNumber: env.WABA_FROM_NUMBER,
     recipient: { phoneNumber: normalizePhone(phone) },

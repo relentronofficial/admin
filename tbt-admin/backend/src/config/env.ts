@@ -54,6 +54,9 @@ const envSchema = z.object({
   MSG91_AUTH_KEY: z.string().optional().or(z.literal('')),
   MSG91_SENDER_ID: z.string().optional().or(z.literal('')),
   MSG91_TEMPLATE_ID: z.string().optional().or(z.literal('')),
+  // Test phones a non-production service may WhatsApp / SMS: comma-separated
+  // E.164 (lib/messageAllowlist.ts). Unset → it messages nobody. Ignored on tbt-backend.
+  STAGING_MESSAGE_ALLOWLIST: z.string().optional().or(z.literal('')),
   // WhatsApp Cloud API (via BSP)
   WABA_ACCESS_TOKEN: z.string().optional().or(z.literal('')),
   WABA_PHONE_NUMBER_ID: z.string().optional().or(z.literal('')),

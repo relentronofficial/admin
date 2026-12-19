@@ -1074,6 +1074,7 @@ export async function sendRemindersHandler(req: FastifyRequest, reply: FastifyRe
   });
 
   const { env } = await import('../../config/env.js');
+  const { checkRecipient } = await import('../../lib/messageAllowlist.js');
   const scheduledTime = lc.scheduledAt ? new Date(lc.scheduledAt).toLocaleString() : 'soon';
 
   // Lazy-init shared clients once
@@ -1111,10 +1112,12 @@ export async function sendRemindersHandler(req: FastifyRequest, reply: FastifyRe
       }
 
       if (twilioClient && env.TWILIO_PHONE_NUMBER && member.phone) {
+        const recipient = checkRecipient(member.phone);
+        if (!recipient.allowed) return;
         await twilioClient.messages.create({
           body: `TBT Reminder: "${lc.title}" starts soon. Log in to join.`,
           from: env.TWILIO_PHONE_NUMBER,
-          to: member.phone,
+          to: recipient.to,
         });
         return 'sms';
       }
