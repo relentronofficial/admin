@@ -43,13 +43,12 @@ const SERVICES = [
   },
   {
     name: 'admin-panel',
-    // Clerk-protected — unauthenticated requests get 302→Clerk sign-in.
-    // Any response (including 3xx/4xx) means Vercel is serving the app.
-    url: 'https://v0-tbt-ott-admin.vercel.app',
+    // /sign-in is the admin's public page. Signed out, Clerk answers every other
+    // path (even /) with 404, the same as an address with no app behind it.
+    url: 'https://tbt-admin-464464507912.asia-south1.run.app/sign-in',
     critical: true,
     timeoutMs: 8000,
-    // 200, 302, 401, 403, 404 all mean "server is up"
-    okStatuses: [200, 302, 401, 403, 404],
+    okStatuses: [200],
   },
 ];
 

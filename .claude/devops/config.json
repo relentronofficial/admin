@@ -18,8 +18,8 @@
       "healthEndpoint": "/api/pub/config/site"
     },
     "adminPanel": {
-      "production": "https://v0-tbt-ott-admin.vercel.app",
-      "healthEndpoint": "/"
+      "production": "https://tbt-admin-464464507912.asia-south1.run.app",
+      "healthEndpoint": "/sign-in"
     },
     "userWeb": {
       "production": "https://app.tamilbusinesstribe.com",

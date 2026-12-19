@@ -380,28 +380,6 @@ jobs:
       - name: Route traffic to the new revision
         run: gcloud run services update-traffic $SERVICE --to-latest --region $GCP_REGION --project $GCP_PROJECT --quiet
 
-      # Optional mirror to Vercel. Cloud Run is the primary host, so a Vercel
-      # failure must not fail the deploy.
-      - name: Install Vercel CLI
-        continue-on-error: true
-        run: npm install -g vercel@latest
-
-      - name: Deploy user-web to Vercel (production, non-blocking mirror)
-        continue-on-error: true
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_USER_WEB_PROJECT_ID }}
-        run: |
-          vercel deploy --prod --yes \
-            --build-env NEXT_PUBLIC_API_URL="$API_URL" \
-            --build-env NEXT_PUBLIC_APP_URL=https://app.tamilbusinesstribe.com \
-            --build-env NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="${{ env.CLERK_PK }}" \
-            --build-env NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login \
-            --build-env NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/community \
-            --build-env NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/community \
-            --build-env NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_RDQWFy37zMYb8A
-
   # ── Build admin Docker image (main branch only) ───────────────────────────
   # Builds the Docker image in GitHub Actions and pushes directly to Artifact
   # Registry. NEXT_PUBLIC_* build args are passed via --build-arg.
