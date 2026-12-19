@@ -215,24 +215,52 @@ export async function legacyPubMemberSyncHandler(req: FastifyRequest, reply: Fas
 }
 
 // ── POST /api/pub/workshops/livekit/webhook ────────────────────────────────────
-// LiveKit server sends webhook events here (no auth required).
+// LiveKit calls this without a session; its signature is the only proof of the
+// sender, so nothing in the body is used until that has been checked.
 export async function livekitWebhookHandler(req: FastifyRequest, reply: FastifyReply) {
-  const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+  // The signature covers the exact bytes sent: the application/webhook+json
+  // parser keeps them as the body, the application/json one as rawBody.
+  const rawBody: string = (req as any).rawBody ?? (typeof req.body === 'string' ? req.body : '');
+
+  if (!env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+    req.log.warn('[livekit-webhook] refused: LiveKit is not configured');
+    return reply.status(503).send({ success: false });
+  }
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    req.log.warn('[livekit-webhook] refused: no authorization header');
+    return reply.status(401).send({ success: false });
+  }
 
   let event: any;
   try {
-    if (env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET) {
-      const { WebhookReceiver } = await import('livekit-server-sdk');
-      const receiver = new WebhookReceiver(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET);
-      const authHeader = req.headers['authorization'] as string | undefined;
-      event = receiver.receive(rawBody, authHeader ?? '');
-    } else {
-      event = JSON.parse(rawBody);
-    }
-  } catch {
-    return reply.status(400).send({ success: false });
+    const { WebhookReceiver } = await import('livekit-server-sdk');
+    event = await new WebhookReceiver(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET).receive(rawBody, authHeader);
+  } catch (err: any) {
+    // The SDK reads the body only after the signature passed, so these two mean
+    // a signed but unreadable body; anything else is a failed check.
+    const reason = String(err?.message ?? err);
+    const malformed = err instanceof SyntaxError || reason.startsWith('cannot decode');
+    req.log.warn({ reason }, '[livekit-webhook] refused');
+    return reply.status(malformed ? 400 : 401).send({ success: false });
   }
 
+  try {
+    return await handleLiveKitEvent(req, reply, event);
+  } catch (err) {
+    req.log.error({ err, event: event?.event }, '[livekit-webhook] processing failed');
+    return reply.status(500).send({ success: false });
+  }
+}
+
+/** The call, meeting or member no longer exists, or the id is not one of ours: sending the event again can't help. */
+function ignoreUnknownRecord(err: any): null {
+  if (['P2003', 'P2023', 'P2025'].includes(err?.code)) return null;
+  throw err;
+}
+
+/** Acts on an event whose signature has been verified. */
+async function handleLiveKitEvent(req: FastifyRequest, reply: FastifyReply, event: any) {
   const roomName: string = event?.room?.name ?? '';
 
   const { meetingIdFromRoomName } = await import('../../lib/onboardingLiveKit.js');
@@ -264,11 +292,12 @@ export async function livekitWebhookHandler(req: FastifyRequest, reply: FastifyR
       await req.server.prisma.liveCall.update({
         where: { id: liveCallId },
         data: { recordingUrl: downloadUrl, egressId: null },
-      }).catch(() => {});
+      }).catch(ignoreUnknownRecord);
     }
     if (liveCallId && env.ANTHROPIC_API_KEY) {
       const { generateLiveCallSummary } = await import('../workshops/controller.js');
-      void generateLiveCallSummary(req.server.prisma, liveCallId);
+      generateLiveCallSummary(req.server.prisma, liveCallId)
+        .catch((err) => req.log.warn({ err }, '[livekit-webhook] call summary failed'));
     }
   }
 
@@ -280,7 +309,7 @@ export async function livekitWebhookHandler(req: FastifyRequest, reply: FastifyR
       const memberId = isHost ? null : identity;
       await req.server.prisma.liveCallAttendance.create({
         data: { liveCallId, memberId, identity, joinedAt: new Date() },
-      }).catch(() => {});
+      }).catch(ignoreUnknownRecord);
     }
   }
 
@@ -291,13 +320,13 @@ export async function livekitWebhookHandler(req: FastifyRequest, reply: FastifyR
       const record = await req.server.prisma.liveCallAttendance.findFirst({
         where: { liveCallId, identity, leftAt: null },
         orderBy: { joinedAt: 'desc' },
-      }).catch(() => null);
+      }).catch(ignoreUnknownRecord);
       if (record) {
         const durationSec = Math.round((Date.now() - record.joinedAt.getTime()) / 1000);
         await req.server.prisma.liveCallAttendance.update({
           where: { id: record.id },
           data: { leftAt: new Date(), durationSec },
-        }).catch(() => {});
+        }).catch(ignoreUnknownRecord);
       }
     }
   }
@@ -317,7 +346,7 @@ async function handleOnboardingMeetingWebhookEvent(req: FastifyRequest, reply: F
       await req.server.prisma.onboardingMeetingParticipant.updateMany({
         where: { meetingId, identity },
         data: { status: 'joined', joinedAt: new Date() },
-      }).catch(() => {});
+      }).catch(ignoreUnknownRecord);
     }
   }
 
@@ -327,13 +356,13 @@ async function handleOnboardingMeetingWebhookEvent(req: FastifyRequest, reply: F
       const record = await req.server.prisma.onboardingMeetingParticipant.findFirst({
         where: { meetingId, identity, status: 'joined' },
         orderBy: { joinedAt: 'desc' },
-      }).catch(() => null);
+      }).catch(ignoreUnknownRecord);
       if (record?.joinedAt) {
         const durationSec = Math.round((Date.now() - record.joinedAt.getTime()) / 1000);
         await req.server.prisma.onboardingMeetingParticipant.update({
           where: { id: record.id },
           data: { status: 'left', leftAt: new Date(), durationSec },
-        }).catch(() => {});
+        }).catch(ignoreUnknownRecord);
       }
     }
   }
