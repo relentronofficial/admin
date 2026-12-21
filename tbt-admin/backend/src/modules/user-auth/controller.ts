@@ -1142,10 +1142,11 @@ async function completePendingRegistration(
       }
       await (fastify.prisma.member as any).update({ where: { id: pending.claimMemberId }, data });
       memberId = pending.claimMemberId;
-      // A /home user who signs up becomes a member: off the Users list and out
-      // of courses-only mode, into the onboarding form like any sign-up.
+      // A /home user who signs up becomes a member: off the Users list and into
+      // the onboarding form like any sign-up, keeping course access until
+      // approved (lib/homeMember.ts keepsCourseAccess).
       await fastify.prisma.$executeRawUnsafe(
-        `UPDATE members SET signup_source = 'signup' WHERE id = $1::uuid AND signup_source = 'home'`, memberId,
+        `UPDATE members SET signup_source = 'home_signup' WHERE id = $1::uuid AND signup_source = 'home'`, memberId,
       ).catch((err: any) => fastify.log.warn({ err: err?.message, memberId }, 'Self-signup: converting the /home user failed'));
       void invalidateCache(getRedis(fastify), `me:${memberId}`);
     } else {

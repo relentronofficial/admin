@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCourseOnlyMember, isMentorshipMember, isPlatformMember, needsZrmAttendance, zrmAttendedAllDays } from './homeMember.js';
+import { isCourseOnlyMember, isMentorshipMember, keepsCourseAccess, isPlatformMember, needsZrmAttendance, zrmAttendedAllDays } from './homeMember.js';
 
 describe('isPlatformMember', () => {
   it('counts approved members, also older ones who never submitted the form', () => {
@@ -73,5 +73,18 @@ describe('isMentorshipMember', () => {
     expect(isMentorshipMember({ batchId: null })).toBe(false);
     expect(isMentorshipMember({})).toBe(false);
     expect(isMentorshipMember(null)).toBe(false);
+  });
+});
+
+describe('keepsCourseAccess', () => {
+  it('a /home user who signed up as a member keeps courses while pending', () => {
+    expect(keepsCourseAccess({ signupSource: 'home_signup', status: 'pending' })).toBe(true);
+  });
+  it('ends once approved or blocked, and never applies to other accounts', () => {
+    expect(keepsCourseAccess({ signupSource: 'home_signup', status: 'active' })).toBe(false);
+    expect(keepsCourseAccess({ signupSource: 'home_signup', status: 'suspended' })).toBe(false);
+    expect(keepsCourseAccess({ signupSource: 'home', status: 'pending' })).toBe(false);
+    expect(keepsCourseAccess({ signupSource: null, status: 'pending' })).toBe(false);
+    expect(keepsCourseAccess(null)).toBe(false);
   });
 });

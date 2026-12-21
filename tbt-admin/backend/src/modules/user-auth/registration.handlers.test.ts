@@ -105,8 +105,8 @@ function prisma() {
       if (q.startsWith('UPDATE pending_registrations SET payload = payload || jsonb_build_object(\'otpHash\'')) {
         const r = pending.get(a[0]); if (r) r.payload = { ...r.payload, otpHash: a[1] }; return r ? 1 : 0;
       }
-      if (q.startsWith("UPDATE members SET signup_source = 'signup' WHERE id = $1::uuid AND signup_source = 'home'")) {
-        const m = members.find((x) => x.id === a[0]); if (m?.signupSource === 'home') { m.signupSource = 'signup'; return 1; } return 0;
+      if (q.startsWith("UPDATE members SET signup_source = 'home_signup' WHERE id = $1::uuid AND signup_source = 'home'")) {
+        const m = members.find((x) => x.id === a[0]); if (m?.signupSource === 'home') { m.signupSource = 'home_signup'; return 1; } return 0;
       }
       if (q.startsWith('DELETE FROM pending_registrations WHERE phone_e164 = $1')) { pending.delete(a[0]); return 1; }
       const x = /^INSERT INTO member_profile_extras \(member_id, (.+), updated_at\)/.exec(q);
@@ -769,7 +769,7 @@ describe('signing up with the phone of an account that is not a member yet', () 
     expect(v.status).toBe(200);
     expect(members).toHaveLength(1);
     expect(members[0]).toMatchObject({ id: 'home1', memberId: 'TBT-7', firstName: 'Priya', email: 'priya@example.com',
-      businessName: 'Kolam Co', signupSource: 'signup', status: 'pending' });
+      businessName: 'Kolam Co', signupSource: 'home_signup', status: 'pending' });
     expect(pending.size).toBe(0);
 
     server.redis = fakeRedis(); // cooldown over
@@ -859,6 +859,6 @@ describe('signing up with the phone of an account that is not a member yet', () 
     expect((await call(auth.verifyOtp, { phone: PHONE, otp: first })).status).toBe(400);
     expect((await call(auth.verifyOtp, { phone: PHONE, otp: second })).status).toBe(200);
     expect(members).toHaveLength(1);
-    expect(members[0]).toMatchObject({ id: 'home1', firstName: 'Priya', signupSource: 'signup' });
+    expect(members[0]).toMatchObject({ id: 'home1', firstName: 'Priya', signupSource: 'home_signup' });
   });
 });

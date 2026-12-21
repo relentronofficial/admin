@@ -38,6 +38,16 @@ export function isCourseOnlyMember(
   return true;
 }
 
+/**
+ * A /home user who then signed up on /signup (members.signup_source =
+ * 'home_signup', set by user-auth completePendingRegistration). They are a
+ * member now and go through the onboarding form, but keep the Courses and
+ * Community access they had until an admin approves them (status 'active').
+ */
+export function keepsCourseAccess(m: { signupSource?: string | null; status?: string | null } | null | undefined): boolean {
+  return !!m && m.signupSource === 'home_signup' && m.status === 'pending';
+}
+
 /** Whether isCourseOnlyMember still needs the ZRM attendance to decide (saves the query otherwise). */
 export function needsZrmAttendance(
   m: { signupSource?: string | null; batchId?: string | null; status?: string | null } | null | undefined,
