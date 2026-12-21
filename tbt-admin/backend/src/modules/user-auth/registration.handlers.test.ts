@@ -42,6 +42,7 @@ interface Member {
   passwordHash: string | null; status: string; verificationStatus: string | null; onboardingSubmittedAt: Date | null;
   deletedAt: Date | null; businessName?: string | null; city?: string | null; state?: string | null; productServiceType?: string | null;
   profilePhotoUrl?: string | null;
+  batchId?: string | null; signupSource?: string | null;
 }
 let members: Member[];
 let sessions: Array<{ memberId: string }>;
@@ -97,8 +98,15 @@ function prisma() {
         return 0;
       }
       if (q.startsWith('INSERT INTO pending_registrations')) {
-        pending.set(a[0], { phone_e164: a[0], email: a[1], payload: JSON.parse(a[2]), claim_member_id: a[3], expires_at: Date.now() + a[4] * 60_000 });
+        const kept = pending.get(a[0])?.payload?.otpHash; // the upsert keeps otpHash
+        pending.set(a[0], { phone_e164: a[0], email: a[1], payload: { ...JSON.parse(a[2]), ...(kept ? { otpHash: kept } : {}) }, claim_member_id: a[3], expires_at: Date.now() + a[4] * 60_000 });
         return 1;
+      }
+      if (q.startsWith('UPDATE pending_registrations SET payload = payload || jsonb_build_object(\'otpHash\'')) {
+        const r = pending.get(a[0]); if (r) r.payload = { ...r.payload, otpHash: a[1] }; return r ? 1 : 0;
+      }
+      if (q.startsWith("UPDATE members SET signup_source = 'signup' WHERE id = $1::uuid AND signup_source = 'home'")) {
+        const m = members.find((x) => x.id === a[0]); if (m?.signupSource === 'home') { m.signupSource = 'signup'; return 1; } return 0;
       }
       if (q.startsWith('DELETE FROM pending_registrations WHERE phone_e164 = $1')) { pending.delete(a[0]); return 1; }
       const x = /^INSERT INTO member_profile_extras \(member_id, (.+), updated_at\)/.exec(q);
@@ -735,5 +743,122 @@ describe('every sign-up field is required', () => {
     for (const k of ['country', 'hasLastName', 'hasBusiness']) delete p[k];
     expect((await verify()).status).toBe(200);
     expect(extras.size).toBe(0);
+  });
+});
+
+describe('signing up with the phone of an account that is not a member yet', () => {
+  const PHONE = '+919812345678';
+  const hashPw = async (pw: string) => (await import('bcrypt')).default.hash(pw, 4);
+  const homeUser = async (extra: Partial<Member> = {}): Promise<Member> => {
+    const m: Member = { id: 'home1', memberId: 'TBT-7', firstName: 'Home', lastName: null, email: '919812345678@home-signup.tbt.invalid',
+      phone: PHONE, passwordHash: null, status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null,
+      deletedAt: null, signupSource: 'home', batchId: null, ...extra };
+    members.push(m);
+    sessions.push({ memberId: m.id }); // signed in on /home before
+    return m;
+  };
+
+  it('a /home user is converted into a member: same row updated, nothing duplicated, OTP on WhatsApp only', async () => {
+    await homeUser();
+    const r = await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    expect(r.status).toBe(201);
+    expect(emails).toHaveLength(0); // never to the email typed into the form
+    expect(sent.filter((x) => x.phone === PHONE)).toHaveLength(1);
+
+    const v = await call(auth.verifyOtp, { phone: PHONE, otp: lastOtpFor(PHONE) });
+    expect(v.status).toBe(200);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ id: 'home1', memberId: 'TBT-7', firstName: 'Priya', email: 'priya@example.com',
+      businessName: 'Kolam Co', signupSource: 'signup', status: 'pending' });
+    expect(pending.size).toBe(0);
+
+    server.redis = fakeRedis(); // cooldown over
+    const l = await call(auth.login, { phone: PHONE, password: 'secret123' }); // the password chosen at sign-up now works
+    expect(l.body.data.step).toBe('otp_required');
+  });
+
+  it('a self-signup still waiting to fill the onboarding form is updated, not duplicated', async () => {
+    members.push({ id: 'p1', memberId: 'TBT-8', firstName: 'Old', lastName: null, email: 'old@example.com', phone: '9812345678',
+      passwordHash: await hashPw('oldpass1'), status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, deletedAt: null });
+    sessions.push({ memberId: 'p1' });
+    expect((await call(auth.signup, { ...SIGNUP, phone: PHONE })).status).toBe(201);
+    const v = await call(auth.verifyOtp, { phone: PHONE, otp: lastOtpFor(PHONE) });
+    expect(v.status).toBe(200);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ id: 'p1', firstName: 'Priya', email: 'priya@example.com', phone: PHONE });
+  });
+
+  it.each([
+    ['in review', { onboardingSubmittedAt: new Date(), verificationStatus: 'under_review' }],
+    ['approved', { status: 'active', verificationStatus: 'verified' }],
+    ['in a mentorship batch', { batchId: 'b1' }],
+  ])('a member %s is told to log in; nothing changes', async (_label, extra) => {
+    await homeUser({ signupSource: null, ...(extra as any) });
+    const r = await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/phone number already exists/);
+    expect(sent).toHaveLength(0);
+    expect(members[0].firstName).toBe('Home');
+  });
+
+  it("someone else's email on the form still blocks", async () => {
+    await homeUser();
+    members.push({ id: 'x', memberId: 'TBT-9', firstName: 'X', lastName: null, email: 'priya@example.com', phone: '+919000000009',
+      passwordHash: 'x', status: 'active', verificationStatus: 'verified', onboardingSubmittedAt: new Date(), deletedAt: null });
+    const r = await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    expect(r.status).toBe(409);
+    expect(members.find((m) => m.id === 'home1')!.email).toContain('home-signup');
+  });
+
+  it("the account holder's own login drops a sign-up someone else started for their phone", async () => {
+    await homeUser({ passwordHash: await hashPw('mine1234'), signupSource: null });
+    await call(auth.signup, { ...SIGNUP, phone: PHONE }); // not the owner; the OTP went to the owner's phone only
+    server.redis = fakeRedis();
+    const l = await call(auth.login, { phone: PHONE, password: 'mine1234' });
+    expect(l.body.data.step).toBe('otp_required');
+    expect(pending.size).toBe(0);
+    const v = await call(auth.verifyOtp, { phone: PHONE, otp: lastOtpFor(PHONE) });
+    expect(v.status).toBe(200);
+    expect(members[0]).toMatchObject({ id: 'home1', firstName: 'Home' }); // untouched
+  });
+
+  it('an ordinary login OTP never applies a pending sign-up for the account', async () => {
+    await homeUser();
+    await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    // A different OTP for the same phone (e.g. a /home code), not the sign-up's.
+    const { storeOtp } = await import('../../lib/otp.js');
+    await storeOtp(server.redis, PHONE, '135790');
+    const v = await call(auth.verifyOtp, { phone: PHONE, otp: '135790' });
+    expect(v.status).toBe(200);
+    expect(members[0].firstName).toBe('Home');
+    expect(pending.size).toBe(1);
+  });
+
+  it('older clients: /login with the new password right after /signup continues the conversion', async () => {
+    await homeUser();
+    await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    const l = await call(auth.login, { phone: PHONE, password: 'secret123' });
+    expect(l.status).toBe(200);
+    expect(l.body.data.step).toBe('otp_required');
+    expect(pending.size).toBe(1); // not dropped
+    const v = await call(auth.verifyOtp, { phone: PHONE, otp: lastOtpFor(PHONE) });
+    expect(v.status).toBe(200);
+    expect(members).toHaveLength(1);
+    expect(members[0].firstName).toBe('Priya');
+  });
+
+  it('resend gives a new OTP that still converts the account; the old one stops working', async () => {
+    await homeUser();
+    await call(auth.signup, { ...SIGNUP, phone: PHONE });
+    const first = lastOtpFor(PHONE)!;
+    server.redis = fakeRedis();
+    expect((await call(auth.resendOtp, { phone: PHONE })).status).toBe(200);
+    const second = lastOtpFor(PHONE)!;
+    expect(second).not.toBe(first);
+    expect(emails).toHaveLength(0);
+    expect((await call(auth.verifyOtp, { phone: PHONE, otp: first })).status).toBe(400);
+    expect((await call(auth.verifyOtp, { phone: PHONE, otp: second })).status).toBe(200);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ id: 'home1', firstName: 'Priya', signupSource: 'signup' });
   });
 });

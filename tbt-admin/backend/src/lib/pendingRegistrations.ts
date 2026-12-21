@@ -21,6 +21,17 @@ export interface PendingRegistrationPayload {
   country?: string;
   hasLastName?: boolean;
   hasBusiness?: boolean;
+  /**
+   * Converts an existing account that holds this phone (registrationLogic
+   * decideRegistration): its OTP goes to the phone only.
+   */
+  phoneOnlyOtp?: boolean;
+  /**
+   * SHA-256 of the last OTP sent for this sign-up. When the account already
+   * exists, only that OTP applies the sign-up; an ordinary login OTP for the
+   * same phone never does.
+   */
+  otpHash?: string;
 }
 
 export interface PendingRegistration {
@@ -46,7 +57,10 @@ export async function savePendingRegistration(prisma: Prisma, reg: PendingRegist
     `INSERT INTO pending_registrations (phone_e164, email, payload, claim_member_id, created_at, expires_at)
      VALUES ($1, $2, $3::jsonb, $4::uuid, NOW(), NOW() + make_interval(mins => $5::int))
      ON CONFLICT (phone_e164) DO UPDATE
-       SET email = EXCLUDED.email, payload = EXCLUDED.payload, claim_member_id = EXCLUDED.claim_member_id,
+       -- otpHash is kept: a resubmit inside the OTP cooldown sends no new OTP.
+       SET email = EXCLUDED.email,
+           payload = EXCLUDED.payload || jsonb_strip_nulls(jsonb_build_object('otpHash', pending_registrations.payload->>'otpHash')),
+           claim_member_id = EXCLUDED.claim_member_id,
            created_at = NOW(), expires_at = EXCLUDED.expires_at`,
     reg.phoneE164, reg.email, JSON.stringify(reg.payload), reg.claimMemberId, PENDING_REGISTRATION_TTL_MINUTES,
   );
@@ -67,4 +81,12 @@ export async function findPendingRegistration(prisma: Prisma, phoneE164: string)
 
 export async function deletePendingRegistration(prisma: Prisma, phoneE164: string): Promise<void> {
   await prisma.$executeRawUnsafe(`DELETE FROM pending_registrations WHERE phone_e164 = $1`, phoneE164);
+}
+
+/** Remembers which OTP belongs to this sign-up (see PendingRegistrationPayload.otpHash). */
+export async function markPendingRegistrationOtp(prisma: Prisma, phoneE164: string, otpHash: string): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    `UPDATE pending_registrations SET payload = payload || jsonb_build_object('otpHash', $2::text) WHERE phone_e164 = $1`,
+    phoneE164, otpHash,
+  );
 }

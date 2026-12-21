@@ -8,6 +8,12 @@
 // Accounts created by the old flow (account first, OTP after) may never have
 // been verified. Such a row can be re-registered: the verified retry updates
 // it instead of creating a new one — nothing is deleted.
+//
+// The same goes for an account that has not become a member yet: a /home user
+// (signed in with a WhatsApp code, courses only) or a sign-up still waiting to
+// fill the onboarding form. Signing up again with that account's phone number
+// updates and converts that account — one person never gets two rows. Only
+// the phone proves who they are here, so that OTP goes to the phone alone.
 
 export interface ExistingAccount {
   id: string;
@@ -16,6 +22,8 @@ export interface ExistingAccount {
   onboardingSubmittedAt: Date | string | null;
   /** member_sessions rows ever created for this member (one is written on every successful OTP login). */
   sessionCount: number;
+  /** Mentorship batch an admin put the member in (absent = none). */
+  batchId?: string | null;
 }
 
 /**
@@ -32,8 +40,31 @@ export function isNeverVerified(m: ExistingAccount): boolean {
   );
 }
 
+/**
+ * Not a member yet: still pending, never sent the onboarding form for review,
+ * and in no mentorship batch. Covers /home users and sign-ups that stopped
+ * before the onboarding form, whether or not they ever signed in.
+ */
+export function isUnfinishedAccount(m: ExistingAccount): boolean {
+  return (
+    m.status === 'pending' &&
+    (m.verificationStatus === null || m.verificationStatus === 'awaiting_kyc') &&
+    !m.onboardingSubmittedAt &&
+    !m.batchId
+  );
+}
+
 export type RegistrationDecision =
-  | { ok: true; claimMemberId: string | null }
+  | {
+      ok: true;
+      claimMemberId: string | null;
+      /**
+       * The claimed account already holds this phone: send the OTP to the phone
+       * only, never to the email typed into the form (that would let anyone who
+       * knows the number take the account over).
+       */
+      phoneOnlyOtp: boolean;
+    }
   | { ok: false; status: 409; error: string };
 
 export const PHONE_TAKEN = 'An account with this phone number already exists. Please log in.';
@@ -43,20 +74,26 @@ export const NEEDS_SUPPORT =
 
 /**
  * Whether a sign-up for this phone/email may proceed to OTP, given the members
- * already holding that phone and that email (null = none). Only a real
- * (verified) account blocks; a never-verified one is claimed by the retry.
+ * already holding that phone and that email (null = none).
+ *  - the phone's account is not a member yet (isUnfinishedAccount) → it is
+ *    updated and converted, never duplicated;
+ *  - an account that never signed in at all (isNeverVerified) may also be
+ *    claimed through its email (the old account-first flow);
+ *  - a member (approved, in review, in a batch) blocks: "please log in".
  */
 export function decideRegistration(input: {
   phoneMember: ExistingAccount | null;
   emailMember: ExistingAccount | null;
 }): RegistrationDecision {
   const { phoneMember, emailMember } = input;
-  if (phoneMember && !isNeverVerified(phoneMember)) return { ok: false, status: 409, error: PHONE_TAKEN };
-  if (emailMember && !isNeverVerified(emailMember)) return { ok: false, status: 409, error: EMAIL_TAKEN };
-  if (phoneMember && emailMember && phoneMember.id !== emailMember.id) {
+  if (phoneMember && !isUnfinishedAccount(phoneMember)) return { ok: false, status: 409, error: PHONE_TAKEN };
+  const sameAccount = !!phoneMember && !!emailMember && phoneMember.id === emailMember.id;
+  // An account someone has used is only ever claimed through its own phone.
+  if (emailMember && !sameAccount && !isNeverVerified(emailMember)) return { ok: false, status: 409, error: EMAIL_TAKEN };
+  if (phoneMember && emailMember && !sameAccount) {
     return { ok: false, status: 409, error: NEEDS_SUPPORT };
   }
-  return { ok: true, claimMemberId: phoneMember?.id ?? emailMember?.id ?? null };
+  return { ok: true, claimMemberId: phoneMember?.id ?? emailMember?.id ?? null, phoneOnlyOtp: !!phoneMember };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

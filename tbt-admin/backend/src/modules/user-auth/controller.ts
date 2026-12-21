@@ -9,7 +9,7 @@ import { checkRateLimit } from '../../lib/rateLimit.js';
 import { checkSignupDetails, checkSignupPhotoUrl, decideRegistration, normalizeEmail, SIGNUP_PHOTO_FOLDER, signupPhotoBases, type ExistingAccount } from '../../lib/registrationLogic.js';
 import { detectProfilePhotoType, validateProfilePhotoUpload } from '../../lib/onboardingLogic.js';
 import { storeProfilePhoto } from '../../lib/profilePhotoStorage.js';
-import { deletePendingRegistration, findPendingRegistration, savePendingRegistration } from '../../lib/pendingRegistrations.js';
+import { deletePendingRegistration, findPendingRegistration, markPendingRegistrationOtp, savePendingRegistration, type PendingRegistration } from '../../lib/pendingRegistrations.js';
 import { writeProfileExtras } from '../../lib/memberProfileExtras.js';
 
 async function sendOtpWithFallback(phone: string, otp: string): Promise<boolean> {
@@ -268,8 +268,35 @@ async function sendPendingRegistrationOtp(fastify: FastifyInstance, reply: any, 
   }
   const otp = generateOtp();
   await storeOtp(getRedis(fastify), phoneE164, otp);
+  await markPendingRegistrationOtp(fastify.prisma, phoneE164, otpHashOf(otp));
   const channels = await deliverSignupOtp(phoneE164, email, otp);
   return signupOtpReply(fastify, reply, status, phoneE164, otp, channels, { step: 'otp_required', phone: phoneE164 });
+}
+
+const otpHashOf = (otp: string) => crypto.createHash('sha256').update(otp).digest('hex');
+
+/** Where a pending sign-up's OTP email goes: nowhere when it converts an account that holds the phone. */
+const signupOtpEmail = (pending: PendingRegistration) => (pending.payload.phoneOnlyOtp ? '' : pending.email);
+
+/**
+ * The pending sign-up that converts this existing member (it claimed the
+ * account through its phone — see signup), or null.
+ */
+async function pendingClaimOf(fastify: FastifyInstance, memberId: string, phone: string): Promise<PendingRegistration | null> {
+  const check = normalizePhone(phone);
+  if (!check.ok) return null;
+  const pending = await findPendingRegistration(fastify.prisma, check.e164);
+  return pending?.claimMemberId === memberId ? pending : null;
+}
+
+/**
+ * The account holder is signing in as themselves (their own password, or a
+ * password reset): a sign-up someone started for this phone is dropped, so the
+ * OTP they are about to get can never apply it.
+ */
+async function dropPendingClaim(fastify: FastifyInstance, memberId: string, phone: string): Promise<void> {
+  const claim = await pendingClaimOf(fastify, memberId, phone).catch(() => null);
+  if (claim) await deletePendingRegistration(fastify.prisma, claim.phoneE164).catch(() => {});
 }
 
 /**
@@ -335,7 +362,7 @@ export async function login(fastify: FastifyInstance, request: any, reply: any) 
     const check = normalizePhone(phone);
     const pending = check.ok ? await findPendingRegistration(fastify.prisma, check.e164) : null;
     if (pending && password && (await bcrypt.compare(password, pending.payload.passwordHash))) {
-      return sendPendingRegistrationOtp(fastify, reply, pending.phoneE164, pending.email);
+      return sendPendingRegistrationOtp(fastify, reply, pending.phoneE164, signupOtpEmail(pending));
     }
     // Return 401 (not 404) to avoid revealing whether the phone is registered.
     return reply.status(401).send({ success: false, data: null, error: 'Invalid phone or password' });
@@ -349,6 +376,14 @@ export async function login(fastify: FastifyInstance, request: any, reply: any) 
 
   if (['inactive', 'suspended', 'paused'].includes(m.status)) {
     return reply.status(403).send({ success: false, data: null, error: `Account is ${m.status}. Please contact admin.` });
+  }
+
+  // A sign-up converting this account (older clients call /login right after
+  // /signup): continue it when the password is the one chosen at sign-up.
+  // Its OTP goes to the phone only.
+  const claim = password ? await pendingClaimOf(fastify, m.id, phone) : null;
+  if (claim && (await bcrypt.compare(password!, claim.payload.passwordHash))) {
+    return sendPendingRegistrationOtp(fastify, reply, claim.phoneE164, '');
   }
 
   // Account has no passwordHash yet (first-time member, or admin-created
@@ -368,6 +403,7 @@ export async function login(fastify: FastifyInstance, request: any, reply: any) 
     }
     const gate = await checkOtpRateLimit(getRedis(fastify), m.phone);
     if (!gate.ok) return otpRateLimitReply(reply, gate);
+    await dropPendingClaim(fastify, m.id, phone);
     const otp = generateOtp();
     await storeOtp(getRedis(fastify), m.phone, otp);
     const sent = await sendOtpWithFallback(m.phone, otp);
@@ -402,6 +438,7 @@ export async function login(fastify: FastifyInstance, request: any, reply: any) 
 
   const gate = await checkOtpRateLimit(getRedis(fastify), m.phone);
   if (!gate.ok) return otpRateLimitReply(reply, gate);
+  await dropPendingClaim(fastify, m.id, phone);
   const otp = generateOtp();
   await storeOtp(getRedis(fastify), m.phone, otp);
   const sent = await sendOtpWithFallback(m.phone, otp);
@@ -432,7 +469,18 @@ export async function verifyOtp(fastify: FastifyInstance, request: any, reply: a
     select: memberSelect,
   });
 
-  if (!member) {
+  if (member) {
+    // The OTP of a sign-up that converts this existing account (a /home user or
+    // an unfinished sign-up): apply the sign-up to it. Only that sign-up's own
+    // OTP does this — an ordinary login OTP for the phone never does.
+    const claim = await pendingClaimOf(fastify, (member as any).id, phone);
+    if (claim?.payload.otpHash && claim.payload.otpHash === otpHashOf(otp.trim())) {
+      const converted = await completePendingRegistration(fastify, phone);
+      if ('error' in converted) return reply.status(converted.status).send({ success: false, data: null, error: converted.error });
+      member = await fastify.prisma.member.findUnique({ where: { id: converted.memberId }, select: memberSelect });
+      if (!member) return reply.status(404).send({ success: false, data: null, error: 'Account not found' });
+    }
+  } else {
     // A verified OTP for a pending sign-up: only now does the account exist.
     const created = await completePendingRegistration(fastify, phone);
     if ('error' in created) return reply.status(created.status).send({ success: false, data: null, error: created.error });
@@ -637,6 +685,7 @@ export async function forgotPassword(fastify: FastifyInstance, request: any, rep
 
   const gate = await checkOtpRateLimit(getRedis(fastify), m.phone);
   if (!gate.ok) return otpRateLimitReply(reply, gate);
+  await dropPendingClaim(fastify, m.id, phone);
   const otp = generateOtp();
   await storeOtp(getRedis(fastify), m.phone, otp);
   const sent = await sendOtpWithFallback(m.phone, otp);
@@ -668,7 +717,8 @@ export async function resendOtp(fastify: FastifyInstance, request: any, reply: a
     if (!gate.ok) return otpRateLimitReply(reply, gate);
     const otp = generateOtp();
     await storeOtp(getRedis(fastify), pending.phoneE164, otp);
-    const channels = await deliverSignupOtp(pending.phoneE164, pending.email, otp);
+    await markPendingRegistrationOtp(fastify.prisma, pending.phoneE164, otpHashOf(otp));
+    const channels = await deliverSignupOtp(pending.phoneE164, signupOtpEmail(pending), otp);
     if (!channels.phone && !channels.email) fastify.log.warn({ phone: pending.phoneE164 }, 'OTP resend failed for pending registration (WhatsApp + SMS + email all failed)');
     return signupOtpReply(fastify, reply, 200, pending.phoneE164, otp, channels);
   }
@@ -677,6 +727,10 @@ export async function resendOtp(fastify: FastifyInstance, request: any, reply: a
   if (!gate.ok) return otpRateLimitReply(reply, gate);
   const otp = generateOtp();
   await storeOtp(getRedis(fastify), (member as any).phone, otp);
+  // Resend for a sign-up converting this account: the new OTP belongs to it.
+  // (A plain login drops such a sign-up first — dropPendingClaim.)
+  const claim = await pendingClaimOf(fastify, (member as any).id, phone);
+  if (claim) await markPendingRegistrationOtp(fastify.prisma, claim.phoneE164, otpHashOf(otp));
   const sent = await sendOtpWithFallback((member as any).phone, otp);
   if (!sent) fastify.log.warn({ phone }, 'OTP resend failed (WhatsApp + SMS both failed)');
 
@@ -1010,7 +1064,7 @@ export async function me(fastify: FastifyInstance, request: any, reply: any) {
   return reply.send({ success: true, data: member });
 }
 
-const existingAccountSelect = { id: true, status: true, verificationStatus: true, onboardingSubmittedAt: true } as any;
+const existingAccountSelect = { id: true, phone: true, status: true, verificationStatus: true, onboardingSubmittedAt: true, batchId: true } as any;
 
 /** The member's status fields plus whether it ever had a session (= ever completed an OTP login). */
 async function toExistingAccount(fastify: FastifyInstance, m: any | null): Promise<ExistingAccount | null> {
@@ -1021,6 +1075,7 @@ async function toExistingAccount(fastify: FastifyInstance, m: any | null): Promi
     status: m.status ?? null,
     verificationStatus: m.verificationStatus ?? null,
     onboardingSubmittedAt: m.onboardingSubmittedAt ?? null,
+    batchId: m.batchId ?? null,
     sessionCount,
   };
 }
@@ -1042,8 +1097,10 @@ const isMemberIdClash = (err: any) =>
 
 /**
  * Turns a verified pending sign-up into a member: creates it, or updates the
- * old never-verified row it claimed (nothing is deleted). Re-checks that the
- * claimed row is still unverified, and maps a unique-constraint race to 409.
+ * existing row it claimed — a /home user, an unfinished sign-up or an old
+ * never-verified row (nothing is deleted, no second row is made). Re-checks
+ * that the claimed row is still claimable, and maps a unique-constraint race
+ * to 409.
  */
 async function completePendingRegistration(
   fastify: FastifyInstance,
@@ -1074,13 +1131,23 @@ async function completePendingRegistration(
         where: { id: pending.claimMemberId, deletedAt: null } as any,
         select: existingAccountSelect,
       });
-      const decision = decideRegistration({ phoneMember: null, emailMember: await toExistingAccount(fastify, current) });
+      const account = await toExistingAccount(fastify, current);
+      const holdsPhone = !!current && normalizePhoneForLookup(pending.phoneE164).includes((current as any).phone);
+      const decision = decideRegistration(holdsPhone
+        ? { phoneMember: account, emailMember: account }
+        : { phoneMember: null, emailMember: account });
       if (!current || !decision.ok) {
         await deletePendingRegistration(fastify.prisma, pending.phoneE164);
         return { status: 409, error: 'This account has already been activated. Please log in.' };
       }
       await (fastify.prisma.member as any).update({ where: { id: pending.claimMemberId }, data });
       memberId = pending.claimMemberId;
+      // A /home user who signs up becomes a member: off the Users list and out
+      // of courses-only mode, into the onboarding form like any sign-up.
+      await fastify.prisma.$executeRawUnsafe(
+        `UPDATE members SET signup_source = 'signup' WHERE id = $1::uuid AND signup_source = 'home'`, memberId,
+      ).catch((err: any) => fastify.log.warn({ err: err?.message, memberId }, 'Self-signup: converting the /home user failed'));
+      void invalidateCache(getRedis(fastify), `me:${memberId}`);
     } else {
       let created: any;
       for (let attempt = 1; ; attempt++) {
@@ -1192,10 +1259,11 @@ export async function signup(fastify: FastifyInstance, request: any, reply: any)
       email: cleanEmail,
       passwordHash: await bcrypt.hash(password, 12),
       profilePhotoUrl: photo.url,
+      ...(decision.phoneOnlyOtp ? { phoneOnlyOtp: true } : {}),
     },
   });
 
-  return sendPendingRegistrationOtp(fastify, reply, phoneCheck.e164, cleanEmail, 201);
+  return sendPendingRegistrationOtp(fastify, reply, phoneCheck.e164, decision.phoneOnlyOtp ? '' : cleanEmail, 201);
 }
 
 // POST /api/user-auth/signup/photo  (public — before the account exists)
