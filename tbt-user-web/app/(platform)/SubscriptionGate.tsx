@@ -8,6 +8,7 @@ import { Lock, X, Clock, CheckCircle2, Loader2 } from "lucide-react";
 import apiClient from "@/lib/api/client";
 import { SIGN_IN_PATH, signOut } from "@/lib/auth/signOut";
 import { useSuppressAds } from "@/lib/ads/useRegisterMedia";
+import { courseOnlyAllows } from "@/lib/utils/courseOnly";
 
 // Paths where the free-plan / expired-subscription interceptors are suspended
 const EXEMPT_PATHS = ["/Products", "/profile", "/courses"];
@@ -228,6 +229,9 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
 
   const isExempt = EXEMPT_PATHS.some((p) => pathname.startsWith(p));
   const isPendingExempt = PENDING_EXEMPT_PATHS.some((p) => pathname.startsWith(p));
+  // A /home user who signed up as a member keeps the pages they had (Courses,
+  // Community, …) while waiting for approval; other pages send them to onboarding.
+  const keepsCoursePage = !!(me as any)?.keepCourses && courseOnlyAllows(pathname);
 
   useEffect(() => {
     if (isLoading || isFetching) return;
@@ -240,7 +244,7 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
     if (isExempt || !me) return;
     // Accounts made by the /home sign-in are pending but browse Courses and
     // Community freely (NavAccessGuard keeps them there); no onboarding redirect.
-    if ((me as any).courseOnly) return;
+    if ((me as any).courseOnly || keepsCoursePage) return;
     if ((me as any).status === "pending") {
       // pending + awaiting_kyc → must reach the self-onboarding wizard.
       // All other pending states (under_review, changes_requested, etc.) stay
@@ -257,7 +261,7 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
     if (sub && new Date(sub.endDate) < new Date()) {
       router.replace("/Products");
     }
-  }, [me, isLoading, isFetching, isError, isExempt, isPendingExempt, router]);
+  }, [me, isLoading, isFetching, isError, isExempt, isPendingExempt, keepsCoursePage, router]);
 
   // Block render until auth state is known — prevents platform page flash for
   // unauthenticated users (cookies are cross-domain so middleware can't check them;
@@ -267,7 +271,7 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
   // children flash briefly for unauthenticated visitors.
   if (isLoading || isError) return <PageLoader />;
 
-  if ((me as any)?.courseOnly) return <>{children}</>;
+  if ((me as any)?.courseOnly || keepsCoursePage) return <>{children}</>;
 
   // Pending users: page content visible, but every click opens the pending popup —
   // except awaiting_kyc (redirected above) and the onboarding wizard itself.

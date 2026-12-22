@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSignupPhotoUrl, decideRegistration, EMAIL_TAKEN, isNeverVerified, NEEDS_SUPPORT, normalizeEmail, PHONE_TAKEN, SIGNUP_PHOTO_INVALID, signupPhotoBases, type ExistingAccount } from './registrationLogic.js';
+import { checkSignupPhotoUrl, decideRegistration, EMAIL_TAKEN, isNeverVerified, isUnfinishedAccount, NEEDS_SUPPORT, normalizeEmail, PHONE_TAKEN, SIGNUP_PHOTO_INVALID, signupPhotoBases, type ExistingAccount } from './registrationLogic.js';
 
 const acct = (id: string, extra: Partial<ExistingAccount> = {}): ExistingAccount => ({
   id, status: 'pending', verificationStatus: 'awaiting_kyc', onboardingSubmittedAt: null, sessionCount: 0, ...extra,
@@ -18,19 +18,52 @@ describe('isNeverVerified', () => {
   });
 });
 
+describe('isUnfinishedAccount', () => {
+  it('is true for a pending account that never sent the onboarding form, signed in or not', () => {
+    expect(isUnfinishedAccount(acct('a'))).toBe(true);
+    expect(isUnfinishedAccount(acct('a', { sessionCount: 5 }))).toBe(true);
+    expect(isUnfinishedAccount(acct('a', { verificationStatus: null }))).toBe(true);
+  });
+  it('is false for a member: approved, in review, sent back for changes, verified, or in a batch', () => {
+    expect(isUnfinishedAccount(acct('a', { status: 'active' }))).toBe(false);
+    expect(isUnfinishedAccount(acct('a', { onboardingSubmittedAt: new Date() }))).toBe(false);
+    for (const v of ['under_review', 'changes_requested', 'verified', 'rejected']) {
+      expect(isUnfinishedAccount(acct('a', { verificationStatus: v })), v).toBe(false);
+    }
+    expect(isUnfinishedAccount(acct('a', { batchId: 'b1' }))).toBe(false);
+    expect(isUnfinishedAccount(acct('a', { status: 'suspended' }))).toBe(false);
+  });
+});
+
 describe('decideRegistration', () => {
   it('a brand-new phone and email proceed to OTP', () => {
-    expect(decideRegistration({ phoneMember: null, emailMember: null })).toEqual({ ok: true, claimMemberId: null });
+    expect(decideRegistration({ phoneMember: null, emailMember: null })).toEqual({ ok: true, claimMemberId: null, phoneOnlyOtp: false });
   });
 
-  it('a real account with the phone or email still blocks', () => {
-    expect(decideRegistration({ phoneMember: acct('p', { sessionCount: 2 }), emailMember: null })).toEqual({ ok: false, status: 409, error: PHONE_TAKEN });
+  it('a member with the phone or email still blocks', () => {
+    expect(decideRegistration({ phoneMember: acct('p', { status: 'active', sessionCount: 2 }), emailMember: null })).toEqual({ ok: false, status: 409, error: PHONE_TAKEN });
+    expect(decideRegistration({ phoneMember: acct('p', { onboardingSubmittedAt: new Date(), verificationStatus: 'under_review', sessionCount: 1 }), emailMember: null })).toEqual({ ok: false, status: 409, error: PHONE_TAKEN });
+    expect(decideRegistration({ phoneMember: acct('p', { batchId: 'b1', sessionCount: 1 }), emailMember: null })).toEqual({ ok: false, status: 409, error: PHONE_TAKEN });
     expect(decideRegistration({ phoneMember: null, emailMember: acct('e', { status: 'active' }) })).toEqual({ ok: false, status: 409, error: EMAIL_TAKEN });
   });
 
+  it('a /home user or unfinished sign-up holding the phone is converted, with the OTP on the phone only', () => {
+    const home = acct('home', { sessionCount: 3 });
+    expect(decideRegistration({ phoneMember: home, emailMember: null })).toEqual({ ok: true, claimMemberId: 'home', phoneOnlyOtp: true });
+    expect(decideRegistration({ phoneMember: home, emailMember: home })).toEqual({ ok: true, claimMemberId: 'home', phoneOnlyOtp: true });
+  });
+
+  it('a used account is never claimed through its email alone', () => {
+    expect(decideRegistration({ phoneMember: null, emailMember: acct('home', { sessionCount: 1 }) })).toEqual({ ok: false, status: 409, error: EMAIL_TAKEN });
+  });
+
+  it('the email of someone else still blocks converting the phone holder', () => {
+    expect(decideRegistration({ phoneMember: acct('home', { sessionCount: 1 }), emailMember: acct('x', { status: 'active' }) })).toEqual({ ok: false, status: 409, error: EMAIL_TAKEN });
+  });
+
   it('an unverified old sign-up with the same email no longer blocks: the retry claims it', () => {
-    expect(decideRegistration({ phoneMember: null, emailMember: acct('old') })).toEqual({ ok: true, claimMemberId: 'old' });
-    expect(decideRegistration({ phoneMember: acct('old'), emailMember: acct('old') })).toEqual({ ok: true, claimMemberId: 'old' });
+    expect(decideRegistration({ phoneMember: null, emailMember: acct('old') })).toEqual({ ok: true, claimMemberId: 'old', phoneOnlyOtp: false });
+    expect(decideRegistration({ phoneMember: acct('old'), emailMember: acct('old') })).toEqual({ ok: true, claimMemberId: 'old', phoneOnlyOtp: true });
   });
 
   it('two different unverified sign-ups for the phone and the email need support, never a silent merge', () => {

@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LINK_RESOURCE_TYPE, linkButtonLabel } from '../../lib/resourceUrl.js';
-import { isCourseOnlyMember, needsZrmAttendance, zrmAttendedAllDays } from '../../lib/homeMember.js';
+import { isCourseOnlyMember, keepsCourseAccess, needsZrmAttendance, zrmAttendedAllDays } from '../../lib/homeMember.js';
 import { phoneLookupVariants } from '../../lib/phoneNumber.js';
 import { env } from '../../config/env.js';
 import { generateBunnyToken } from '../../lib/bunnyToken.js';
@@ -532,6 +532,8 @@ export async function getMeHandler(request: FastifyRequest, reply: FastifyReply)
       : null,
     onboardingReviewNote: (member as any).onboardingReviewNote ?? null,
     courseOnly,
+    // Converted /home user: Courses and Community stay open while pending (web SubscriptionGate).
+    keepCourses: keepsCourseAccess({ signupSource, status: (member as any).status }),
     totalPoints: member.totalPoints,
     currentStreak: streak?.currentStreak ?? member.currentStreak,
     healthScore: member.healthScore,
