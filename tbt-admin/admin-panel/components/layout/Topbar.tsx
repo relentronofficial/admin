@@ -270,7 +270,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void } = {}) {
         {unacknowledgedTickets > 0 && (
           <button
             onClick={() => router.push("/support?tab=tickets&status=new")}
-            className="relative w-8 h-8 bg-[#1f1f1f] border border-[#dc2626] rounded-md flex items-center justify-center text-[#dc2626] hover:bg-[#2a2a2a] transition-all shadow-sm animate-pulse"
+            className="relative w-8 h-8 bg-[#1f1f1f] border border-[#dc2626] rounded-md flex items-center justify-center text-[#dc2626] hover:bg-[#2a2a2a] transition-all shadow-sm helpdesk-blink"
             aria-label="Unacknowledged support tickets"
             title="Unacknowledged support tickets — click to view"
           >

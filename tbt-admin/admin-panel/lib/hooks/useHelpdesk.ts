@@ -77,7 +77,13 @@ export interface HelpdeskTicket {
   createdAt: string;
   updatedAt: string;
   category?: { id: string; name: string; slug: string } | null;
-  member?: { id: string; firstName: string | null; lastName: string | null; email: string | null } | null;
+  member?: {
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+    accountManager?: { id: string; fullName: string } | null;
+  } | null;
   acknowledgedByAdmin?: { id: string; fullName: string } | null;
   assignedToAdmin?: { id: string; fullName: string } | null;
   replies?: { id: string; body: string; isFromAdmin: boolean; isInternal?: boolean; authorName: string | null; createdAt: string }[];
