@@ -47,7 +47,7 @@ const { CallDockHost, DockedCall, callDock } = await import("@/components/calls/
 const join = (over: Record<string, unknown> = {}) => ({
   token: "tok",
   wsUrl: "wss://lk.example.test",
-  title: "Account Manager Call",
+  title: "Business Coach Call",
   peerName: "Dinesh",
   endsAt: new Date(Date.now() + 30 * 60_000).toISOString(),
   legId: "leg-1",
@@ -58,7 +58,7 @@ const join = (over: Record<string, unknown> = {}) => ({
 /** Renders the call, passes the mic check, and waits for the room. */
 async function openCall(over: Record<string, unknown> = {}, onClose = vi.fn()) {
   const start = vi.fn(async () => join(over));
-  render(<SupportAudioCall title="Account Manager Call" peerName="Dinesh" start={start} onClose={onClose} />);
+  render(<SupportAudioCall title="Business Coach Call" peerName="Dinesh" start={start} onClose={onClose} />);
   expect(start).not.toHaveBeenCalled(); // nothing is joined during the mic check
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Join call" })); });
   expect(start).toHaveBeenCalledTimes(1);
@@ -79,7 +79,7 @@ afterEach(cleanup);
 
 describe("SupportAudioCall", () => {
   it("checks the microphone first, then joins audio only, with no link, and rings", async () => {
-    render(<SupportAudioCall title="Account Manager Call" peerName="Dinesh" start={async () => join()} onClose={() => {}} />);
+    render(<SupportAudioCall title="Business Coach Call" peerName="Dinesh" start={async () => join()} onClose={() => {}} />);
     expect(lk.roomProps).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Join call" })); });
     expect(lk.roomProps).toMatchObject({ serverUrl: "wss://lk.example.test", token: "tok", audio: true, video: false, connect: true });
@@ -132,8 +132,8 @@ describe("SupportAudioCall", () => {
     lk.remotes = [{ name: "Dinesh", identity: "host:1" }];
     const onClose = vi.fn(() => callDock.end("support-call:bk-1"));
     const page = render(
-      <DockedCall id="support-call:bk-1" title="Account Manager Call" kind="audio">
-        <SupportAudioCall title="Account Manager Call" peerName="Dinesh" start={async () => join()} onClose={onClose} />
+      <DockedCall id="support-call:bk-1" title="Business Coach Call" kind="audio">
+        <SupportAudioCall title="Business Coach Call" peerName="Dinesh" start={async () => join()} onClose={onClose} />
       </DockedCall>,
     );
     render(<CallDockHost />);

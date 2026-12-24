@@ -227,8 +227,6 @@ export function canMarkAttendance(input: { bookingStatus: string; session: Sessi
 export const SLOT_TIMEZONE = 'Asia/Kolkata';
 const IST_OFFSET_MS = 330 * 60_000;
 export const MAX_SLOTS_PER_PUBLISH = 60;
-/** Most bookable slots one host (or, with no host, one category) can have on an IST date. */
-export const MAX_SLOTS_PER_DAY = 5;
 
 export type SlotStatus = 'available' | 'booked' | 'cancelled' | 'in_progress' | 'completed';
 
@@ -278,8 +276,8 @@ const overlaps = (a: Interval, b: Interval) => a.startsAt.getTime() < endMs(b) &
 /**
  * Validates a batch of slots the admin is publishing. Every start must be in the
  * future, unique, and must not overlap another slot in the batch or a live
- * (scheduled, unfinished) slot the same host already has, and no IST date may
- * end up with more than MAX_SLOTS_PER_DAY of them. Returns the first problem so
+ * (scheduled, unfinished) slot the same host already has. There is no limit
+ * on how many slots a host can have on one day. Returns the first problem so
  * the admin can fix it before anything is written.
  */
 export function validateSlotBatch(input: {
@@ -305,27 +303,6 @@ export function validateSlotBatch(input: {
     }
     const clash = existing.find((e) => overlaps(e, slot));
     if (clash) return deny(409, 'slot_conflict', `${fmt(s)} overlaps a slot already published at ${fmt(clash.startsAt)}.`);
-  }
-  const perDay = new Map<string, { added: number; existing: number }>();
-  for (const s of sorted) {
-    const key = istDateKey(s);
-    const day = perDay.get(key) ?? { added: 0, existing: 0 };
-    perDay.set(key, { ...day, added: day.added + 1 });
-  }
-  for (const e of existing) {
-    const day = perDay.get(istDateKey(e.startsAt));
-    if (day) day.existing += 1;
-  }
-  for (const [date, { added, existing: already }] of perDay) {
-    if (added + already > MAX_SLOTS_PER_DAY) {
-      return deny(
-        already ? 409 : 400,
-        'day_limit',
-        already
-          ? `${date} already has ${already} slot${already === 1 ? '' : 's'}. At most ${MAX_SLOTS_PER_DAY} slots per day.`
-          : `At most ${MAX_SLOTS_PER_DAY} slots per day (${date} has ${added}).`,
-      );
-    }
   }
   return { ok: true };
 }
@@ -379,14 +356,14 @@ export function isSupportCallHostRole(role: string | null | undefined): boolean 
 }
 
 /**
- * Account Manager Calls (category `one_to_one`) are hosted by Account Managers
- * only: members pick their Account Manager and book that person's slots. An
- * Admin / Super Admin who also holds the Account Manager role counts
+ * Business Coach Calls (category `one_to_one`) are hosted by Business Coaches
+ * only: members pick their Business Coach and book that person's slots. An
+ * Admin / Super Admin who also holds the Business Coach role counts
  * (`isAccountManager`, lib/accountManagerRole.ts). Every other category can be
  * hosted by any support-call host role.
  */
 export const ACCOUNT_MANAGER_CALL_CATEGORY = 'one_to_one';
-export const ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE = 'Only Account Managers can publish Account Manager Calls.';
+export const ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE = 'Only Business Coaches can publish Business Coach Calls.';
 
 export function canHostCategory(
   role: string | null | undefined,
@@ -397,8 +374,8 @@ export function canHostCategory(
 }
 
 /**
- * Whether a member is offered a slot: Account Manager Calls only with an
- * Account Manager. A slot the member already booked always stays visible, so
+ * Whether a member is offered a slot: Business Coach Calls only with an
+ * Business Coach. A slot the member already booked always stays visible, so
  * they can still join or cancel it.
  */
 export function memberSeesSlot(
@@ -412,8 +389,8 @@ export function memberSeesSlot(
 export function hostRoleLabel(role: string | null | undefined, alsoAccountManager?: boolean | null): string | null {
   switch (role) {
     case 'super_admin':
-    case 'admin': return alsoAccountManager ? 'Admin · Account Manager' : 'Admin';
-    case 'account_manager': return 'Account Manager';
+    case 'admin': return alsoAccountManager ? 'Admin · Business Coach' : 'Admin';
+    case 'account_manager': return 'Business Coach';
     case 'mentor': return 'Mentor';
     default: return null;
   }
@@ -441,7 +418,7 @@ export function canManageSupportSession(
 /**
  * Who may SEE a slot (session list, its bookings, call history, recordings):
  * Admins and Super Admins see every slot, read-only unless it is theirs;
- * Mentors and Account Managers see only their own.
+ * Mentors and Business Coaches see only their own.
  */
 export function canViewSupportSession(
   role: string | null | undefined,
@@ -473,7 +450,7 @@ export function isFullAccessRole(role: string | null | undefined): boolean {
 
 /**
  * A support call is "1:1" when its session has exactly one seat — whatever the
- * category (a 1-seat Sales or Tech call is just as private as an Account Manager Call).
+ * category (a 1-seat Sales or Tech call is just as private as a Business Coach Call).
  * Same rule as the admin Support Calls page's "1:1 only" filter and badge
  * (`session.capacity === 1`), so notifications and the admin list agree.
  */

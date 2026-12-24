@@ -16,7 +16,7 @@ export const createAdminSchema = z.object({
   }),
   profilePhotoUrl: z.string().optional().or(z.literal('')),
   role: z.string().min(1, "Role is required"),
-  // Admin / Super Admin who also works as an Account Manager.
+  // Admin / Super Admin who also works as a Business Coach.
   isAccountManager: z.boolean().optional(),
   department: z.string().min(1, "Department is required"),
   designation: z.string().max(100).optional().or(z.literal('')),

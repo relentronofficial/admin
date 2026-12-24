@@ -23,7 +23,6 @@ import {
   groupByIstDate,
   istDateKey,
   istToIso,
-  MAX_SLOTS_PER_DAY,
   monthGrid,
   monthOf,
   monthRange,
@@ -39,13 +38,13 @@ export const SUPPORT_CALL_CATEGORIES: { id: SupportCallCategory; label: string; 
   { id: "tech_support", label: "Tech Calls", icon: "⚙" },
   { id: "content_support", label: "Content Calls", icon: "▶" },
   { id: "ad_support", label: "Marketing Calls", icon: "📢" },
-  { id: "one_to_one", label: "Account Manager Calls", icon: "🤝" },
+  { id: "one_to_one", label: "Business Coach Calls", icon: "🤝" },
   { id: "group_call", label: "Live Group Q&A", icon: "👥" },
 ];
 /**
- * Call types the signed-in person may publish. Account Manager Calls are
- * hosted by Account Managers only, including an Admin / Super Admin who also
- * holds the Account Manager role (the server refuses anyone else); `keep`
+ * Call types the signed-in person may publish. Business Coach Calls are
+ * hosted by Business Coaches only, including an Admin / Super Admin who also
+ * holds the Business Coach role (the server refuses anyone else); `keep`
  * keeps a slot's current type listed when editing it.
  */
 export function publishableCategories(
@@ -55,7 +54,7 @@ export function publishableCategories(
   const am = isAccountManagerAdmin(who);
   return SUPPORT_CALL_CATEGORIES.filter((c) => c.id !== "one_to_one" || am || c.id === keep);
 }
-export const ACCOUNT_MANAGER_ONLY_HINT = "Account Manager Calls can only be published by Account Managers.";
+export const ACCOUNT_MANAGER_ONLY_HINT = "Business Coach Calls can only be published by Business Coaches.";
 
 export const CATEGORY_LABEL = Object.fromEntries(
   SUPPORT_CALL_CATEGORIES.map((c) => [c.id, `${c.icon} ${c.label}`]),
@@ -186,7 +185,7 @@ export function PublishAvailabilityModal({
   const categories = publishableCategories(me);
   const [details, setDetails] = useState({
     category: "one_to_one" as SupportCallCategory,
-    title: "Account Manager Calls",
+    title: "Business Coach Calls",
     titleTouched: false,
     description: "",
     hostAdminId: "",
@@ -196,7 +195,7 @@ export function PublishAvailabilityModal({
   });
   const set = <K extends keyof typeof details>(k: K, v: (typeof details)[K]) => setDetails((d) => ({ ...d, [k]: v }));
   const isOneToOne = details.category === "one_to_one";
-  // Only Account Managers publish Account Manager Calls: everyone else starts on Sales Calls.
+  // Only Business Coaches publish Business Coach Calls: everyone else starts on Sales Calls.
   useEffect(() => {
     if (!me || isAccountManager || details.category !== "one_to_one") return;
     setDetails((d) => ({ ...d, category: "sales_support", capacity: d.capacity, title: d.titleTouched ? d.title : "Sales Calls" }));
@@ -218,7 +217,6 @@ export function PublishAvailabilityModal({
     if (new Date(iso).getTime() <= Date.now()) return setError("That time has already passed. Pick a later time.");
     const list = staged[date] ?? [];
     if (list.includes(time)) return setError("That time is already added for this date.");
-    if (list.length >= MAX_SLOTS_PER_DAY) return setError(`At most ${MAX_SLOTS_PER_DAY} slots per day. Remove one to add another.`);
     setStaged({ ...staged, [date]: [...list, time].sort() });
   };
 
@@ -355,7 +353,7 @@ export function PublishAvailabilityModal({
                     <Plus size={14} /> Add Time Slot
                   </button>
                 </div>
-                <p className="text-[11px] text-[#606060] mt-1.5">Each time becomes one {details.durationMinutes}-minute slot. Up to {MAX_SLOTS_PER_DAY} slots per day.</p>
+                <p className="text-[11px] text-[#606060] mt-1.5">Each time becomes one {details.durationMinutes}-minute slot.</p>
               </div>
 
               <div>
@@ -444,7 +442,7 @@ export function PublishAvailabilityModal({
                 <label className={LABEL} htmlFor="pa-seats">Seats per slot</label>
                 <input id="pa-seats" type="number" min={1} max={500} className={INPUT} value={isOneToOne ? 1 : details.capacity}
                   disabled={isOneToOne} onChange={(e) => set("capacity", Number(e.target.value))} />
-                {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Account Manager Calls always have exactly 1 seat.</p>}
+                {isOneToOne && <p className="text-[11px] text-[#606060] mt-1">Business Coach Calls always have exactly 1 seat.</p>}
               </div>
               <AssigneeField value="" onChange={() => {}} />
               <div className="sm:col-span-2">

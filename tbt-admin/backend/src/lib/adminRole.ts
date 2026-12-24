@@ -26,7 +26,7 @@ export const SENSITIVE_ACTION_ROLES = ['super_admin', 'admin'] as const;
 /**
  * Route preHandler: only these admin roles may call the route. Runs after
  * `fastify.authenticate`, which sets `request.adminRole`. A mentor, moderator or
- * account manager calling the API directly gets 403, not just a hidden button.
+ * business coach calling the API directly gets 403, not just a hidden button.
  */
 export function requireAdminRole(roles: readonly string[] = SENSITIVE_ACTION_ROLES) {
   const allowed = new Set(roles);

@@ -108,7 +108,7 @@ describe("calendar grid", () => {
   });
 });
 
-describe("account managers", () => {
+describe("business coaches", () => {
   it("keys a slot by its host admin, then host name, then the TBT team", () => {
     expect(hostKey({ hostAdminId: "a1", hostName: "Priya" })).toBe("admin:a1");
     expect(hostKey({ hostAdminId: null, hostName: " Priya " })).toBe("name:priya");
@@ -118,15 +118,15 @@ describe("account managers", () => {
   it("lists each host once with their open slots, hosts with open slots first", () => {
     const list = accountManagers(
       [
-        session({ id: "1", hostAdminId: "a1", hostName: "Priya", hostRoleLabel: "Account Manager" }),
-        session({ id: "2", hostAdminId: "a1", hostName: "Priya", hostRoleLabel: "Account Manager", startsAt: "2026-10-23T10:30:00Z" }),
+        session({ id: "1", hostAdminId: "a1", hostName: "Priya", hostRoleLabel: "Business Coach" }),
+        session({ id: "2", hostAdminId: "a1", hostName: "Priya", hostRoleLabel: "Business Coach", startsAt: "2026-10-23T10:30:00Z" }),
         session({ id: "3", hostAdminId: "a2", hostName: "Arun", seatsLeft: 0 }),
         session({ id: "4", hostAdminId: null, hostName: null }),
       ],
       NOW,
     );
     expect(list).toEqual([
-      { key: "admin:a1", name: "Priya", roleLabel: "Account Manager", openSlots: 2 },
+      { key: "admin:a1", name: "Priya", roleLabel: "Business Coach", openSlots: 2 },
       { key: "team", name: "TBT Team", roleLabel: null, openSlots: 1 },
       { key: "admin:a2", name: "Arun", roleLabel: null, openSlots: 0 },
     ]);

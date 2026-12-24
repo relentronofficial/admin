@@ -36,7 +36,7 @@ describe('who may use which admin tool', () => {
     expect(names('super_admin')).toHaveLength(adminTools.length);
     expect(names('admin')).toHaveLength(adminTools.length);
   });
-  it('account managers and mentors get no company-wide figures', () => {
+  it('business coaches and mentors get no company-wide figures', () => {
     for (const role of ['account_manager', 'mentor']) {
       expect(names(role).sort()).toEqual(['getAtRiskMembers', 'getInactiveMembers', 'getMemberDetails', 'getMemberProgress', 'getPendingSubmissions', 'getSupportCalls', 'getSupportTickets', 'searchMembers']);
     }

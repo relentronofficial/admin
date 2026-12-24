@@ -3,7 +3,7 @@
 /**
  * Floating call button (bottom-left, opposite the TBT Assistant). It lists the same
  * Expert Support Call types as the Mentorship page and opens the same booking panel
- * (SupportCallPanel): pick your account manager → date → free slot → confirm. The
+ * (SupportCallPanel): pick your business coach → date → free slot → confirm. The
  * "Join call" button in that panel turns on only inside the call's join window.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -85,7 +85,7 @@ export function FloatingCallButton() {
               <div>
                 <p className="text-sm font-bold" style={{ color: "#f5f5f7" }}>{title}</p>
                 <p className="text-[11px]" style={{ color: "#93939b" }}>
-                  {t("callMenuSubtitle", "Book or manage your calls with your account manager")}
+                  {t("callMenuSubtitle", "Book or manage your calls with your business coach")}
                 </p>
               </div>
               <button

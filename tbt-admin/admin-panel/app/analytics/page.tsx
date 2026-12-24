@@ -196,7 +196,7 @@ function MemberActivityTable() {
     try {
       const res = await fetchMemberActivityAnalytics({ ...params, page: 1, limit: 5000 });
       const list: any[] = res?.data ?? [];
-      const header = ["Member ID", "Name", "Email", "Phone", "Status", "Plan", "Batch", "Account manager", "Joined", "Last active",
+      const header = ["Member ID", "Name", "Email", "Phone", "Status", "Plan", "Batch", "Business coach", "Joined", "Last active",
         `Active days (${rangeDays}d)`, `Active minutes (${rangeDays}d)`, `Video minutes (${rangeDays}d)`,
         `Lessons completed (${rangeDays}d)`, "Lessons completed (all time)", "Watch minutes (all time)",
         "Courses enrolled", `Tasks submitted (${rangeDays}d)`, "Weekly report this week"];
@@ -325,7 +325,7 @@ function MemberActivityTable() {
               <thead>
                 <tr className="bg-[#1a1a1a] border-b border-[#2a2a2a]">
                   <Th k="name">Member</Th>
-                  <Th>Account manager</Th>
+                  <Th>Business coach</Th>
                   <Th k="last_active">Last active</Th>
                   <Th k="active_days" right>Active days</Th>
                   <Th k="active_minutes" right>Time on app</Th>

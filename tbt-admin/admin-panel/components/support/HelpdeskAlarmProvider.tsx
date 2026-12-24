@@ -126,7 +126,7 @@ function errMsg(err: any, fallback: string) {
  *  - assigned to me    → silent row: reassign it to anyone, or acknowledge it.
  *  - assigned to other → slim silent "assigned to X" line (a Super Admin can
  *                        acknowledge for them).
- * Every row shows the raising member's account manager.
+ * Every row shows the raising member's business coach.
  */
 export function HelpdeskAlarmProvider() {
   const router = useRouter();
@@ -311,7 +311,7 @@ export function HelpdeskAlarmProvider() {
     const am = t.member?.accountManager?.fullName;
     return (
       <>
-        {" · "}Account Manager:{" "}
+        {" · "}Business Coach:{" "}
         <span className={am ? "text-[#f0f0f0]" : "text-[#606060]"}>{am ?? (t.member ? "Not assigned" : "—")}</span>
       </>
     );

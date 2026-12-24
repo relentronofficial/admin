@@ -38,7 +38,7 @@ export function bookLocked(batchIds: unknown, memberBatchId: string | null): boo
 }
 
 const word = { type: 'string' as const, required: true, maxLength: 60 };
-const category = { type: 'string' as const, required: true, enum: SUPPORT_CALL_CATEGORIES, description: 'sales_support = Sales, tech_support = Tech, content_support = Content, ad_support = Marketing, one_to_one = Account Manager Calls, group_call = Group Q&A.' };
+const category = { type: 'string' as const, required: true, enum: SUPPORT_CALL_CATEGORIES, description: 'sales_support = Sales, tech_support = Tech, content_support = Content, ad_support = Marketing, one_to_one = Business Coach Calls, group_call = Group Q&A.' };
 
 export async function myCourses(c: MemberToolCtx) {
   const [access, enrolled] = await Promise.all([
@@ -282,7 +282,7 @@ async function openSlots(c: MemberToolCtx, cat: SupportCallCategory) {
               EXISTS (SELECT 1 FROM support_call_bookings y WHERE y.session_id = s.id AND y.member_id = $1::uuid AND y.status <> 'cancelled') AS mine
          FROM support_call_sessions s WHERE s.category = $2 AND s.status = 'scheduled' AND s.starts_at > $3::timestamptz
      ) q WHERE NOT q.mine AND q.active_count < q.capacity ORDER BY q.starts_at LIMIT 100`, c.memberId, cat, c.now);
-  // Account Manager Calls are only offered with an Account Manager.
+  // Business Coach Calls are only offered with a Business Coach.
   return rows
     .map((r) => ({ session: mapSession(r), active: Number(r.active_count) }))
     .filter((r) => memberSeesSlot(r.session, false));

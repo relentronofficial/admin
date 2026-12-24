@@ -10,7 +10,7 @@
 export const OVERVIEW_ALL_MEMBERS_ROLES = new Set(['super_admin', 'admin']);
 
 export interface OverviewRelation {
-  /** The member's account manager is the acting admin. */
+  /** The member's business coach is the acting admin. */
   isAccountManager: boolean;
   /** The member booked a support call the acting admin hosts (any time). */
   bookedOnTheirCall: boolean;

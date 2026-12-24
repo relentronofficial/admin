@@ -103,7 +103,7 @@ describe("SupportCallPanel — slot booking", () => {
     ["⚙ Tech Calls", "tech_support"],
     ["▶ Content Calls", "content_support"],
     ["📢 Marketing Calls", "ad_support"],
-    ["🤝 Account Manager Calls", "one_to_one"],
+    ["🤝 Business Coach Calls", "one_to_one"],
     ["👥 Live Group Q&A", "group_call"],
   ])("%s loads its own category", (label, category) => {
     renderPanel(label, category);
@@ -266,7 +266,7 @@ describe("SupportCallPanel — slot booking", () => {
 
   it("a 0/0 category cannot be booked", () => {
     state.calls.data = view(SESSIONS, { allocated: 0, used: 0, reserved: 0, remaining: 0 });
-    renderPanel("🤝 Account Manager Calls", "one_to_one");
+    renderPanel("🤝 Business Coach Calls", "one_to_one");
     expect(screen.getAllByText("Not included in your plan").length).toBeGreaterThan(0);
     expect((dayButton(22) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: /Confirm Booking/ })).toBeNull();
@@ -274,7 +274,7 @@ describe("SupportCallPanel — slot booking", () => {
 
   it("a 0/0 category says 'not included' even when no slots are open", () => {
     state.calls.data = view([], { allocated: 0, used: 0, reserved: 0, remaining: 0 });
-    renderPanel("🤝 Account Manager Calls", "one_to_one");
+    renderPanel("🤝 Business Coach Calls", "one_to_one");
     expect(screen.getByText("This call type isn't included in your plan.")).toBeTruthy();
     expect(screen.queryByText("No available slots right now. Please check again later.")).toBeNull();
   });
@@ -434,9 +434,9 @@ describe("SupportCallPanel — extra calls with TBT coins", () => {
   });
 });
 
-describe("SupportCallPanel — account manager", () => {
+describe("SupportCallPanel — business coach", () => {
   const TWO_HOSTS = [
-    session({ id: "priya-thu", hostAdminId: "a-priya", hostName: "Priya", hostRoleLabel: "Account Manager", startsAt: "2026-10-22T10:30:00Z" }),
+    session({ id: "priya-thu", hostAdminId: "a-priya", hostName: "Priya", hostRoleLabel: "Business Coach", startsAt: "2026-10-22T10:30:00Z" }),
     session({ id: "arun-fri", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-23T05:30:00Z" }),
     session({ id: "arun-full", hostAdminId: "a-arun", hostName: "Arun", startsAt: "2026-10-24T05:30:00Z", seatsLeft: 0 }),
   ];
@@ -444,19 +444,19 @@ describe("SupportCallPanel — account manager", () => {
   const pickManager = (name: string) =>
     fireEvent.click(within(managerList()).getAllByRole("radio").find((b) => b.textContent?.includes(name))!);
 
-  it("Account Manager Calls ask the member to choose their Account Manager", () => {
+  it("Business Coach Calls ask the member to choose their Business Coach", () => {
     state.calls.data = view([
-      session({ id: "dinesh-1", hostAdminId: "a-dinesh", hostName: "Dinesh", hostRoleLabel: "Account Manager", startsAt: "2026-10-22T10:30:00Z" }),
-      session({ id: "karthik-1", hostAdminId: "a-karthik", hostName: "Karthik", hostRoleLabel: "Account Manager", startsAt: "2026-10-23T05:30:00Z" }),
+      session({ id: "dinesh-1", hostAdminId: "a-dinesh", hostName: "Dinesh", hostRoleLabel: "Business Coach", startsAt: "2026-10-22T10:30:00Z" }),
+      session({ id: "karthik-1", hostAdminId: "a-karthik", hostName: "Karthik", hostRoleLabel: "Business Coach", startsAt: "2026-10-23T05:30:00Z" }),
     ]);
-    renderPanel("🤝 Account Manager Calls", "one_to_one");
-    const list = screen.getByRole("radiogroup", { name: "Choose your Account Manager" });
-    expect(screen.getByText("1. Choose your Account Manager")).toBeTruthy();
+    renderPanel("🤝 Business Coach Calls", "one_to_one");
+    const list = screen.getByRole("radiogroup", { name: "Choose your Business Coach" });
+    expect(screen.getByText("1. Choose your Business Coach")).toBeTruthy();
     expect(within(list).getAllByRole("radio").map((b) => b.textContent)).toEqual([
       expect.stringContaining("Dinesh"),
       expect.stringContaining("Karthik"),
     ]);
-    expect(screen.getByText("Pick your Account Manager to see their free slots.")).toBeTruthy();
+    expect(screen.getByText("Pick your Business Coach to see their free slots.")).toBeTruthy();
     expect(screen.queryByRole("grid", { name: "Choose a date" })).toBeNull();
     fireEvent.click(within(list).getAllByRole("radio")[1]);
     expect(screen.getByRole("grid", { name: "Choose a date" })).toBeTruthy();
@@ -471,7 +471,7 @@ describe("SupportCallPanel — account manager", () => {
     expect(screen.queryByRole("grid", { name: "Choose a date" })).toBeNull();
     expect(screen.getByText("Pick a person to see the slots assigned to them.")).toBeTruthy();
     // Members see each person's role, not just a name.
-    expect(names[1]).toContain("Account Manager");
+    expect(names[1]).toContain("Business Coach");
   });
 
   it("picking an admin opens the calendar with only their free slots, and books with them", async () => {

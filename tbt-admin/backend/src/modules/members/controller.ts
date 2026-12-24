@@ -380,7 +380,7 @@ export async function exportMembersHandler(request: FastifyRequest, reply: Fasti
   };
   const header = [
     'Member ID', 'First Name', 'Last Name', 'Email', 'Phone', 'Status',
-    'Membership Plan', 'Verification', 'Batch', 'Account Manager',
+    'Membership Plan', 'Verification', 'Batch', 'Business Coach',
     'Business Name', 'Business Type', 'City', 'State', 'Sector', 'Industry',
     'Business Stage', 'Churn Risk', 'Health Score', 'Current Tier',
     'Total Points', 'Joined', 'Last Active',

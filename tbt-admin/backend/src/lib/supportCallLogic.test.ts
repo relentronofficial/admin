@@ -27,7 +27,6 @@ import {
   canChangeSlotTime,
   canDeleteSlot,
   MAX_SLOTS_PER_PUBLISH,
-  MAX_SLOTS_PER_DAY,
   slotTimeMatches,
 } from './supportCallLogic.js';
 import { computeSupportQuota } from './supportQuota.js';
@@ -175,7 +174,7 @@ describe('canManageSupportSession', () => {
 });
 
 describe('canViewSupportSession', () => {
-  it('admins see every slot; mentors and account managers only their own', () => {
+  it('admins see every slot; mentors and business coaches only their own', () => {
     expect(canViewSupportSession('admin', 'a1', { hostAdminId: 'm1' })).toBe(true);
     expect(canViewSupportSession('super_admin', 's1', { hostAdminId: null })).toBe(true);
     expect(canViewSupportSession('mentor', 'm1', { hostAdminId: 'm1' })).toBe(true);
@@ -185,22 +184,22 @@ describe('canViewSupportSession', () => {
   });
 });
 
-describe('Account Manager Calls', () => {
-  it('only Account Managers host them; other categories any host role', () => {
+describe('Business Coach Calls', () => {
+  it('only Business Coaches host them; other categories any host role', () => {
     expect(canHostCategory('account_manager', 'one_to_one')).toBe(true);
     for (const r of ['admin', 'super_admin', 'mentor', null]) expect(canHostCategory(r, 'one_to_one')).toBe(false);
     for (const r of ['admin', 'mentor', 'account_manager']) expect(canHostCategory(r, 'tech_support')).toBe(true);
   });
-  it('an Admin / Super Admin who also holds the Account Manager role hosts them too', () => {
+  it('an Admin / Super Admin who also holds the Business Coach role hosts them too', () => {
     expect(canHostCategory('admin', 'one_to_one', true)).toBe(true);
     expect(canHostCategory('super_admin', 'one_to_one', true)).toBe(true);
-    // Mentors and Moderators cannot hold the Account Manager role.
+    // Mentors and Moderators cannot hold the Business Coach role.
     expect(canHostCategory('mentor', 'one_to_one', true)).toBe(false);
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'super_admin', hostIsAccountManager: true }, false)).toBe(true);
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin', hostIsAccountManager: false }, false)).toBe(false);
-    expect(hostRoleLabel('admin', true)).toBe('Admin · Account Manager');
+    expect(hostRoleLabel('admin', true)).toBe('Admin · Business Coach');
   });
-  it('members are offered only Account Manager slots there, but keep their own bookings', () => {
+  it('members are offered only Business Coach slots there, but keep their own bookings', () => {
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'account_manager' }, false)).toBe(true);
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin' }, false)).toBe(false);
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: null }, false)).toBe(false);
@@ -220,7 +219,7 @@ describe('resolveSlotAssignee', () => {
     expect(resolveSlotAssignee({ acting: { id: 'm1', role: 'mentor', fullName: 'D' }, requestedHostId: 'a1' })).toMatchObject({ ok: false, status: 403 });
   });
   it('labels roles for members', () => {
-    expect(hostRoleLabel('account_manager')).toBe('Account Manager');
+    expect(hostRoleLabel('account_manager')).toBe('Business Coach');
     expect(hostRoleLabel('super_admin')).toBe('Admin');
     expect(hostRoleLabel('mentor')).toBe('Mentor');
     expect(hostRoleLabel(null)).toBeNull();
@@ -397,32 +396,13 @@ describe('validateSlotBatch', () => {
     expect(validateSlotBatch({ ...ok, existing, startsAt: [at(145)] }).ok).toBe(true);
   });
 
-  // NOW is 15:30 IST on 2026-10-20, so at(60)…at(450) are the same IST date and at(510) is the next day.
-  const sameDay = (n: number, from = 60) => Array.from({ length: n }, (_, i) => at(from + i * 60));
-  const asExisting = (starts: Date[]) => starts.map((startsAt) => ({ startsAt, durationMinutes: 30 }));
-
-  it(`allows up to ${MAX_SLOTS_PER_DAY} slots on one IST date`, () => {
-    expect(validateSlotBatch({ ...ok, startsAt: sameDay(MAX_SLOTS_PER_DAY) }).ok).toBe(true);
-  });
-
-  it(`rejects a batch that puts more than ${MAX_SLOTS_PER_DAY} slots on one date`, () => {
-    expect(validateSlotBatch({ ...ok, startsAt: sameDay(MAX_SLOTS_PER_DAY + 1) }))
-      .toMatchObject({ ok: false, status: 400, code: 'day_limit' });
-  });
-
-  it('counts the slots the host already has on that date', () => {
-    expect(validateSlotBatch({ ...ok, existing: asExisting(sameDay(4)), startsAt: [at(330)] }).ok).toBe(true);
-    expect(validateSlotBatch({ ...ok, existing: asExisting(sameDay(5)), startsAt: [at(390)] }))
-      .toMatchObject({ ok: false, status: 409, code: 'day_limit' });
-  });
-
-  it('applies the limit per IST date, not per batch', () => {
-    // 00:00 IST the next day is a fresh date.
-    expect(validateSlotBatch({ ...ok, existing: asExisting(sameDay(5)), startsAt: sameDay(5, 510) }).ok).toBe(true);
-  });
-
-  it('lets an edit move a slot within a full day (the caller excludes the slot being edited)', () => {
-    expect(validateSlotBatch({ ...ok, existing: asExisting(sameDay(4)), startsAt: [at(420)] }).ok).toBe(true);
+  it('has no per-day limit: any number of non-overlapping slots on one IST date', () => {
+    // NOW is 15:30 IST on 2026-10-20: 15 slots from 16:30 to 23:30 IST, all the same date.
+    const many = Array.from({ length: 15 }, (_, i) => at(60 + i * 30));
+    expect(validateSlotBatch({ ...ok, durationMinutes: 20, startsAt: many }).ok).toBe(true);
+    // …on top of 5 the host already has that day.
+    const existing = Array.from({ length: 5 }, (_, i) => ({ startsAt: at(75 + i * 30), durationMinutes: 10 }));
+    expect(validateSlotBatch({ ...ok, durationMinutes: 10, existing, startsAt: many }).ok).toBe(true);
   });
 });
 

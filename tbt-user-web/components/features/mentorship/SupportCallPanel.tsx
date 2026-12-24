@@ -863,7 +863,7 @@ export default function SupportCallPanel({
     () => ({ notIncluded, canBookMore: !!quota && (quota.remaining > 0 || coinPath) }),
     [quota, notIncluded, coinPath],
   );
-  // Step 1: the account manager (the admin hosting the slots). Only their slots
+  // Step 1: the business coach (the admin hosting the slots). Only their slots
   // reach the calendar. With a single host there is nothing to choose, so they're picked.
   const managers = useMemo(() => accountManagers(data?.sessions ?? [], nowMs), [data?.sessions, nowMs]);
   const [managerKey, setManagerKey] = useState<string | null>(null);
@@ -875,9 +875,9 @@ export default function SupportCallPanel({
         : null;
   const activeManager = managers.find((m) => m.key === activeManagerKey) ?? null;
   const askManager = !notIncluded && managers.length > 0;
-  // Account Manager Calls: the member books with the Account Manager they pick.
+  // Business Coach Calls: the member books with the Business Coach they pick.
   const isAccountManagerCall = category === "one_to_one";
-  const pickerTitle = isAccountManagerCall ? "Choose your Account Manager" : "Choose who you want to talk to";
+  const pickerTitle = isAccountManagerCall ? "Choose your Business Coach" : "Choose who you want to talk to";
   const managerSessions = useMemo(
     () => (data?.sessions ?? []).filter((s) => activeManagerKey != null && hostKey(s) === activeManagerKey),
     [data?.sessions, activeManagerKey],
@@ -1051,7 +1051,7 @@ export default function SupportCallPanel({
                       <AccountManagerPicker managers={managers} selectedKey={activeManagerKey} onSelect={chooseManager} ariaLabel={pickerTitle} />
                       {!activeManager && (
                         <p className="text-[11px]" style={{ color: MUTED }}>
-                          {isAccountManagerCall ? "Pick your Account Manager to see their free slots." : "Pick a person to see the slots assigned to them."}
+                          {isAccountManagerCall ? "Pick your Business Coach to see their free slots." : "Pick a person to see the slots assigned to them."}
                         </p>
                       )}
                     </section>

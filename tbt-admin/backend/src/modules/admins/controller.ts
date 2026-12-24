@@ -203,8 +203,8 @@ export async function updateAdminHandler(request: FastifyRequest, reply: Fastify
     }
     if (data.dob) data.dob = new Date(data.dob);
 
-    // Only an Admin / Super Admin can also hold the Account Manager role; an
-    // Account Manager account always is one. Re-derive whenever role or flag changes.
+    // Only an Admin / Super Admin can also hold the Business Coach role; an
+    // Business Coach account always is one. Re-derive whenever role or flag changes.
     if (data.role !== undefined || data.isAccountManager !== undefined) {
       const current = await request.server.prisma.admin.findUnique({
         where: { id },

@@ -1033,30 +1033,18 @@ describe('admin-published availability and the member calendar', () => {
     expect(db.sessions).toHaveLength(1);
   });
 
-  it('allows at most five slots per host per IST date, counting slots already published', async () => {
+  it('has no per-day slot limit: a host can publish any number of slots on one IST date', async () => {
     // 09:00 IST two days from now, so every slot below falls on the same IST date.
     const IST = 330 * 60_000;
     const day = Math.floor((BASE + IST) / (24 * HOUR)) * 24 * HOUR - IST + 2 * 24 * HOUR;
     const istAt = (h: number) => new Date(day + h * HOUR).toISOString();
 
-    const six = await publish(slots([9, 10, 11, 12, 13, 14].map(istAt)));
-    expect(six.status).toBe(400);
-    expect(six.body.error).toMatch(/At most 5 slots per day/);
-    expect(db.sessions).toHaveLength(0);
-
-    expect((await publish(slots([9, 10, 11].map(istAt)))).status).toBe(201);
-    expect((await publish(slots([12, 13].map(istAt)))).status).toBe(201);
-    const sixth = await publish(slots([istAt(15)]));
-    expect(sixth.status).toBe(409);
-    expect(sixth.body.error).toMatch(/already has 5 slots\. At most 5 slots per day/);
-    // A single New Session goes through the same rule.
-    const single = await call(admin.createSupportSessionHandler, { clerk: 'clerk_admin', body: { ...slots([]), startsAt: istAt(16) } });
-    expect(single.status).toBe(409);
-    expect(db.sessions).toHaveLength(5);
-
-    // Another host, or the next IST date, is unaffected.
-    expect((await publish(slots([istAt(15)]), 'clerk_mentor')).status).toBe(201);
-    expect((await publish(slots([istAt(24 + 9)]))).status).toBe(201);
+    expect((await publish(slots([9, 10, 11, 12, 13, 14].map(istAt)))).status).toBe(201);
+    expect((await publish(slots([15, 16, 17].map(istAt)))).status).toBe(201);
+    // A single New Session on the same day goes through too.
+    const single = await call(admin.createSupportSessionHandler, { clerk: 'clerk_admin', body: { ...slots([]), startsAt: istAt(18) } });
+    expect(single.status).toBe(201);
+    expect(db.sessions).toHaveLength(10);
   });
 
   it('a mentor always publishes as host, and only sees their own slots', async () => {
@@ -1086,15 +1074,15 @@ describe('admin-published availability and the member calendar', () => {
     expect((await publish(slots([inHours(30)]), 'clerk_mod')).status).toBe(403);
   });
 
-  it("an account manager's slots show their name and role to members", async () => {
+  it("a business coach's slots show their name and role to members", async () => {
     const AM_ID = '70000000-0000-4000-8000-000000000003';
     expect((await publish(slots([inHours(30)], { hostName: 'Someone Else' }), 'clerk_am')).status).toBe(201);
     expect(db.sessions[0]).toMatchObject({ hostAdminId: AM_ID, hostName: 'Karthik AM' });
     const view = await listMember();
-    expect(view.body.data.sessions[0]).toMatchObject({ hostAdminId: AM_ID, hostName: 'Karthik AM', hostRoleLabel: 'Account Manager' });
+    expect(view.body.data.sessions[0]).toMatchObject({ hostAdminId: AM_ID, hostName: 'Karthik AM', hostRoleLabel: 'Business Coach' });
   });
 
-  it('an account manager publishes and manages only their own slots', async () => {
+  it('a business coach publishes and manages only their own slots', async () => {
     const AM_ID = '70000000-0000-4000-8000-000000000003';
     expect((await publish(slots([inHours(30)]), 'clerk_am')).status).toBe(201);
     expect(db.sessions[0].hostAdminId).toBe(AM_ID);
@@ -1102,13 +1090,13 @@ describe('admin-published availability and the member calendar', () => {
     const mine = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_am', query: { scope: 'upcoming' } });
     expect(mine.body.data.map((x: any) => x.hostAdminId)).toEqual([AM_ID]);
     const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_am' });
-    expect(hosts.body.data).toEqual([expect.objectContaining({ id: AM_ID, roleLabel: 'Account Manager' })]);
+    expect(hosts.body.data).toEqual([expect.objectContaining({ id: AM_ID, roleLabel: 'Business Coach' })]);
     expect((await call(admin.listSupportSessionsHandler, { clerk: 'clerk_mod' })).status).toBe(403);
   });
 
   it('admins list the people slots can be assigned to and filter slots by person', async () => {
     const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_admin' });
-    expect(hosts.body.data.map((h: any) => h.roleLabel)).toEqual(['Admin', 'Account Manager', 'Mentor']);
+    expect(hosts.body.data.map((h: any) => h.roleLabel)).toEqual(['Admin', 'Business Coach', 'Mentor']);
     await publish(slots([inHours(30)]), 'clerk_mentor');
     await publish(slots([inHours(40)]));
     const byMentor = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_admin', query: { scope: 'upcoming', host: MENTOR_ID } });
@@ -1135,7 +1123,7 @@ describe('admin-published availability and the member calendar', () => {
     expect((await asAdmin(admin.listSupportSessionBookingsHandler)).status).toBe(200);
     const list = await call(admin.listSupportSessionsHandler, { clerk: 'clerk_admin', query: { scope: 'upcoming' } });
     expect(list.body.data[0]).toMatchObject({ hostAdminId: MENTOR_ID, canManage: false });
-    // Another mentor or account manager cannot even see it.
+    // Another mentor or business coach cannot even see it.
     expect((await call(admin.listSupportSessionBookingsHandler, { clerk: 'clerk_am', params: { id } })).status).toBe(404);
 
     // The slot's own person manages it.
@@ -1153,26 +1141,26 @@ describe('admin-published availability and the member calendar', () => {
     expect(sessionOf(S2).hostAdminId).toBe(ADMIN_ID);
   });
 
-  it('Account Manager Calls: only Account Managers publish them, and members only see and book theirs', async () => {
+  it('Business Coach Calls: only Business Coaches publish them, and members only see and book theirs', async () => {
     const AM_ID = '70000000-0000-4000-8000-000000000003';
-    const am = { category: 'one_to_one', title: 'Account Manager Call' };
-    // Admins and mentors cannot publish Account Manager Calls.
+    const am = { category: 'one_to_one', title: 'Business Coach Call' };
+    // Admins and mentors cannot publish Business Coach Calls.
     for (const clerk of ['clerk_admin', 'clerk_mentor']) {
       const r = await publish(slots([inHours(30)], am), clerk);
       expect(r.status).toBe(403);
-      expect(r.body.error).toMatch(/Only Account Managers/);
+      expect(r.body.error).toMatch(/Only Business Coaches/);
     }
     expect((await publish(slots([inHours(30)], am), 'clerk_am')).status).toBe(201);
-    // An admin can't move their own slot into Account Manager Calls either.
+    // An admin can't move their own slot into Business Coach Calls either.
     await publish(slots([inHours(40)]));
     const adminSlot = db.sessions.find((x) => x.hostAdminId === ADMIN_ID)!;
     expect((await call(admin.updateSupportSessionHandler, { clerk: 'clerk_admin', params: { id: adminSlot.id }, body: { category: 'one_to_one' } })).status).toBe(403);
 
-    // An old Account Manager Call hosted by an admin is not offered, and can't be booked.
+    // An old Business Coach Call hosted by an admin is not offered, and can't be booked.
     db.sessions.push({ id: S2, category: 'one_to_one', title: 'Old 1:1', startsAt: new Date(BASE + 50 * HOUR), durationMinutes: 30, capacity: 1, status: 'scheduled', hostAdminId: ADMIN_ID });
     const view = await listMember(MEMBER, 'one_to_one');
     expect(view.body.data.sessions.map((x: any) => x.hostAdminId)).toEqual([AM_ID]);
-    expect(view.body.data.sessions[0]).toMatchObject({ hostName: 'Karthik AM', hostRoleLabel: 'Account Manager' });
+    expect(view.body.data.sessions[0]).toMatchObject({ hostName: 'Karthik AM', hostRoleLabel: 'Business Coach' });
     const refused = await call(user.bookSupportCallHandler, { memberId: MEMBER, params: { id: S2 }, body: { expectedStartsAt: new Date(BASE + 50 * HOUR).toISOString() } });
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('not_bookable');
@@ -1180,25 +1168,25 @@ describe('admin-published availability and the member calendar', () => {
     expect((await call(user.bookSupportCallHandler, { memberId: MEMBER, params: { id: amSlot.id }, body: { expectedStartsAt: inHours(30) } })).status).toBe(201);
   });
 
-  it('an Admin who also holds the Account Manager role publishes Account Manager Calls, and members book them', async () => {
+  it('an Admin who also holds the Business Coach role publishes Business Coach Calls, and members book them', async () => {
     db.admins.clerk_admin.isAccountManager = true;
-    const am = { category: 'one_to_one', title: 'Account Manager Call' };
+    const am = { category: 'one_to_one', title: 'Business Coach Call' };
     expect((await publish(slots([inHours(30)], am), 'clerk_admin')).status).toBe(201);
     // Mentors still cannot, even with a stray flag.
     db.admins.clerk_mentor.isAccountManager = true;
     expect((await publish(slots([inHours(32)], am), 'clerk_mentor')).status).toBe(403);
-    // The host picker marks them as an Account Manager.
+    // The host picker marks them as a Business Coach.
     const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_admin' });
-    expect(hosts.body.data.find((h: any) => h.id === ADMIN_ID)).toMatchObject({ roleLabel: 'Admin · Account Manager', isAccountManager: true });
-    // Members see them as an Account Manager and can book.
+    expect(hosts.body.data.find((h: any) => h.id === ADMIN_ID)).toMatchObject({ roleLabel: 'Admin · Business Coach', isAccountManager: true });
+    // Members see them as a Business Coach and can book.
     const view = await listMember(MEMBER, 'one_to_one');
     expect(view.body.data.sessions.map((x: any) => x.hostAdminId)).toEqual([ADMIN_ID]);
-    expect(view.body.data.sessions[0]).toMatchObject({ hostName: 'Admin', hostRoleLabel: 'Account Manager' });
+    expect(view.body.data.sessions[0]).toMatchObject({ hostName: 'Admin', hostRoleLabel: 'Business Coach' });
     const slot = db.sessions.find((x) => x.hostAdminId === ADMIN_ID)!;
     expect((await call(user.bookSupportCallHandler, { memberId: MEMBER, params: { id: slot.id }, body: { expectedStartsAt: inHours(30) } })).status).toBe(201);
   });
 
-  it('a member keeps seeing an Account Manager Call they already booked with someone else', async () => {
+  it('a member keeps seeing a Business Coach Call they already booked with someone else', async () => {
     db.sessions.push({ id: S2, category: 'one_to_one', title: 'Old 1:1', startsAt: new Date(BASE + 50 * HOUR), durationMinutes: 30, capacity: 1, status: 'scheduled', hostAdminId: ADMIN_ID });
     db.bookings.push({ id: uuid(), sessionId: S2, memberId: MEMBER, status: 'booked', coinCost: null, bookedAt: new Date() });
     const view = await listMember(MEMBER, 'one_to_one');
@@ -1206,7 +1194,7 @@ describe('admin-published availability and the member calendar', () => {
     expect(view.body.data.sessions[0].myBooking).toBeTruthy();
   });
 
-  it('members see which admin hosts each slot, so they can pick their account manager', async () => {
+  it('members see which admin hosts each slot, so they can pick their business coach', async () => {
     await publish(slots([inHours(24)]), 'clerk_mentor');
     await publish(slots([inHours(48)]));
     const view = await listMember();

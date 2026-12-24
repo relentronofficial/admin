@@ -39,7 +39,7 @@ export function mapSession(r: any) {
     hostName: (r.host_name ?? null) as string | null,
     /** Role of the person the slot is assigned to (null for legacy unassigned slots). */
     hostRole: (r.host_role ?? null) as string | null,
-    /** The host is an Admin / Super Admin who also holds the Account Manager role. */
+    /** The host is an Admin / Super Admin who also holds the Business Coach role. */
     hostIsAccountManager: !!r.host_is_account_manager,
     startsAt: new Date(r.starts_at),
     durationMinutes: Number(r.duration_minutes),

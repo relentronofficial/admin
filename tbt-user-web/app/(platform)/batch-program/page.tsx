@@ -466,7 +466,7 @@ export default function BatchProgramPage() {
               {uiStrings?.batchNotAssignedMsg ?? "You're not enrolled in a batch yet."}
             </p>
             <p className="text-sm text-muted-foreground">
-              {uiStrings?.batchContactMsg ?? "Contact your account manager to get assigned."}
+              {uiStrings?.batchContactMsg ?? "Contact your business coach to get assigned."}
             </p>
           </div>
 

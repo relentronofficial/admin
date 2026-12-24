@@ -354,15 +354,15 @@ type ActingAdmin = { id: string; fullName: string; role: string; isAccountManage
 async function requireSessionManager(req: FastifyRequest, reply: FastifyReply): Promise<ActingAdmin | null> {
   const acting = await getActingAdmin(req);
   if (!acting || !canManageSupportSession(acting.role, acting.id)) {
-    sfail(reply, 403, 'Support call sessions are limited to Admin, Super Admin, Account Manager and Mentor accounts.');
+    sfail(reply, 403, 'Support call sessions are limited to Admin, Super Admin, Business Coach and Mentor accounts.');
     return null;
   }
   return acting as ActingAdmin;
 }
 
 // GET /api/support-entitlements/sessions/hosts — people a slot can be assigned
-// to (active Admins, Account Managers, Mentors). Admins get everyone; a mentor
-// or account manager only themselves, since their slots are always their own.
+// to (active Admins, Business Coaches, Mentors). Admins get everyone; a mentor
+// or business coach only themselves, since their slots are always their own.
 export async function listSupportCallHostsHandler(req: FastifyRequest, reply: FastifyReply) {
   const acting = await requireSessionManager(req, reply);
   if (!acting) return;
@@ -460,7 +460,7 @@ async function publishSlots(
   d: z.infer<typeof publishSlotsSchema>,
 ) {
   if (d.category === 'one_to_one' && d.capacity !== 1) {
-    sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
+    sfail(reply, 400, 'Business Coach Calls have exactly 1 seat');
     return null;
   }
   if (!canHostCategory(acting.role, d.category, acting.isAccountManager)) {
@@ -566,8 +566,8 @@ export async function updateSupportSessionHandler(req: FastifyRequest<{ Params: 
     }
     const category = d.category ?? current.category;
     const capacity = d.capacity ?? current.capacity;
-    if (category === 'one_to_one' && capacity !== 1) return sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
-    // Moving a slot into Account Manager Calls, or taking an unassigned one, needs an Account Manager.
+    if (category === 'one_to_one' && capacity !== 1) return sfail(reply, 400, 'Business Coach Calls have exactly 1 seat');
+    // Moving a slot into Business Coach Calls, or taking an unassigned one, needs a Business Coach.
     const takesHost = d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId;
     if ((category !== current.category || takesHost) && !canHostCategory(acting.role, category, acting.isAccountManager)) {
       return sfail(reply, 403, ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE);

@@ -448,7 +448,7 @@ export default function CreateAdminPage() {
                   <select {...register("role")} className="w-full bg-[#1f1f1f] border border-[#333] rounded-md py-2.5 px-4 text-[13.5px] outline-none focus:border-[#e02020] appearance-none transition-all text-[#f0f0f0] cursor-pointer uppercase font-bold tracking-wider">
                     <option value="super_admin">Super Admin</option>
                     <option value="admin">Admin</option>
-                    <option value="account_manager">Account Manager</option>
+                    <option value="account_manager">Business Coach</option>
                     <option value="mentor">Mentor</option>
                     <option value="moderator">Moderator</option>
                   </select>

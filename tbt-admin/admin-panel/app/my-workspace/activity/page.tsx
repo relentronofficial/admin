@@ -151,7 +151,7 @@ export default function MemberActivityPage() {
         ) : isError ? (
           <ErrorState onRetry={() => refetch()} />
         ) : rows.length === 0 ? (
-          <EmptyState text={members.length === 0 ? "No members are assigned to you. Set yourself as a member's account manager in Members to see their activity here." : "No activity here yet."} />
+          <EmptyState text={members.length === 0 ? "No members are assigned to you. Set yourself as a member's business coach in Members to see their activity here." : "No activity here yet."} />
         ) : (
           <>
             {days.map((d) => (
