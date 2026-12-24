@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alarmViewerMode,
   canAcknowledge,
+  canActorAcknowledge,
   isAlarmActive,
   isEscalationDue,
   isValidStatusTransition,
@@ -82,5 +84,33 @@ describe('isValidStatusTransition', () => {
     expect(isValidStatusTransition('closed', 'new')).toBe(false);
     expect(isValidStatusTransition('closed', 'acknowledged')).toBe(false);
     expect(isValidStatusTransition('resolved', 'acknowledged')).toBe(false);
+  });
+});
+
+describe('canActorAcknowledge', () => {
+  const A = 'admin-a';
+  const B = 'admin-b';
+  it('lets any admin acknowledge an unassigned new ticket', () => {
+    expect(canActorAcknowledge({ status: 'new', assignedTo: null }, { id: B, role: 'mentor' })).toBe(true);
+  });
+  it('lets only the assignee acknowledge an assigned new ticket', () => {
+    expect(canActorAcknowledge({ status: 'new', assignedTo: A }, { id: A, role: 'admin' })).toBe(true);
+    expect(canActorAcknowledge({ status: 'new', assignedTo: A }, { id: B, role: 'admin' })).toBe(false);
+    expect(canActorAcknowledge({ status: 'new', assignedTo: A }, { id: null, role: 'admin' })).toBe(false);
+  });
+  it('lets a super admin acknowledge someone else’s ticket', () => {
+    expect(canActorAcknowledge({ status: 'new', assignedTo: A }, { id: B, role: 'super_admin' })).toBe(true);
+  });
+  it('never acknowledges a ticket that already left new', () => {
+    expect(canActorAcknowledge({ status: 'acknowledged', assignedTo: null }, { id: A, role: 'super_admin' })).toBe(false);
+  });
+});
+
+describe('alarmViewerMode', () => {
+  it('classifies the viewer against the assignee', () => {
+    expect(alarmViewerMode(null, 'a')).toBe('unassigned');
+    expect(alarmViewerMode('a', 'a')).toBe('assigned_to_me');
+    expect(alarmViewerMode('a', 'b')).toBe('assigned_to_other');
+    expect(alarmViewerMode('a', undefined)).toBe('assigned_to_other');
   });
 });

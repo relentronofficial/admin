@@ -65,3 +65,32 @@ export function isValidStatusTransition(current: TicketStatus, next: TicketStatu
   const nextIdx = FORWARD_ORDER.indexOf(next);
   return nextIdx > currentIdx;
 }
+
+export interface AckActor {
+  id: string | null | undefined;
+  role: string | null | undefined;
+}
+
+/**
+ * Who may stop the alarm on a still-new ticket. Unassigned: any admin.
+ * Once assigned, only the assignee, so the alarm keeps ringing until the
+ * person responsible has actually seen it. A Super Admin can always
+ * acknowledge, so an assignee who is away can never leave it ringing forever.
+ */
+export function canActorAcknowledge(
+  ticket: { status: TicketStatus; assignedTo: string | null | undefined },
+  actor: AckActor,
+): boolean {
+  if (!canAcknowledge(ticket.status)) return false;
+  if (!ticket.assignedTo) return true;
+  if (actor.role === 'super_admin') return true;
+  return !!actor.id && actor.id === ticket.assignedTo;
+}
+
+export type AlarmViewerMode = 'unassigned' | 'assigned_to_me' | 'assigned_to_other';
+
+/** How the alarm popup should treat a still-new ticket for one admin. */
+export function alarmViewerMode(assignedTo: string | null | undefined, viewerId: string | null | undefined): AlarmViewerMode {
+  if (!assignedTo) return 'unassigned';
+  return viewerId && viewerId === assignedTo ? 'assigned_to_me' : 'assigned_to_other';
+}

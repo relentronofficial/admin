@@ -15,7 +15,7 @@ import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { notifyMember } from '../../lib/memberNotifications.js';
 import { getActingAdmin, canManageHelpdeskSettings } from '../../lib/adminRole.js';
 import { logTicketActivity, listTicketActivity, toMemberSafeActivity } from '../../lib/helpdeskActivityLog.js';
-import { canAcknowledge, isValidStatusTransition, type TicketStatus } from '../../lib/helpdeskTicketRules.js';
+import { canAcknowledge, canActorAcknowledge, isValidStatusTransition, type TicketStatus } from '../../lib/helpdeskTicketRules.js';
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -408,7 +408,7 @@ export async function acknowledgeTicketHandler(req: FastifyRequest, reply: Fasti
   const { id } = req.params as { id: string };
   const before = await req.server.prisma.helpdeskTicket.findUnique({
     where: { id },
-    select: { status: true, memberId: true },
+    select: { status: true, memberId: true, assignedTo: true, assignedToAdmin: { select: { fullName: true } } },
   });
   if (!before) return fail(reply, 404, 'not_found', 'Ticket not found.');
   if (!canAcknowledge(before.status as TicketStatus)) {
@@ -416,6 +416,12 @@ export async function acknowledgeTicketHandler(req: FastifyRequest, reply: Fasti
   }
 
   const actingAdmin = await getActingAdmin(req);
+  // Once assigned, the alarm is the assignee's to stop (a Super Admin can
+  // always step in). Everyone else keeps hearing it until then.
+  if (!canActorAcknowledge({ status: before.status as TicketStatus, assignedTo: before.assignedTo }, { id: actingAdmin?.id, role: actingAdmin?.role })) {
+    const who = before.assignedToAdmin?.fullName ?? 'the assigned admin';
+    return fail(reply, 403, 'not_assignee', `This ticket is assigned to ${who}. Only they (or a Super Admin) can acknowledge it.`);
+  }
   const now = new Date();
   const updated = await req.server.prisma.helpdeskTicket.update({
     where: { id },
@@ -462,6 +468,16 @@ export async function assignTicketHandler(req: FastifyRequest, reply: FastifyRep
     select: { memberId: true, assignedTo: true },
   });
   if (!before) return fail(reply, 404, 'not_found', 'Ticket not found.');
+
+  if (parsed.data.assignedTo) {
+    const assignee = await req.server.prisma.admin.findUnique({
+      where: { id: parsed.data.assignedTo },
+      select: { status: true },
+    });
+    if (!assignee || assignee.status !== 'active') {
+      return fail(reply, 400, 'invalid_input', 'Pick an active admin to assign the ticket to.');
+    }
+  }
 
   const actingAdmin = await getActingAdmin(req);
   const updated = await req.server.prisma.helpdeskTicket.update({
@@ -542,7 +558,7 @@ export async function adminReplyTicketHandler(req: FastifyRequest, reply: Fastif
   try {
     const before = await req.server.prisma.helpdeskTicket.findUnique({
       where: { id },
-      select: { status: true, memberId: true, subject: true },
+      select: { status: true, memberId: true, subject: true, assignedTo: true },
     });
     if (!before) return fail(reply, 404, 'not_found', 'Ticket not found.');
 
@@ -551,7 +567,7 @@ export async function adminReplyTicketHandler(req: FastifyRequest, reply: Fastif
     // the admin isn't found in the mirrored Admin table.
     const actingAdmin = await req.server.prisma.admin.findUnique({
       where: { clerkId: req.user },
-      select: { id: true, fullName: true, email: true },
+      select: { id: true, fullName: true, email: true, role: true },
     });
     const authorName = actingAdmin?.fullName || actingAdmin?.email || 'Support';
 
@@ -559,7 +575,14 @@ export async function adminReplyTicketHandler(req: FastifyRequest, reply: Fastif
     // the one other path (besides the dedicated Acknowledge button) that
     // may leave 'new' (see helpdeskTicketRules.ts). Internal notes never
     // touch status/alarm — they're not member-visible engagement.
-    const implicitlyAcknowledges = !isInternal && before.status === 'new';
+    // Once assigned, only the assignee's reply (or a Super Admin's) stops the
+    // alarm — anyone else's reply is posted but the ticket stays 'new'.
+    const implicitlyAcknowledges =
+      !isInternal &&
+      canActorAcknowledge(
+        { status: before.status as TicketStatus, assignedTo: before.assignedTo },
+        { id: actingAdmin?.id, role: actingAdmin?.role },
+      );
 
     // Append the thread row, then update the ticket's mirrored scalars
     // and status in a single transaction so nothing else races between.
