@@ -214,6 +214,8 @@ model Admin {
   notes              String?
   tags               String[]
   permissions        Json?
+  // Admin / Super Admin who also works as an Account Manager (role keeps the access level).
+  isAccountManager   Boolean     @default(false) @map("is_account_manager")
   lastLoginAt        DateTime?   @map("last_login_at") @db.Timestamptz(6)
 
   createdBy String?   @map("created_by") @db.Uuid

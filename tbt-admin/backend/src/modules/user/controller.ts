@@ -7644,7 +7644,8 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
       // The person the slot is assigned to: members pick who to talk to by it.
       hostAdminId: s.hostAdminId,
       hostName: s.hostName,
-      hostRoleLabel: hostRoleLabel(s.hostRole),
+      // Members see an Admin who also holds the Account Manager role as their Account Manager.
+      hostRoleLabel: s.hostIsAccountManager ? 'Account Manager' : hostRoleLabel(s.hostRole),
       startsAt: s.startsAt.toISOString(),
       durationMinutes: s.durationMinutes,
       capacity: s.capacity,
@@ -7703,7 +7704,7 @@ export async function bookSupportCallHandler(request: FastifyRequest, reply: Fas
       if (!rows[0]) return { error: { status: 404, code: 'not_found', message: 'Session not found' } };
       const s = mapSession(rows[0]);
       if (!isSupportCallCategory(s.category)) return { error: { status: 404, code: 'not_found', message: 'Session not found' } };
-      if (!canHostCategory(s.hostRole, s.category)) {
+      if (!canHostCategory(s.hostRole, s.category, s.hostIsAccountManager)) {
         return { error: { status: 409, code: 'not_bookable', message: 'This slot is not with an Account Manager. Please pick an Account Manager and one of their slots.' } };
       }
       if (!slotTimeMatches(body.expectedStartsAt, s.startsAt)) {

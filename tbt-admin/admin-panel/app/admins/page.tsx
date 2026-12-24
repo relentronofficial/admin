@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useListAdmins, useMe, useDeleteAdmin, useChangeAdminStatus } from "@/lib/hooks/useAdmin";
 import { cn } from "@/lib/utils";
+import { isAccountManager } from "@/components/admins/AlsoAccountManagerToggle";
 import { format } from "date-fns";
 import { toast } from "react-hot-toast";
 
@@ -267,6 +268,14 @@ export default function AdminsListPage() {
                           <Shield size={10} />
                           {formatLabel(admin.role || "")}
                         </div>
+                        {admin.role !== "account_manager" && isAccountManager(admin) && (
+                          <div className={cn(
+                            "ml-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded border text-[11px] font-bold font-rajdhani tracking-wider uppercase",
+                            getRoleColor("account_manager")
+                          )}>
+                            + Account Manager
+                          </div>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         <div>

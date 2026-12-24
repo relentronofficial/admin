@@ -28,6 +28,7 @@ import {
   type SupportSessionInput,
 } from "@/lib/hooks/useTbt";
 import { cn } from "@/lib/utils";
+import { isAccountManager as isAccountManagerAdmin } from "@/components/admins/AlsoAccountManagerToggle";
 import { AdminSupportAudioCall, type AudioCallJoin } from "@/components/support-calls/AdminSupportAudioCall";
 import { DockedCall, callDock } from "@/components/calls/CallDock";
 import { CallHistoryTab } from "@/components/support-calls/CallHistoryTab";
@@ -91,7 +92,6 @@ function SessionFormModal({
   const create = useCreateSupportSession();
   const update = useUpdateSupportSession();
   const { data: me } = useMe();
-  const myRole: string | undefined = me?.role;
   const [form, setForm] = useState({
     category: (initial?.category ?? "group_call") as SupportCallCategory,
     title: initial?.title ?? "",
@@ -158,9 +158,9 @@ function SessionFormModal({
                 setForm((f) => ({ ...f, category: c, capacity: c === "one_to_one" ? 1 : f.capacity }));
               }}
             >
-              {publishableCategories(myRole, initial?.category).map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+              {publishableCategories(me, initial?.category).map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
             </select>
-            {myRole !== "account_manager" && <p className="text-[11px] text-[#606060] mt-1">{ACCOUNT_MANAGER_ONLY_HINT}</p>}
+            {!isAccountManagerAdmin(me) && <p className="text-[11px] text-[#606060] mt-1">{ACCOUNT_MANAGER_ONLY_HINT}</p>}
             {!!initial && initial.activeBookings > 0 && (
               <p className="text-[11px] text-[#606060] mt-1">Category is locked once members have booked.</p>
             )}

@@ -32,6 +32,7 @@ import {
   type Month,
 } from "@/lib/utils/supportSlots";
 import { cn } from "@/lib/utils";
+import { isAccountManager as isAccountManagerAdmin } from "@/components/admins/AlsoAccountManagerToggle";
 
 export const SUPPORT_CALL_CATEGORIES: { id: SupportCallCategory; label: string; icon: string }[] = [
   { id: "sales_support", label: "Sales Calls", icon: "☎" },
@@ -43,11 +44,16 @@ export const SUPPORT_CALL_CATEGORIES: { id: SupportCallCategory; label: string; 
 ];
 /**
  * Call types the signed-in person may publish. Account Manager Calls are
- * hosted by Account Managers only (the server refuses anyone else); `keep`
+ * hosted by Account Managers only, including an Admin / Super Admin who also
+ * holds the Account Manager role (the server refuses anyone else); `keep`
  * keeps a slot's current type listed when editing it.
  */
-export function publishableCategories(role: string | null | undefined, keep?: SupportCallCategory) {
-  return SUPPORT_CALL_CATEGORIES.filter((c) => c.id !== "one_to_one" || role === "account_manager" || c.id === keep);
+export function publishableCategories(
+  who: { role?: string | null; isAccountManager?: boolean | null } | null | undefined,
+  keep?: SupportCallCategory,
+) {
+  const am = isAccountManagerAdmin(who);
+  return SUPPORT_CALL_CATEGORIES.filter((c) => c.id !== "one_to_one" || am || c.id === keep);
 }
 export const ACCOUNT_MANAGER_ONLY_HINT = "Account Manager Calls can only be published by Account Managers.";
 
@@ -176,8 +182,8 @@ export function PublishAvailabilityModal({
   const [staged, setStaged] = useState<Staged>({});
   const [error, setError] = useState<string | null>(null);
   const { data: me } = useMe();
-  const isAccountManager = me?.role === "account_manager";
-  const categories = publishableCategories(me?.role);
+  const isAccountManager = isAccountManagerAdmin(me);
+  const categories = publishableCategories(me);
   const [details, setDetails] = useState({
     category: "one_to_one" as SupportCallCategory,
     title: "Account Manager Calls",

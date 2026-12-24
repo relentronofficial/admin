@@ -3683,6 +3683,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS onboarding_completed BOOLEAN NOT NULL DEFAULT false`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS onboarding_review_note TEXT`);
     await safeAlter(`ALTER TABLE members ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`);
+    // admins — an Admin / Super Admin can also hold the Account Manager role (lib/accountManagerRole.ts)
+    await safeAlter(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS is_account_manager BOOLEAN NOT NULL DEFAULT false`);
     // courses — CV visibility + module fields
     await safeAlter(`ALTER TABLE courses ADD COLUMN IF NOT EXISTS applicable_business_types TEXT[]`);
     await safeAlter(`ALTER TABLE courses ADD COLUMN IF NOT EXISTS batch_visibility_ids JSONB DEFAULT '[]'`);

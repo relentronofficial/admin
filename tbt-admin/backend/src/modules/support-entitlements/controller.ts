@@ -32,6 +32,7 @@ import {
 } from '../../lib/supportCallLogic.js';
 import { loadAllCallCoinCosts, mapSession, refundCallCoins, SESSION_COLUMNS } from '../../lib/supportCallData.js';
 import { getActingAdmin } from '../../lib/adminRole.js';
+import { isAccountManager } from '../../lib/accountManagerRole.js';
 import { env } from '../../config/env.js';
 import {
   getSupportCallRoomService,
@@ -299,7 +300,7 @@ function adminSessionDto(r: any, now = new Date(), acting?: ActingAdmin) {
   const total = Number(r.total_count ?? 0);
   return {
     ...s,
-    hostRoleLabel: hostRoleLabel(s.hostRole),
+    hostRoleLabel: hostRoleLabel(s.hostRole, s.hostIsAccountManager),
     startsAt: s.startsAt.toISOString(),
     meetingUrl: (r.meeting_url ?? null) as string | null,
     activeBookings: active,
@@ -347,7 +348,7 @@ async function loadHostSlots(
   return rows.map((r) => ({ startsAt: new Date(r.starts_at), durationMinutes: Number(r.duration_minutes) }));
 }
 
-type ActingAdmin = { id: string; fullName: string; role: string };
+type ActingAdmin = { id: string; fullName: string; role: string; isAccountManager?: boolean | null };
 
 /** Acting admin + role gate. Replies 403 and returns null when not allowed. */
 async function requireSessionManager(req: FastifyRequest, reply: FastifyReply): Promise<ActingAdmin | null> {
@@ -368,13 +369,13 @@ export async function listSupportCallHostsHandler(req: FastifyRequest, reply: Fa
   const rows = isFullAccessRole(acting.role)
     ? await req.server.prisma.admin.findMany({
         where: { status: 'active', role: { in: [...SUPPORT_CALL_HOST_ROLES] as any } },
-        select: { id: true, fullName: true, role: true },
+        select: { id: true, fullName: true, role: true, isAccountManager: true },
         orderBy: { fullName: 'asc' },
       })
-    : [{ id: acting.id, fullName: acting.fullName, role: acting.role }];
+    : [{ id: acting.id, fullName: acting.fullName, role: acting.role, isAccountManager: acting.isAccountManager }];
   return reply.send({
     success: true,
-    data: rows.map((a: any) => ({ id: a.id, fullName: a.fullName, role: String(a.role), roleLabel: hostRoleLabel(String(a.role)) })),
+    data: rows.map((a: any) => ({ id: a.id, fullName: a.fullName, role: String(a.role), roleLabel: hostRoleLabel(String(a.role), a.isAccountManager), isAccountManager: isAccountManager(a) })),
     error: null,
   });
 }
@@ -462,7 +463,7 @@ async function publishSlots(
     sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
     return null;
   }
-  if (!canHostCategory(acting.role, d.category)) {
+  if (!canHostCategory(acting.role, d.category, acting.isAccountManager)) {
     sfail(reply, 403, ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE);
     return null;
   }
@@ -568,7 +569,7 @@ export async function updateSupportSessionHandler(req: FastifyRequest<{ Params: 
     if (category === 'one_to_one' && capacity !== 1) return sfail(reply, 400, 'Account Manager Calls have exactly 1 seat');
     // Moving a slot into Account Manager Calls, or taking an unassigned one, needs an Account Manager.
     const takesHost = d.hostAdminId !== undefined && d.hostAdminId !== current.hostAdminId;
-    if ((category !== current.category || takesHost) && !canHostCategory(acting.role, category)) {
+    if ((category !== current.category || takesHost) && !canHostCategory(acting.role, category, acting.isAccountManager)) {
       return sfail(reply, 403, ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE);
     }
     if (capacity < current.activeBookings) {

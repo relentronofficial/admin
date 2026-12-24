@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createAdminSchema, updateAdminSchema, updateStatusSchema, updateRBACSchema } from './schema.js';
+import { accountManagerFlagFor } from '../../lib/accountManagerRole.js';
 
 export async function generateIdHandler(request: FastifyRequest, reply: FastifyReply) {
   try {
@@ -140,6 +141,7 @@ export async function createAdminHandler(request: FastifyRequest, reply: Fastify
           bloodGroup: body.bloodGroup,
           profilePhotoUrl: body.profilePhotoUrl,
           role: body.role,
+          isAccountManager: accountManagerFlagFor(body.role, body.isAccountManager),
           department: body.department,
           designation: body.designation,
           employeeId: body.employeeId,
@@ -200,6 +202,18 @@ export async function updateAdminHandler(request: FastifyRequest, reply: Fastify
       if (v !== '') data[k] = v;
     }
     if (data.dob) data.dob = new Date(data.dob);
+
+    // Only an Admin / Super Admin can also hold the Account Manager role; an
+    // Account Manager account always is one. Re-derive whenever role or flag changes.
+    if (data.role !== undefined || data.isAccountManager !== undefined) {
+      const current = await request.server.prisma.admin.findUnique({
+        where: { id },
+        select: { role: true, isAccountManager: true },
+      });
+      if (!current) return reply.status(404).send({ success: false, data: null, error: 'Admin not found' });
+      const role = data.role ?? current.role;
+      data.isAccountManager = accountManagerFlagFor(role, data.isAccountManager ?? current.isAccountManager);
+    }
 
     const admin = await request.server.prisma.admin.update({
       where: { id },

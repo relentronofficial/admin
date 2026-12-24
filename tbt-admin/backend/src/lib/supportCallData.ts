@@ -25,7 +25,8 @@ export const SESSION_COLUMNS = `
   s.starts_at,
   s.duration_minutes, s.capacity, s.status, s.created_at, s.updated_at,
   (s.meeting_url IS NOT NULL AND btrim(s.meeting_url) <> '') AS has_meeting_url,
-  (SELECT ha.role::text FROM admins ha WHERE ha.id = s.host_admin_id) AS host_role`;
+  (SELECT ha.role::text FROM admins ha WHERE ha.id = s.host_admin_id) AS host_role,
+  (SELECT ha.is_account_manager FROM admins ha WHERE ha.id = s.host_admin_id) AS host_is_account_manager`;
 
 /** Session row → logic/session shape (never includes meeting_url). */
 export function mapSession(r: any) {
@@ -38,6 +39,8 @@ export function mapSession(r: any) {
     hostName: (r.host_name ?? null) as string | null,
     /** Role of the person the slot is assigned to (null for legacy unassigned slots). */
     hostRole: (r.host_role ?? null) as string | null,
+    /** The host is an Admin / Super Admin who also holds the Account Manager role. */
+    hostIsAccountManager: !!r.host_is_account_manager,
     startsAt: new Date(r.starts_at),
     durationMinutes: Number(r.duration_minutes),
     capacity: Number(r.capacity),

@@ -191,6 +191,15 @@ describe('Account Manager Calls', () => {
     for (const r of ['admin', 'super_admin', 'mentor', null]) expect(canHostCategory(r, 'one_to_one')).toBe(false);
     for (const r of ['admin', 'mentor', 'account_manager']) expect(canHostCategory(r, 'tech_support')).toBe(true);
   });
+  it('an Admin / Super Admin who also holds the Account Manager role hosts them too', () => {
+    expect(canHostCategory('admin', 'one_to_one', true)).toBe(true);
+    expect(canHostCategory('super_admin', 'one_to_one', true)).toBe(true);
+    // Mentors and Moderators cannot hold the Account Manager role.
+    expect(canHostCategory('mentor', 'one_to_one', true)).toBe(false);
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'super_admin', hostIsAccountManager: true }, false)).toBe(true);
+    expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin', hostIsAccountManager: false }, false)).toBe(false);
+    expect(hostRoleLabel('admin', true)).toBe('Admin · Account Manager');
+  });
   it('members are offered only Account Manager slots there, but keep their own bookings', () => {
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'account_manager' }, false)).toBe(true);
     expect(memberSeesSlot({ category: 'one_to_one', hostRole: 'admin' }, false)).toBe(false);
