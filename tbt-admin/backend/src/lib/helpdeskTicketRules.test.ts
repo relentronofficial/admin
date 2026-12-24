@@ -6,6 +6,7 @@ import {
   isAlarmActive,
   isEscalationDue,
   isValidStatusTransition,
+  ticketRingsAlarm,
 } from './helpdeskTicketRules.js';
 
 describe('isAlarmActive', () => {
@@ -112,5 +113,14 @@ describe('alarmViewerMode', () => {
     expect(alarmViewerMode('a', 'a')).toBe('assigned_to_me');
     expect(alarmViewerMode('a', 'b')).toBe('assigned_to_other');
     expect(alarmViewerMode('a', undefined)).toBe('assigned_to_other');
+  });
+});
+
+describe('ticketRingsAlarm', () => {
+  it('rings only for a new ticket that is not assigned yet', () => {
+    expect(ticketRingsAlarm({ status: 'new', assignedTo: null })).toBe(true);
+    expect(ticketRingsAlarm({ status: 'new', assignedTo: undefined })).toBe(true);
+    expect(ticketRingsAlarm({ status: 'new', assignedTo: 'a' })).toBe(false);
+    expect(ticketRingsAlarm({ status: 'acknowledged', assignedTo: null })).toBe(false);
   });
 });

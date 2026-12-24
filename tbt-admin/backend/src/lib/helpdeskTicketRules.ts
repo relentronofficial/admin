@@ -94,3 +94,12 @@ export function alarmViewerMode(assignedTo: string | null | undefined, viewerId:
   if (!assignedTo) return 'unassigned';
   return viewerId && viewerId === assignedTo ? 'assigned_to_me' : 'assigned_to_other';
 }
+
+/**
+ * Whether a ticket should make the alarm sound. Only a new ticket that nobody
+ * has been assigned yet rings: assigning it silences the alarm for every admin
+ * at once. The assignee then reassigns or acknowledges it without the beep.
+ */
+export function ticketRingsAlarm(ticket: { status: TicketStatus; assignedTo: string | null | undefined }): boolean {
+  return isAlarmActive(ticket.status) && !ticket.assignedTo;
+}

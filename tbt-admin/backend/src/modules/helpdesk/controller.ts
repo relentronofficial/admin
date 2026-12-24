@@ -203,7 +203,15 @@ export async function adminUpdateSettingsHandler(req: FastifyRequest, reply: Fas
 // ────────────────────────────────────────────────────────────────
 const ticketInclude = {
   category: { select: { id: true, name: true, slug: true } },
-  member: { select: { id: true, firstName: true, lastName: true, email: true } },
+  member: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      accountManager: { select: { id: true, fullName: true } },
+    },
+  },
   acknowledgedByAdmin: { select: { id: true, fullName: true } },
   assignedToAdmin: { select: { id: true, fullName: true } },
   replies: {

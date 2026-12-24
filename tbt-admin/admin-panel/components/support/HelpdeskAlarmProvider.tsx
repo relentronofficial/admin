@@ -97,6 +97,11 @@ function viewerMode(assignedTo: string | null | undefined, viewerId: string | nu
   return viewerId && viewerId === assignedTo ? "assigned_to_me" : "assigned_to_other";
 }
 
+/** Mirrors ticketRingsAlarm() in backend/src/lib/helpdeskTicketRules.ts. */
+function ringsAlarm(t: HelpdeskTicket) {
+  return t.status === "new" && !t.assignedTo;
+}
+
 function ticketLabel(t: HelpdeskTicket) {
   return `#TBT-${t.displayNumber ?? t.id.slice(0, 8)}`;
 }
@@ -112,13 +117,16 @@ function errMsg(err: any, fallback: string) {
  * events only trigger a refetch, so every tab and every admin converge on
  * the same truth.
  *
+ * Only unassigned new tickets ring. Assigning a ticket silences the alarm
+ * for every admin at once — no acknowledgement needed for that.
+ *
  * For each still-new ticket, what an admin sees depends on assignment:
- *  - unassigned        → full popup row with an "Assign to" dropdown. Picking
- *                        an admin assigns it and the row closes.
- *  - assigned to me    → popup row with "Acknowledge & Stop Alarm"; the alarm
- *                        keeps ringing until I acknowledge.
- *  - assigned to other → slim "waiting for X" line; the alarm keeps ringing
- *                        until X acknowledges (only X — or a Super Admin — can).
+ *  - unassigned        → ringing popup row with an "Assign to" dropdown.
+ *                        Picking an admin assigns it and the alarm stops.
+ *  - assigned to me    → silent row: reassign it to anyone, or acknowledge it.
+ *  - assigned to other → slim silent "assigned to X" line (a Super Admin can
+ *                        acknowledge for them).
+ * Every row shows the raising member's account manager.
  */
 export function HelpdeskAlarmProvider() {
   const router = useRouter();
@@ -135,6 +143,7 @@ export function HelpdeskAlarmProvider() {
   const { data: settings } = useGetHelpdeskSettings();
   const { data: ticketsRes } = useListHelpdeskTickets({ status: "new", limit: 50 });
   const unacknowledged: HelpdeskTicket[] = ticketsRes?.data ?? [];
+  const ringing = unacknowledged.filter(ringsAlarm);
   const { data: adminsRes } = useListAdmins({ limit: 100 });
   const admins: { id: string; fullName: string; status?: string }[] = (adminsRes?.data ?? []).filter(
     (a: any) => !a.status || a.status === "active",
@@ -161,11 +170,12 @@ export function HelpdeskAlarmProvider() {
     };
   }, []);
 
-  // Desktop notification for genuinely new tickets (diffed against what this
-  // tab has already seen), and an immediate alarm the moment one arrives.
+  // Desktop notification for genuinely new, unassigned tickets (diffed
+  // against what this tab has already seen), and an immediate alarm the
+  // moment one arrives.
   useEffect(() => {
     let fresh = false;
-    for (const t of unacknowledged) {
+    for (const t of ringing) {
       if (seenIdsRef.current.has(t.id)) continue;
       seenIdsRef.current.add(t.id);
       fresh = true;
@@ -180,16 +190,16 @@ export function HelpdeskAlarmProvider() {
       }
     }
     if (fresh) playAlarm();
-  }, [unacknowledged]);
+  }, [ringing]);
 
-  // Repeating alarm while any ticket is still unacknowledged — for the
-  // assignee and for everyone else alike, until the ticket is acknowledged.
+  // Repeating alarm while any new ticket is still unassigned. Assigning the
+  // last one clears the interval straight away.
   useEffect(() => {
-    if (unacknowledged.length === 0) return;
+    if (ringing.length === 0) return;
     const intervalMs = Math.max(5, settings?.alarmRepeatIntervalSeconds ?? 30) * 1000;
     const id = setInterval(playAlarm, intervalMs);
     return () => clearInterval(id);
-  }, [unacknowledged.length, settings?.alarmRepeatIntervalSeconds]);
+  }, [ringing.length, settings?.alarmRepeatIntervalSeconds]);
 
   // Socket-driven refetch. The query itself is the source of truth.
   useEffect(() => {
@@ -233,8 +243,8 @@ export function HelpdeskAlarmProvider() {
     setAssigningId(t.id);
     try {
       await assign.mutateAsync({ id: t.id, assignedTo: adminId });
-      const name = admins.find((a) => a.id === adminId)?.fullName ?? "admin";
-      toast.success(`${ticketLabel(t)} assigned to ${name}`);
+      const name = adminId === myId ? "you" : admins.find((a) => a.id === adminId)?.fullName ?? "admin";
+      toast.success(`${ticketLabel(t)} assigned to ${name} — alarm stopped`);
     } catch (err: any) {
       toast.error(errMsg(err, "Assign failed"));
     } finally {
@@ -245,7 +255,7 @@ export function HelpdeskAlarmProvider() {
   async function onAcknowledge(t: HelpdeskTicket) {
     try {
       await acknowledge.mutateAsync(t.id);
-      toast.success(`${ticketLabel(t)} acknowledged — alarm stopped`);
+      toast.success(`${ticketLabel(t)} acknowledged`);
     } catch (err: any) {
       toast.error(errMsg(err, "Acknowledge failed"));
     }
@@ -278,6 +288,35 @@ export function HelpdeskAlarmProvider() {
   const popupRows = withMode.filter((r) => r.mode !== "assigned_to_other");
   const waitingRows = withMode.filter((r) => r.mode === "assigned_to_other");
 
+  const assignSelect = (t: HelpdeskTicket, placeholder: string) => (
+    <select
+      aria-label={`${placeholder.replace("…", "")} ${ticketLabel(t)}`}
+      value=""
+      disabled={assigningId === t.id}
+      onChange={(e) => onAssign(t, e.target.value)}
+      className="bg-[#1a1a1a] border border-[#dc2626] rounded-lg h-8 px-3 text-[12px] text-white outline-none focus:border-red-400 flex-shrink-0 disabled:opacity-50"
+    >
+      <option value="">{assigningId === t.id ? "Assigning…" : placeholder}</option>
+      {admins
+        .filter((a) => a.id !== t.assignedTo)
+        .map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.fullName}
+          </option>
+        ))}
+    </select>
+  );
+
+  const accountManagerLine = (t: HelpdeskTicket) => {
+    const am = t.member?.accountManager?.fullName;
+    return (
+      <>
+        {" · "}Account Manager:{" "}
+        <span className={am ? "text-[#f0f0f0]" : "text-[#606060]"}>{am ?? (t.member ? "Not assigned" : "—")}</span>
+      </>
+    );
+  };
+
   const btn = "text-[11px] font-bold uppercase tracking-widest font-rajdhani rounded-lg px-3 py-1.5 flex-shrink-0";
 
   return (
@@ -285,7 +324,7 @@ export function HelpdeskAlarmProvider() {
       ref={bannerRef}
       className="fixed top-0 left-0 right-0 z-[9999] bg-[#181818] border-b-2 border-[#dc2626] shadow-[0_2px_20px_rgba(220,38,38,0.4)]"
     >
-      {!audioReady && (
+      {!audioReady && ringing.length > 0 && (
         <button
           onClick={enableAlerts}
           className="w-full bg-[#dc2626] hover:bg-red-700 text-white text-[12px] font-bold uppercase tracking-widest font-rajdhani py-1.5"
@@ -306,6 +345,7 @@ export function HelpdeskAlarmProvider() {
               </div>
               <div className="text-[11px] text-[#a0a0a0] uppercase tracking-widest font-rajdhani">
                 {t.category?.name ?? "General"} · Priority: {t.priority.toUpperCase()} · {formatTime(t.createdAt)}
+                {accountManagerLine(t)}
               </div>
             </div>
             <button
@@ -315,38 +355,28 @@ export function HelpdeskAlarmProvider() {
               View Ticket
             </button>
             {mode === "unassigned" ? (
-              <select
-                aria-label={`Assign ${ticketLabel(t)} to`}
-                value=""
-                disabled={assigningId === t.id}
-                onChange={(e) => onAssign(t, e.target.value)}
-                className="bg-[#1a1a1a] border border-[#dc2626] rounded-lg h-8 px-3 text-[12px] text-white outline-none focus:border-red-400 flex-shrink-0 disabled:opacity-50"
-              >
-                <option value="">{assigningId === t.id ? "Assigning…" : "Assign to…"}</option>
-                {admins.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.fullName}
-                  </option>
-                ))}
-              </select>
+              assignSelect(t, "Assign to…")
             ) : (
-              <button
-                onClick={() => onAcknowledge(t)}
-                disabled={acknowledge.isPending}
-                className={`${btn} bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white`}
-              >
-                Acknowledge & Stop Alarm
-              </button>
+              <>
+                {assignSelect(t, "Reassign to…")}
+                <button
+                  onClick={() => onAcknowledge(t)}
+                  disabled={acknowledge.isPending}
+                  className={`${btn} bg-[#dc2626] hover:bg-red-700 disabled:opacity-50 text-white`}
+                >
+                  Acknowledge
+                </button>
+              </>
             )}
           </div>
         ))}
         {waitingRows.map(({ t }) => (
           <div key={t.id} className="flex items-center gap-3 px-5 py-1.5">
-            <span className="w-2 h-2 rounded-full flex-shrink-0 animate-pulse bg-[#fb923c]" />
+            <span className="w-2 h-2 rounded-full flex-shrink-0 bg-[#fb923c]" />
             <div className="flex-1 min-w-0 text-[12px] text-[#a0a0a0] truncate">
-              {ticketLabel(t)} — {t.subject} · waiting for{" "}
-              <span className="text-[#f0f0f0] font-semibold">{t.assignedToAdmin?.fullName ?? "the assigned admin"}</span> to
-              acknowledge
+              {ticketLabel(t)} — {t.subject} · assigned to{" "}
+              <span className="text-[#f0f0f0] font-semibold">{t.assignedToAdmin?.fullName ?? "another admin"}</span>
+              {accountManagerLine(t)}
             </div>
             {isSuperAdmin && (
               <button
