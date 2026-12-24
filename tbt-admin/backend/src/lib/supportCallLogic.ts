@@ -1,6 +1,7 @@
 // Pure rules for Expert Support Call booking (SUPPORT_CALLS_SPECKIT.md) —
 // no I/O and no `new Date()`: callers pass `now`, so every rule is unit-tested.
 import type { SupportQuota, SupportQuotaBucket } from './supportQuota.js';
+import { isAccountManager } from './accountManagerRole.js';
 
 /** The six categories, keyed by the existing support_usage.type values. */
 export const SUPPORT_CALL_CATEGORIES = [
@@ -379,14 +380,20 @@ export function isSupportCallHostRole(role: string | null | undefined): boolean 
 
 /**
  * Account Manager Calls (category `one_to_one`) are hosted by Account Managers
- * only: members pick their Account Manager and book that person's slots.
- * Every other category can be hosted by any support-call host role.
+ * only: members pick their Account Manager and book that person's slots. An
+ * Admin / Super Admin who also holds the Account Manager role counts
+ * (`isAccountManager`, lib/accountManagerRole.ts). Every other category can be
+ * hosted by any support-call host role.
  */
 export const ACCOUNT_MANAGER_CALL_CATEGORY = 'one_to_one';
 export const ACCOUNT_MANAGER_CALLS_ONLY_MESSAGE = 'Only Account Managers can publish Account Manager Calls.';
 
-export function canHostCategory(role: string | null | undefined, category: string): boolean {
-  return category !== ACCOUNT_MANAGER_CALL_CATEGORY || role === 'account_manager';
+export function canHostCategory(
+  role: string | null | undefined,
+  category: string,
+  alsoAccountManager?: boolean | null,
+): boolean {
+  return category !== ACCOUNT_MANAGER_CALL_CATEGORY || isAccountManager({ role, isAccountManager: alsoAccountManager });
 }
 
 /**
@@ -394,15 +401,18 @@ export function canHostCategory(role: string | null | undefined, category: strin
  * Account Manager. A slot the member already booked always stays visible, so
  * they can still join or cancel it.
  */
-export function memberSeesSlot(slot: { category: string; hostRole?: string | null }, hasMyBooking: boolean): boolean {
-  return hasMyBooking || canHostCategory(slot.hostRole ?? null, slot.category);
+export function memberSeesSlot(
+  slot: { category: string; hostRole?: string | null; hostIsAccountManager?: boolean | null },
+  hasMyBooking: boolean,
+): boolean {
+  return hasMyBooking || canHostCategory(slot.hostRole ?? null, slot.category, slot.hostIsAccountManager);
 }
 
 /** Label members and admins see next to the assigned person's name. */
-export function hostRoleLabel(role: string | null | undefined): string | null {
+export function hostRoleLabel(role: string | null | undefined, alsoAccountManager?: boolean | null): string | null {
   switch (role) {
     case 'super_admin':
-    case 'admin': return 'Admin';
+    case 'admin': return alsoAccountManager ? 'Admin · Account Manager' : 'Admin';
     case 'account_manager': return 'Account Manager';
     case 'mentor': return 'Mentor';
     default: return null;

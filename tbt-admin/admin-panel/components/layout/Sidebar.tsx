@@ -66,6 +66,7 @@ import { cn } from "@/lib/utils";
 import { useMe } from "@/lib/hooks/useAdmin";
 import { useMyWorkspaceSummary } from "@/lib/hooks/useTbt";
 import { useMemberActivityUnread } from "@/lib/hooks/useMemberActivity";
+import { adminRoleLabel } from "@/components/admins/AlsoAccountManagerToggle";
 
 // `exact` items are active only on their own path (an overview whose children
 // have their own items). `badge` names a My Workspace summary count shown
@@ -396,9 +397,7 @@ export function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   }, [newActivity]);
   const displayName = me?.fullName || "Admin";
   const initial = displayName.charAt(0).toUpperCase();
-  const roleLabel = me?.role
-    ? me.role.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
-    : "Admin";
+  const roleLabel = me?.role ? adminRoleLabel(me) : "Admin";
 
   return (
     <>

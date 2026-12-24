@@ -29,6 +29,7 @@ import {
   useGetCities,
 } from "@/lib/hooks/useAdmin";
 import { cn } from "@/lib/utils";
+import { AlsoAccountManagerToggle } from "@/components/admins/AlsoAccountManagerToggle";
 import { toast } from "react-hot-toast";
 
 const ROLES = ["super_admin", "admin", "account_manager", "mentor", "moderator"] as const;
@@ -117,6 +118,7 @@ export default function EditAdminPage() {
     dob: "",
     bloodGroup: "B+ve",
     role: "account_manager",
+    isAccountManager: false,
     department: "Operations",
     designation: "",
     country: "India",
@@ -160,6 +162,7 @@ export default function EditAdminPage() {
         dob: admin.dob ? String(admin.dob).split("T")[0] : "",
         bloodGroup: admin.bloodGroup ?? "B+ve",
         role: admin.role ?? "account_manager",
+        isAccountManager: !!admin.isAccountManager,
         department: admin.department ?? "Operations",
         designation: admin.designation ?? "",
         country: admin.country ?? "India",
@@ -425,6 +428,11 @@ export default function EditAdminPage() {
                   <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777] pointer-events-none" />
                 </div>
               </div>
+              <AlsoAccountManagerToggle
+                role={form.role}
+                checked={form.isAccountManager}
+                onChange={(v) => setForm((prev) => ({ ...prev, isAccountManager: v }))}
+              />
               <div>
                 <Label>Department</Label>
                 <div className="relative">

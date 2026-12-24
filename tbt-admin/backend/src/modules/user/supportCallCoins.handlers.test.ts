@@ -75,7 +75,7 @@ const uuid = () => `9${String(++seq).padStart(7, '0')}-0000-4000-8000-0000000000
 
 interface Store {
   members: Record<string, { plan: string; status: string; totalPoints: number }>;
-  admins: Record<string, { id: string; fullName: string; role: string }>;
+  admins: Record<string, { id: string; fullName: string; role: string; isAccountManager?: boolean }>;
   entitlements: Record<string, { tech_support_days: number; ad_support_days: number; group_call_count: number; call_credit_count: number; one_to_one_enabled: boolean; sales_call_count: number; content_call_count: number }>;
   sessions: Array<{ id: string; category: string; title: string; startsAt: Date; durationMinutes: number; capacity: number; status: string; hostAdminId: string | null; hostName?: string | null }>;
   bookings: Array<{ id: string; sessionId: string; memberId: string; status: string; coinCost: number | null; bookedAt: Date }>;
@@ -130,6 +130,7 @@ function fresh(): Store {
 const sessionRow = (s: Store['sessions'][number]) => ({
   id: s.id, category: s.category, title: s.title, description: null, host_admin_id: s.hostAdminId, host_name: s.hostName ?? null,
   host_role: Object.values(db.admins).find((x) => x.id === s.hostAdminId)?.role ?? null,
+  host_is_account_manager: Object.values(db.admins).find((x) => x.id === s.hostAdminId)?.isAccountManager ?? null,
   starts_at: s.startsAt, duration_minutes: s.durationMinutes, capacity: s.capacity, status: s.status,
   created_at: s.startsAt, updated_at: s.startsAt, has_meeting_url: false, meeting_url: null, created_by: null,
   active_count: db.bookings.filter((b) => b.sessionId === s.id && b.status !== 'cancelled').length,
@@ -1177,6 +1178,24 @@ describe('admin-published availability and the member calendar', () => {
     expect(refused.body.error.code).toBe('not_bookable');
     const amSlot = db.sessions.find((x) => x.hostAdminId === AM_ID)!;
     expect((await call(user.bookSupportCallHandler, { memberId: MEMBER, params: { id: amSlot.id }, body: { expectedStartsAt: inHours(30) } })).status).toBe(201);
+  });
+
+  it('an Admin who also holds the Account Manager role publishes Account Manager Calls, and members book them', async () => {
+    db.admins.clerk_admin.isAccountManager = true;
+    const am = { category: 'one_to_one', title: 'Account Manager Call' };
+    expect((await publish(slots([inHours(30)], am), 'clerk_admin')).status).toBe(201);
+    // Mentors still cannot, even with a stray flag.
+    db.admins.clerk_mentor.isAccountManager = true;
+    expect((await publish(slots([inHours(32)], am), 'clerk_mentor')).status).toBe(403);
+    // The host picker marks them as an Account Manager.
+    const hosts = await call(admin.listSupportCallHostsHandler, { clerk: 'clerk_admin' });
+    expect(hosts.body.data.find((h: any) => h.id === ADMIN_ID)).toMatchObject({ roleLabel: 'Admin · Account Manager', isAccountManager: true });
+    // Members see them as an Account Manager and can book.
+    const view = await listMember(MEMBER, 'one_to_one');
+    expect(view.body.data.sessions.map((x: any) => x.hostAdminId)).toEqual([ADMIN_ID]);
+    expect(view.body.data.sessions[0]).toMatchObject({ hostName: 'Admin', hostRoleLabel: 'Account Manager' });
+    const slot = db.sessions.find((x) => x.hostAdminId === ADMIN_ID)!;
+    expect((await call(user.bookSupportCallHandler, { memberId: MEMBER, params: { id: slot.id }, body: { expectedStartsAt: inHours(30) } })).status).toBe(201);
   });
 
   it('a member keeps seeing an Account Manager Call they already booked with someone else', async () => {

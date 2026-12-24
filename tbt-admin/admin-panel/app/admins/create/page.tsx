@@ -43,6 +43,7 @@ import {
   useUploadImage
 } from "@/lib/hooks/useAdmin";
 import { toast } from "react-hot-toast";
+import { AlsoAccountManagerToggle } from "@/components/admins/AlsoAccountManagerToggle";
 
 const modules = ["Dashboard Metrics", "Members Management", "Course Curriculum", "Financial Audit"];
 
@@ -90,6 +91,7 @@ export default function CreateAdminPage() {
       dob: "",
       bloodGroup: "B+ve",
       role: "account_manager",
+      isAccountManager: false,
       department: "Operations",
       country: "India",
       state: "Tamil Nadu",
@@ -124,6 +126,8 @@ export default function CreateAdminPage() {
   const watchUsername = watch("username");
   const watchEmail = watch("email");
   const watchTags = watch("tags") || [];
+  const watchRole = watch("role");
+  const watchIsAccountManager = watch("isAccountManager");
 
   // Find the codes for the library
   const selectedCountry = countries?.find((c: any) => c.name === watchCountry || c.isoCode === watchCountry);
@@ -451,6 +455,12 @@ export default function CreateAdminPage() {
                   <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777] pointer-events-none" />
                 </div>
               </div>
+
+              <AlsoAccountManagerToggle
+                role={watchRole}
+                checked={!!watchIsAccountManager}
+                onChange={(v) => setValue("isAccountManager", v, { shouldDirty: true })}
+              />
 
               <div className="field">
                 <label>System Department</label>

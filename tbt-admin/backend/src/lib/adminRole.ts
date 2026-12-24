@@ -9,7 +9,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 export async function getActingAdmin(req: FastifyRequest) {
   return req.server.prisma.admin.findUnique({
     where: { clerkId: req.user },
-    select: { id: true, fullName: true, role: true },
+    select: { id: true, fullName: true, role: true, isAccountManager: true },
   });
 }
 

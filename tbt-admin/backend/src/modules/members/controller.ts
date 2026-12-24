@@ -1064,6 +1064,7 @@ export async function createManagerHandler(request: FastifyRequest, reply: Fasti
           designation: designation?.trim() || undefined,
           username,
           role: 'account_manager',
+          isAccountManager: true,
           status: 'active',
           country: 'India',
         },
