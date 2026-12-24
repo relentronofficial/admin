@@ -100,10 +100,10 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
       if (created?.id) {
         onChange(created.id);
       }
-      toast.success(`${form.fullName.trim()} added as account manager`);
+      toast.success(`${form.fullName.trim()} added as business coach`);
       closeModal();
     } catch (err: any) {
-      const msg = err?.error?.message || err?.message || "Failed to create account manager";
+      const msg = err?.error?.message || err?.message || "Failed to create business coach";
       setFormErrors(prev => ({ ...prev, submit: msg }));
     }
   };
@@ -141,7 +141,7 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
               </span>
             </span>
           ) : (
-            <span className="text-[#888]">Select account manager...</span>
+            <span className="text-[#888]">Select business coach...</span>
           )}
           <ChevronDown
             size={15}
@@ -182,7 +182,7 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
                 <div className="flex flex-col items-center justify-center py-8 gap-2">
                   <User size={22} className="text-[#666]" />
                   <p className="text-[12px] text-[#888] uppercase tracking-widest font-semibold">
-                    {search ? "No results found" : "No account managers found"}
+                    {search ? "No results found" : "No business coaches found"}
                   </p>
                 </div>
               ) : (
@@ -221,7 +221,7 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
                 className="w-full flex items-center gap-2 px-4 py-2.5 rounded-[7px] text-[#dc2626] hover:bg-[#dc2626]/10 transition-colors text-[13px] font-bold uppercase tracking-wider"
               >
                 <Plus size={15} strokeWidth={2.5} />
-                Add New Account Manager
+                Add New Business Coach
               </button>
             </div>
           </div>
@@ -238,7 +238,7 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
             {/* Header */}
             <div className="flex items-start justify-between px-6 pt-6 pb-5 border-b border-[#1f1f1f]">
               <div>
-                <h3 className="text-[17px] font-bold text-white tracking-tight">Add Account Manager</h3>
+                <h3 className="text-[17px] font-bold text-white tracking-tight">Add Business Coach</h3>
                 <p className="text-[12px] text-[#666] mt-1">
                   A login account will be created automatically.
                 </p>
@@ -305,7 +305,7 @@ export function AccountManagerSelect({ managers, isLoading, value, onChange }: A
                   <label className="block text-[11px] font-[600] text-[#888] tracking-[0.05em] uppercase mb-2">Designation</label>
                   <input
                     {...field("designation")}
-                    placeholder="e.g. Account Manager"
+                    placeholder="e.g. Business Coach"
                     className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-[8px] h-[44px] px-4 text-white placeholder-[#555] text-[14px] outline-none focus:border-[#dc2626] transition-colors"
                   />
                 </div>

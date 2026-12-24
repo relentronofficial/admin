@@ -133,7 +133,7 @@ export const adminTools: AssistantTool<AdminToolCtx>[] = [
   },
   {
     name: 'getMemberDetails',
-    description: 'One member\'s plan, status, batch, business, joining date, account manager, course access and last activity.',
+    description: 'One member\'s plan, status, batch, business, joining date, business coach, course access and last activity.',
     params: { member: MEMBER_REF },
     allowed: canSeeMembers,
     async run(c, a) {

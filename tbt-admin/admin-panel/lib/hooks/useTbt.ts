@@ -2677,7 +2677,7 @@ export interface SupportSession {
   description: string | null;
   hostAdminId: string | null;
   hostName: string | null;
-  /** "Admin" / "Account Manager" / "Mentor" for the assigned person. */
+  /** "Admin" / "Business Coach" / "Mentor" for the assigned person. */
   hostRoleLabel?: string | null;
   /** The signed-in admin may change this slot: it is theirs (or unassigned and they are an Admin). */
   canManage?: boolean;
@@ -2859,7 +2859,7 @@ export const useDeleteSupportSession = () => {
 };
 
 /** People a support-call slot can be assigned to. Admins get every active
- *  Admin / Account Manager / Mentor; a mentor or account manager only themselves. */
+ *  Admin / Business Coach / Mentor; a mentor or business coach only themselves. */
 export interface SupportCallHost { id: string; fullName: string; role: string; roleLabel: string | null }
 export const useSupportCallHosts = (enabled = true) =>
   useQuery({

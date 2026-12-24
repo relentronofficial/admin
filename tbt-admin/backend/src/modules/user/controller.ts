@@ -7644,8 +7644,8 @@ export async function listSupportCallsHandler(request: FastifyRequest, reply: Fa
       // The person the slot is assigned to: members pick who to talk to by it.
       hostAdminId: s.hostAdminId,
       hostName: s.hostName,
-      // Members see an Admin who also holds the Account Manager role as their Account Manager.
-      hostRoleLabel: s.hostIsAccountManager ? 'Account Manager' : hostRoleLabel(s.hostRole),
+      // Members see an Admin who also holds the Business Coach role as their Business Coach.
+      hostRoleLabel: s.hostIsAccountManager ? 'Business Coach' : hostRoleLabel(s.hostRole),
       startsAt: s.startsAt.toISOString(),
       durationMinutes: s.durationMinutes,
       capacity: s.capacity,
@@ -7705,7 +7705,7 @@ export async function bookSupportCallHandler(request: FastifyRequest, reply: Fas
       const s = mapSession(rows[0]);
       if (!isSupportCallCategory(s.category)) return { error: { status: 404, code: 'not_found', message: 'Session not found' } };
       if (!canHostCategory(s.hostRole, s.category, s.hostIsAccountManager)) {
-        return { error: { status: 409, code: 'not_bookable', message: 'This slot is not with an Account Manager. Please pick an Account Manager and one of their slots.' } };
+        return { error: { status: 409, code: 'not_bookable', message: 'This slot is not with a Business Coach. Please pick a Business Coach and one of their slots.' } };
       }
       if (!slotTimeMatches(body.expectedStartsAt, s.startsAt)) {
         return { error: { status: 409, code: 'slot_changed', message: 'The time of this slot was just changed. Please pick a time again.' } };
@@ -7781,7 +7781,7 @@ export async function bookSupportCallHandler(request: FastifyRequest, reply: Fas
           select: { firstName: true, lastName: true },
         });
         const memberName = `${m?.firstName ?? ''} ${m?.lastName ?? ''}`.trim() || 'Member';
-        const callType = sess.category === 'one_to_one' ? 'Account Manager' : 'group';
+        const callType = sess.category === 'one_to_one' ? 'Business Coach' : 'group';
         const paidNote = coinsSpent > 0 ? ` (unlocked with ${coinsSpent} TBT coins)` : '';
         const notifPayload = {
           sessionId,

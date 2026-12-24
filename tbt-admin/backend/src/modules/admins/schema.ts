@@ -22,7 +22,7 @@ export const createAdminSchema = z.object({
   notes: z.string().optional(),
   tags: z.array(z.string()).optional(),
   permissions: z.union([z.record(z.any()), z.array(z.any())]).optional(),
-  // Admin / Super Admin who also works as an Account Manager (lib/accountManagerRole.ts).
+  // Admin / Super Admin who also works as a Business Coach (lib/accountManagerRole.ts).
   isAccountManager: z.boolean().optional(),
   // Security Matrix rows sent by the admin panel create/edit forms
   // ([{ module, canView, canCreate, canEdit, canDelete }]); stored into `permissions`.

@@ -49,12 +49,12 @@ describe('GET /api/members/:id/overview', () => {
     expect(db.logged).toHaveLength(1);
   });
 
-  it('an Account Manager is refused a member who is not theirs', async () => {
+  it('a Business Coach is refused a member who is not theirs', async () => {
     const r = await call(fakeDb({ accountManagerId: null }), 'account_manager');
     expect(r.status).toBe(403);
   });
 
-  it('an Account Manager sees their own member, contact details masked', async () => {
+  it('a Business Coach sees their own member, contact details masked', async () => {
     const r = await call(fakeDb({ accountManagerId: AM }), 'account_manager', { fresh: '1' });
     expect(r.status).toBe(200);
     expect(r.body.data.header).toMatchObject({ phone: '+91••••210', email: 'p•••@example.com', masked: true });

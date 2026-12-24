@@ -41,7 +41,7 @@ const who = {
   member_code: t('m.member_id', 'unique per member'),
   member_status: t('m.status', 'active, inactive, paused, suspended, pending'),
   batch: t('b.name', "the member's current batch"),
-  mentor: t('am.full_name', 'account manager'),
+  mentor: t('am.full_name', 'business coach'),
 };
 const MEMBER_JOINS = 'LEFT JOIN batches b ON b.id = m.batch_id LEFT JOIN admins am ON am.id = m.account_manager_id';
 

@@ -1,6 +1,6 @@
 /**
  * Member health badge for the admin Member 360 panel: one level plus the
- * reasons behind it, so an Account Manager sees in seconds why a member
+ * reasons behind it, so a Business Coach sees in seconds why a member
  * might be struggling. Pure: no I/O. MEMBER_CALL_PROFILE_SPECKIT.md §6.1.
  *
  * Uses the same activity signal as /api/members/analytics/at-risk (active

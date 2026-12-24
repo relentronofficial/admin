@@ -723,7 +723,7 @@ export default function BatchDayPage() {
             <AlertCircle size={14} style={{ color: "#a78bfa" }} />
             <p className="text-sm" style={{ color: "#a78bfa" }}>
               {uiStrings?.batchPendingNote ??
-                "Submitted for review — waiting for account manager approval"}
+                "Submitted for review — waiting for business coach approval"}
             </p>
           </div>
         )}
@@ -737,7 +737,7 @@ export default function BatchDayPage() {
           >
             <CheckCircle2 size={14} style={{ color: "#22c55e" }} />
             <p className="text-sm" style={{ color: "#22c55e" }}>
-              {uiStrings?.batchApprovedNote ?? "Day approved by your account manager"}
+              {uiStrings?.batchApprovedNote ?? "Day approved by your business coach"}
             </p>
           </div>
         )}

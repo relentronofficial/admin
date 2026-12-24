@@ -77,14 +77,14 @@ export function datesWithOpenSlots(byDate: Map<string, SupportCallSession[]>, no
     .sort();
 }
 
-// ── Account managers ────────────────────────────────────────────────────────
+// ── Business coachs ────────────────────────────────────────────────────────
 // Each published slot belongs to the admin hosting it. The member first picks
-// their account manager, then sees only that admin's slots on the calendar.
+// their business coach, then sees only that admin's slots on the calendar.
 
 export interface AccountManager {
   key: string;
   name: string;
-  /** "Admin" / "Account Manager" / "Mentor"; null for slots published before assignment was required. */
+  /** "Admin" / "Business Coach" / "Mentor"; null for slots published before assignment was required. */
   roleLabel: string | null;
   /** Slots of theirs a member could still pick (ignores the member's own quota). */
   openSlots: number;

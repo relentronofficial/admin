@@ -421,7 +421,7 @@ export default function MembersListPage() {
   }
 
   const formatLabel = (value: string) =>
-    value.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    value === 'account_manager' ? 'Business Coach' : value.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -660,7 +660,7 @@ export default function MembersListPage() {
                   <tr className="bg-[#1a1a1a] border-b border-[#2a2a2a]">
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Member Profile</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Member ID</th>
-                    <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Account Manager</th>
+                    <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Business Coach</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani text-center">Status</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani">Plan</th>
                     <th className="px-6 py-4 text-[10px] uppercase tracking-[2px] text-[#888] font-bold font-rajdhani text-right">Joined Date</th>
@@ -962,7 +962,7 @@ export default function MembersListPage() {
                     </h4>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-5 bg-[#0a0a0a]/30 p-5 rounded-xl border border-[#1f1f1f]">
                        <InfoItem label="Verification" value={formatLabel(viewingMember.verificationStatus || '')} />
-                       <InfoItem label="Account Manager" value={viewingMember.accountManager?.fullName || 'Unassigned'} />
+                       <InfoItem label="Business Coach" value={viewingMember.accountManager?.fullName || 'Unassigned'} />
                        <InfoItem label="Active Task" value={viewingMember.task || 'None'} />
                     </div>
                 </section>
@@ -1431,7 +1431,7 @@ export default function MembersListPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Account Manager</label>
+                        <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Business Coach</label>
                         <select {...register("accountManagerId")} className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] transition-all text-sm appearance-none">
                           <option value="">Unassigned</option>
                           {managers?.map((m: any) => <option key={m.id} value={m.id}>{m.fullName}</option>)}

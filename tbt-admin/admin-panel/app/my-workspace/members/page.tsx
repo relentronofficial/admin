@@ -40,7 +40,7 @@ export default function MyMembersPage() {
 
   return (
     <DashboardLayout>
-      <WorkspaceHeader icon={Users} title="My Members" subtitle="Members whose Account Manager is you." />
+      <WorkspaceHeader icon={Users} title="My Members" subtitle="Members whose Business Coach is you." />
 
       <div className="flex flex-col md:flex-row md:items-center gap-3 mb-4">
         <FilterTabs
@@ -72,7 +72,7 @@ export default function MyMembersPage() {
         ) : isError ? (
           <ErrorState onRetry={() => refetch()} />
         ) : rows.length === 0 ? (
-          <EmptyState text={search || filter !== "all" ? "No members match this filter." : "No members are assigned to you yet. An admin sets the Account Manager on a member's profile."} />
+          <EmptyState text={search || filter !== "all" ? "No members match this filter." : "No members are assigned to you yet. An admin sets the Business Coach on a member's profile."} />
         ) : (
           <>
             <div className="overflow-x-auto">

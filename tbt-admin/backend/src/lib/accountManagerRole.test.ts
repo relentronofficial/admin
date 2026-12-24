@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { accountManagerFlagFor, adminRoleLabel, canAlsoBeAccountManager, isAccountManager } from './accountManagerRole.js';
 
 describe('isAccountManager', () => {
-  it('is true for the Account Manager role', () => {
+  it('is true for the Business Coach role', () => {
     expect(isAccountManager({ role: 'account_manager' })).toBe(true);
     expect(isAccountManager({ role: 'account_manager', isAccountManager: false })).toBe(true);
   });
@@ -22,7 +22,7 @@ describe('isAccountManager', () => {
 });
 
 describe('accountManagerFlagFor', () => {
-  it('always stores true for the Account Manager role', () => {
+  it('always stores true for the Business Coach role', () => {
     expect(accountManagerFlagFor('account_manager', false)).toBe(true);
   });
   it('keeps the request for Admin / Super Admin', () => {
@@ -39,9 +39,9 @@ describe('accountManagerFlagFor', () => {
 });
 
 describe('adminRoleLabel', () => {
-  it('adds Account Manager to an Admin who holds both', () => {
-    expect(adminRoleLabel({ role: 'super_admin', isAccountManager: true })).toBe('Super Admin · Account Manager');
+  it('adds Business Coach to an Admin who holds both', () => {
+    expect(adminRoleLabel({ role: 'super_admin', isAccountManager: true })).toBe('Super Admin · Business Coach');
     expect(adminRoleLabel({ role: 'admin' })).toBe('Admin');
-    expect(adminRoleLabel({ role: 'account_manager', isAccountManager: true })).toBe('Account Manager');
+    expect(adminRoleLabel({ role: 'account_manager', isAccountManager: true })).toBe('Business Coach');
   });
 });

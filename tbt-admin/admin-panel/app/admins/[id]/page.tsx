@@ -40,7 +40,8 @@ const STATUS_OPTIONS = ["active", "inactive", "suspended", "pending_approval"] a
 
 type RbacRow = { module: string; canView: boolean; canCreate: boolean; canEdit: boolean; canDelete: boolean };
 
-const formatLabel = (v: string) => v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const formatLabel = (v: string) =>
+  v === "account_manager" ? "Business Coach" : v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 function parsePermissions(perms: any): RbacRow[] {
   const empty = MODULES.map((m) => ({ module: m, canView: false, canCreate: false, canEdit: false, canDelete: false }));

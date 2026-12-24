@@ -771,10 +771,10 @@ export default function AddMemberPage() {
                 </div>
               </div>
 
-              {/* Row 3: Account Manager + Batch */}
+              {/* Row 3: Business Coach + Batch */}
               <div className="grid grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-[11px] font-[600] text-[#888] tracking-[0.05em] uppercase mb-2">Assign Account Manager</label>
+                  <label className="block text-[11px] font-[600] text-[#888] tracking-[0.05em] uppercase mb-2">Assign Business Coach</label>
                   <AccountManagerSelect
                     managers={Array.isArray(managers) ? managers : []}
                     isLoading={isLoadingManagers}

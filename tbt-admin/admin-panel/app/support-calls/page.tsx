@@ -614,7 +614,7 @@ export default function SupportCallsPage() {
 
             {forbidden ? (
               <div className="bg-[#141414] border border-[#1f1f1f] rounded-xl p-10 text-center text-sm text-[#888]">
-                Support call sessions are available to Admin, Super Admin, Account Manager and Mentor accounts.
+                Support call sessions are available to Admin, Super Admin, Business Coach and Mentor accounts.
               </div>
             ) : isLoading ? (
               <div className="flex items-center justify-center gap-2 text-[#888] text-sm py-16"><Loader2 size={18} className="animate-spin" /> Loading sessions…</div>

@@ -80,7 +80,7 @@ export default function AdminsListPage() {
   }
 
   const formatLabel = (value: string) =>
-    value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    value === "account_manager" ? "Business Coach" : value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -273,7 +273,7 @@ export default function AdminsListPage() {
                             "ml-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded border text-[11px] font-bold font-rajdhani tracking-wider uppercase",
                             getRoleColor("account_manager")
                           )}>
-                            + Account Manager
+                            + Business Coach
                           </div>
                         )}
                       </td>
