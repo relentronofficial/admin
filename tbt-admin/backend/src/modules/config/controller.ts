@@ -5,6 +5,7 @@ import { invalidateModuleOptions } from '../../lib/memberModuleAccess.js';
 
 const PUB_SITE_CONFIG_CACHE_KEY = 'pub:site-config:v3';
 const PUB_NAV_CACHE_KEY = 'pub:nav';
+const PUB_UI_STRINGS_CACHE_KEY = 'pub:ui-strings';
 
 // ── SITE CONFIG ───────────────────────────────────────────────────────
 
@@ -126,6 +127,8 @@ export async function updateUiStringsHandler(req: FastifyRequest, reply: Fastify
   } else {
     strings = await req.server.prisma.uiStrings.update({ where: { id: strings.id }, data: body });
   }
+  // Members read these via GET /api/pub/config/ui-strings, cached in Redis for 10 min.
+  void invalidateCache(req.server.redis ?? null, PUB_UI_STRINGS_CACHE_KEY);
   return reply.send({ success: true, data: strings, error: null });
 }
 
