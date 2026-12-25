@@ -37,7 +37,7 @@ export function AllPackagesPriceControl() {
   return (
     <div
       className="flex items-center gap-2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-md pl-3 pr-1.5 h-[42px]"
-      title="Price of the All Packages plan (every published mini course) shown on every mini course page. A course's own All Packages Price overrides it."
+      title="Price of the All Packages plan (every published Seigaporul) shown on every Seigaporul page. A course's own All Packages Price overrides it."
     >
       <Package size={14} className="text-purple-400 shrink-0" />
       <span className="text-[11px] font-bold uppercase tracking-widest text-[#888] font-rajdhani whitespace-nowrap">All Packages ₹</span>
