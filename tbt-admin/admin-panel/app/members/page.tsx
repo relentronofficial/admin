@@ -1708,8 +1708,10 @@ export default function MembersListPage() {
                           const { publicUrl } = await uploadImage.mutateAsync({ file: editKycDoc, pathPrefix: "members/kyc" });
                           payload.kycDocumentUrl = publicUrl;
                         }
-                        await approveMember.mutateAsync({ id: editingMember.id, data: payload });
-                        toast.success("Member approved and activated");
+                        const approved: any = await approveMember.mutateAsync({ id: editingMember.id, data: payload });
+                        toast.success(approved?.onboardingOpen
+                          ? "Member activated. They haven't filled the onboarding form yet, so they'll be asked to complete it."
+                          : "Member approved and activated");
                         setEditingMember(null);
                         setEditKycDoc(null);
                         setEditProfilePhotoUrl("");

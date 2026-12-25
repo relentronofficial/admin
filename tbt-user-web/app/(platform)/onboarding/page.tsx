@@ -1463,7 +1463,9 @@ function OnboardingWizard({ initialProfile, initialDocuments, changesNote, needs
                 <p className="text-sm font-semibold text-foreground mb-3">Do you have a website? *</p>
                 <div className="flex gap-3">
                   {([{ label: "Yes", val: true }, { label: "No", val: false }] as const).map(({ label, val }) => (
-                    <button key={label} type="button" onClick={() => setField("hasWebsite", val)}
+                    // Keeps the profile step's "No website" tick in step, so the website
+                    // fields are asked for whenever the answer is Yes (the server checks them too).
+                    <button key={label} type="button" onClick={() => { setField("hasWebsite", val); setNoWebsite(!val); }}
                       className="px-8 py-2.5 rounded-xl text-sm font-semibold border-2 transition-all"
                       style={toggleStyle(profile.hasWebsite === val, !!errors.hasWebsite)}
                     >

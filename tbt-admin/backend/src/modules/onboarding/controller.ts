@@ -2,8 +2,8 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getPresignedUrlHandler } from '../upload/controller.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
-import { canEditOnboarding, canSubmitOnboarding, checkOnboardingReadyToSubmit, detectProfilePhotoType, PROFILE_PHOTO_REQUIRED_MESSAGE, validateProfilePhotoUpload } from '../../lib/onboardingLogic.js';
-import { invalidateMemberModuleAccess } from '../../lib/memberModuleAccess.js';
+import { canEditOnboarding, canSubmitOnboarding, checkOnboardingReadyToSubmit, detectProfilePhotoType, mentorshipChoiceMissing, PROFILE_PHOTO_REQUIRED_MESSAGE, validateProfilePhotoUpload } from '../../lib/onboardingLogic.js';
+import { invalidateMemberModuleAccess, loadMemberModuleAccess } from '../../lib/memberModuleAccess.js';
 import { dropUnsetOnboardingFields, onboardingButtonSchema, onboardingContentSchema, onboardingUpdateSchema, presignDocumentSchema, registerDocumentSchema } from './schema.js';
 import { env } from '../../config/env.js';
 import { readProfileExtras, writeProfileExtras } from '../../lib/memberProfileExtras.js';
@@ -337,7 +337,7 @@ export async function submitOnboardingHandler(req: FastifyRequest, reply: Fastif
   const [member, documentCount, videoContentRows, extras] = await Promise.all([
     req.server.prisma.member.findUnique({
       where: { id: memberId },
-      select: { verificationStatus: true, ...PROFILE_SELECT } as any,
+      select: { verificationStatus: true, passwordHash: true, ...PROFILE_SELECT } as any,
     }),
     req.server.prisma.kycDocument.count({ where: { memberId } }),
     req.server.prisma.$queryRawUnsafe<any[]>(
@@ -345,6 +345,10 @@ export async function submitOnboardingHandler(req: FastifyRequest, reply: Fastif
     ),
     readProfileExtras(req.server.prisma, memberId),
   ]);
+  // The web wizard's mentorship-choice step. A failed lookup never blocks a submit.
+  const mentorshipMissing = await loadMemberModuleAccess(req.server.prisma, req.server.redis ?? null, memberId)
+    .then(mentorshipChoiceMissing)
+    .catch((err: any) => { req.log.warn({ err: err?.message, memberId }, 'onboarding submit: module access lookup failed'); return false; });
   if (!member) return reply.status(404).send({ success: false, data: null, error: 'Member not found' });
   // A verified member editing their details: every step was already saved by
   // PATCH /api/onboarding, so finishing the wizard needs no new review.
@@ -356,8 +360,11 @@ export async function submitOnboardingHandler(req: FastifyRequest, reply: Fastif
   }
 
   const requiredVideoStepKeys = videoContentRows.map((r: any) => r.stepKey as string);
-  const profileWithWatched = { ...(member as any), ...extras, watchedVideoSteps: extras.watchedVideoSteps ?? [] };
-  const check = checkOnboardingReadyToSubmit(profileWithWatched, documentCount, requiredVideoStepKeys);
+  const { passwordHash, ...memberProfile } = member as any;
+  const profileWithWatched = { ...memberProfile, ...extras, watchedVideoSteps: extras.watchedVideoSteps ?? [] };
+  const check = checkOnboardingReadyToSubmit(profileWithWatched, documentCount, requiredVideoStepKeys, {
+    mentorshipMissing, passwordMissing: !passwordHash,
+  });
   if (!check.valid) {
     const onlyPhotoMissing = !check.hasProfilePhoto && check.missingFields.length === 1 && check.hasDocument && check.unwatchedVideoSteps.length === 0;
     return reply.status(400).send({

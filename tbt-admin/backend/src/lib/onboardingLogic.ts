@@ -44,8 +44,21 @@ export function canApproveMember(params: {
 }): boolean {
   // Any pending member can be approved by admin — whether admin-created or
   // self-registered. The KYC wizard is a helpful step but not a hard gate;
-  // the admin is the final authority on approval.
-  return params.status === 'pending';
+  // the admin is the final authority on approval. A member already activated
+  // without the form (approvalKeepsOnboardingOpen) who has since submitted it
+  // can be approved too, which completes their onboarding.
+  return params.status === 'pending' || (params.status === 'active' && params.verificationStatus === 'under_review');
+}
+
+/**
+ * Approving a self-registered member who never submitted the onboarding form
+ * (still `awaiting_kyc`) activates their account but does NOT complete
+ * onboarding: they are still asked to fill the form, and an admin reviews it
+ * when they submit. Before, approval marked such members verified with an
+ * empty profile. Admin-created members are unaffected.
+ */
+export function approvalKeepsOnboardingOpen(params: { createdBy: string | null; verificationStatus: VerificationStatus }): boolean {
+  return !params.createdBy && params.verificationStatus === 'awaiting_kyc';
 }
 
 /** Minimal required fields to submit — deliberately smaller than the full
@@ -54,11 +67,68 @@ export const REQUIRED_ONBOARDING_FIELDS = ['firstName', 'businessName', 'product
 
 const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
-/** Fields still missing from the full wizard form. Same rules as the web form
- * (tbt-user-web lib/onboarding/profileValidation.ts): everything is required
- * unless the member said they don't have it. (Website details are left to the
- * web form: its "No website" answer can be changed later, on the skills step.) */
-export function missingFullProfileFields(p: Record<string, unknown>): string[] {
+export interface FullProfileOptions {
+  /**
+   * An app version without the "I don't have one" answers (it never sends
+   * hasGst). Fields that need such an answer — GST, Instagram, Facebook and
+   * website — are optional for it; everything else it shows is required.
+   */
+  legacyClient?: boolean;
+  today?: Date;
+}
+
+const PINCODE_RE = /^[1-9]\d{5}$/;
+const POSTAL_RE = /^[A-Z0-9][A-Z0-9 -]{1,11}$/i;
+const WEBSITE_RE = /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/\S*)?$/i;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}/;
+export const ONBOARDING_MIN_AGE = 16;
+
+function ageOn(dob: Date, today: Date): number {
+  let age = today.getUTCFullYear() - dob.getUTCFullYear();
+  const m = today.getUTCMonth() - dob.getUTCMonth();
+  if (m < 0 || (m === 0 && today.getUTCDate() < dob.getUTCDate())) age--;
+  return age;
+}
+
+/** A date of birth as the form stores it (Date or "YYYY-MM-DD…"), or null. */
+function asDate(v: unknown): Date | null {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const d = new Date(v.trim().slice(0, 10));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Filled fields whose value the web form would refuse (same rules as profileValidation.ts). */
+export function invalidProfileFields(p: Record<string, unknown>, today = new Date()): string[] {
+  const bad: string[] = [];
+  const str = (k: string) => (typeof p[k] === 'string' ? (p[k] as string).trim() : '');
+  if (!isBlank(p.dob)) {
+    const d = asDate(p.dob);
+    if (!d || d > today) bad.push('dob');
+    else {
+      const age = ageOn(d, today);
+      if (age < ONBOARDING_MIN_AGE || age > 100) bad.push('dob');
+    }
+  }
+  const pin = str('pincode');
+  if (pin) {
+    const country = str('country').toUpperCase();
+    const india = !country || country === 'IN';
+    if (!(india ? PINCODE_RE : POSTAL_RE).test(pin)) bad.push('pincode');
+  }
+  const started = str('businessStartedFrom');
+  if (p.hasBusiness !== false && started && ISO_DATE_RE.test(started)) {
+    const d = new Date(started.slice(0, 10));
+    if (!Number.isNaN(d.getTime()) && d > today) bad.push('businessStartedFrom');
+  }
+  return bad;
+}
+
+/** Fields still missing (or refused) from the full wizard form. Same rules as
+ * the web form (tbt-user-web lib/onboarding/profileValidation.ts): everything is
+ * required unless the member said they don't have it. */
+export function missingFullProfileFields(p: Record<string, unknown>, opts: FullProfileOptions = {}): string[] {
+  const legacy = !!opts.legacyClient;
   const blank = (k: string) => isBlank(typeof p[k] === 'string' ? (p[k] as string).trim() : p[k]);
   const list = (k: string) => (Array.isArray(p[k]) ? (p[k] as unknown[]) : []).filter((v) => !isBlank(v));
   const channels = list('marketingChannels');
@@ -67,18 +137,40 @@ export function missingFullProfileFields(p: Record<string, unknown>): string[] {
     'firstName', ...(p.hasLastName === false ? [] : ['lastName']), 'dob', 'gender', 'state', 'city', 'pincode',
     'productServiceType', 'revenueGoalAfterTbt', 'goalAfter90Days', 'preferredSessionMode',
     ...(business ? ['businessName', 'businessStartedFrom', 'teamSize', 'businessAddress', 'annualTurnover'] : []),
-    'hasWebsite', ...(p.hasWebsite === true ? ['weeklyWebsiteOrders'] : []),
-    ...(p.hasInstagram === false ? [] : ['instagramLink', 'instagramStats']),
-    ...(p.hasFacebook === false ? [] : ['facebookStats']),
+    ...(legacy ? [] : [
+      'hasWebsite',
+      ...(p.hasWebsite === true ? ['weeklyWebsiteOrders', 'websiteUrl', 'domainHostingDetails'] : []),
+      ...(p.hasInstagram === false ? [] : ['instagramLink', 'instagramStats']),
+      ...(p.hasFacebook === false ? [] : ['facebookStats']),
+    ]),
     ...(channels.some((c) => c !== 'None') ? ['marketingChannelName'] : []),
     'hasMarketingTeam', ...(p.hasMarketingTeam === true ? ['marketingTeamDetails'] : []),
     'hasVideoEditing', ...(p.hasVideoEditing === true ? ['videoEditingDetails'] : []),
   ];
   const missing = required.filter(blank);
   if (channels.length === 0) missing.push('marketingChannels');
-  if (business && p.hasGst !== false && !GST_RE.test(String(p.gstNumber ?? '').replace(/\s+/g, '').toUpperCase())) missing.push('gstNumber');
+  if (!legacy && business && p.hasGst !== false && !GST_RE.test(String(p.gstNumber ?? '').replace(/\s+/g, '').toUpperCase())) missing.push('gstNumber');
   if (list('currentChallenges').length < 3) missing.push('currentChallenges');
+  if (!legacy && p.hasWebsite === true && !missing.includes('websiteUrl') && !WEBSITE_RE.test(String(p.websiteUrl).trim())) {
+    missing.push('websiteUrl');
+  }
+  for (const f of invalidProfileFields(p, opts.today)) if (!missing.includes(f)) missing.push(f);
   return missing;
+}
+
+/** Steps outside the profile fields that the web form also requires before submitting. */
+export interface SubmitGates {
+  /** The member must choose mentorship modules and hasn't (mentorshipModules.ts selection). */
+  mentorshipMissing?: boolean;
+  /** The member has no password yet (members.password_hash is null). */
+  passwordMissing?: boolean;
+  today?: Date;
+}
+
+/** Same rule as the web wizard: a choice is due when there is something to
+ * choose from and no usable choice was made. */
+export function mentorshipChoiceMissing(access: { selectable: string[]; selection: string[] | null; selectionRequired: boolean }): boolean {
+  return access.selectable.length > 0 && (access.selection === null || access.selectionRequired);
 }
 
 export interface OnboardingReadyCheck {
@@ -146,18 +238,18 @@ export function checkOnboardingReadyToSubmit(
   profile: Record<string, unknown>,
   documentCount: number,
   requiredVideoStepKeys: string[] = [],
+  gates: SubmitGates = {},
 ): OnboardingReadyCheck {
   const photo = hasProfilePhoto(profile.profilePhotoUrl);
   const missingFields: string[] = photo ? [] : ['profilePhotoUrl'];
-  if (typeof profile.hasGst === 'boolean') {
-    // Answering the GST question means the form with every "I don't have one"
-    // choice was used, so the full list applies. App versions without those
-    // choices keep the minimal list — they could never satisfy the full one.
-    missingFields.push(...missingFullProfileFields(profile));
-  } else {
-    missingFields.push(...REQUIRED_ONBOARDING_FIELDS.filter((field) =>
-      isBlank(profile[field]) && !(field === 'businessName' && profile.hasBusiness === false)));
-  }
+  // Answering the GST question means the form with every "I don't have one"
+  // choice was used. Older app versions never send it: they get the same list
+  // minus the fields that need such an answer (FullProfileOptions.legacyClient),
+  // and minus the mentorship and password steps they don't have.
+  const legacyClient = typeof profile.hasGst !== 'boolean';
+  missingFields.push(...missingFullProfileFields(profile, { legacyClient, today: gates.today }));
+  if (!legacyClient && gates.mentorshipMissing) missingFields.push('mentorshipModules');
+  if (!legacyClient && gates.passwordMissing) missingFields.push('password');
   const hasDocument = documentCount > 0;
   const watched = Array.isArray(profile.watchedVideoSteps) ? (profile.watchedVideoSteps as string[]) : [];
   const unwatchedVideoSteps = requiredVideoStepKeys.filter((k) => !watched.includes(k));
