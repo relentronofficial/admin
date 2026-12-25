@@ -66,10 +66,22 @@ export default function EcommerceSetupFormsPage() {
                     className="w-full flex flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-[#1c1c1c] transition-colors">
                     {r.member?.photoUrl
                       ? <img src={r.member.photoUrl} alt="" className="w-8 h-8 rounded-full object-cover shrink-0" />
-                      : <span className="w-8 h-8 rounded-full bg-[#2a2a2a] shrink-0 flex items-center justify-center text-[11px] font-bold text-[#a0a0a0]">{(r.fullName || "?").slice(0, 1).toUpperCase()}</span>}
+                      : <span className="w-8 h-8 rounded-full bg-[#2a2a2a] shrink-0 flex items-center justify-center text-[11px] font-bold text-[#a0a0a0]">{(r.fullName || r.member?.name || "?").slice(0, 1).toUpperCase()}</span>}
                     <div className="flex-1 min-w-[180px]">
-                      <p className="text-sm text-[#f0f0f0] font-medium">{r.fullName} <span className="text-[#808080] font-normal">· {r.companyName}</span></p>
-                      <p className="text-[11px] text-[#808080]">{r.email} · {r.phone}</p>
+                      {r.hasExistingStore ? (
+                        <>
+                          <p className="text-sm text-[#f0f0f0] font-medium">
+                            {r.member?.name || "Member"} <span className="text-[#808080] font-normal">· {r.domainName}</span>
+                            <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded border border-blue-500/30 bg-blue-500/10 text-blue-400 font-rajdhani font-bold uppercase tracking-widest">Has website</span>
+                          </p>
+                          <p className="text-[11px] text-[#808080]">{r.websiteUrl}</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-sm text-[#f0f0f0] font-medium">{r.fullName} <span className="text-[#808080] font-normal">· {r.companyName}</span></p>
+                          <p className="text-[11px] text-[#808080]">{r.email} · {r.phone}</p>
+                        </>
+                      )}
                     </div>
                     <StatusBadge status={r.reviewStatus} />
                     <span className="text-[11px] text-[#606060] w-28 text-right">{format(new Date(r.updatedAt), "d MMM yyyy")}</span>

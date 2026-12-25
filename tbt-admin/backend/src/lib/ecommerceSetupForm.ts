@@ -5,6 +5,11 @@
  *   Full Name*, Email for Shopify Management*, Company / Website Name*, Phone*,
  *   Address, Street Address, Country, City, State, Postal code.
  *
+ * First question (2026-12-25): "Do you have an existing e-commerce website?"
+ *   Yes → only Website URL* and Domain name* are collected, then it is submitted.
+ *   No  → the fields above. A client that does not send the answer (older
+ *         page) is treated as "No", so it keeps working.
+ *
  * Which course needs it: a mentorship course in the E-commerce module
  * (courses.module = 'Product'). Until the member has submitted, that course
  * sends no playable video URL and progress/playback answer 403
@@ -26,10 +31,16 @@ export function requiresSetupForm(course: { courseType?: string | null; module?:
 }
 
 export interface SetupFormInput {
-  fullName: string;
-  email: string;
-  companyName: string;
-  phone: string;
+  /** Answer to "Do you have an existing e-commerce website?"; null = not asked (older client). */
+  hasExistingStore: boolean | null;
+  /** Filled only when hasExistingStore is true. */
+  websiteUrl: string | null;
+  domainName: string | null;
+  /** Filled only when hasExistingStore is not true. */
+  fullName: string | null;
+  email: string | null;
+  companyName: string | null;
+  phone: string | null;
   address: string | null;
   streetAddress: string | null;
   country: string | null;
@@ -46,12 +57,65 @@ const text = (v: unknown, max: number): string | null => {
   return t ? t.slice(0, max) : null;
 };
 
+/** "mystore.com" → "https://mystore.com". Null unless it is an http(s) address with a real host. */
+export function normalizeWebsiteUrl(v: unknown): string | null {
+  const t = text(v, 300);
+  if (!t || /\s/.test(t)) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`;
+  try {
+    const u = new URL(withScheme);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!isHostname(u.hostname)) return null;
+    return u.toString().replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function isHostname(h: string): boolean {
+  return h.length <= 253 && /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,63}$/i.test(h);
+}
+
+/** "https://www.MyStore.com/shop" → "mystore.com"; "mystore.in" stays. Null if it is not a domain. */
+export function normalizeDomainName(v: unknown): string | null {
+  const t = text(v, 300)?.toLowerCase();
+  if (!t) return null;
+  const host = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#:]/)[0].replace(/^www\./, '').replace(/\.$/, '');
+  return isHostname(host) ? host : null;
+}
+
+export type SetupFormErrors = Partial<Record<keyof SetupFormInput, string>>;
+
 /** Checks and cleans a submission. Errors are keyed by field, worded for the member. */
 export function validateSetupForm(body: unknown):
   | { ok: true; data: SetupFormInput }
-  | { ok: false; errors: Partial<Record<keyof SetupFormInput, string>> } {
+  | { ok: false; errors: SetupFormErrors } {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const errors: Partial<Record<keyof SetupFormInput, string>> = {};
+  const errors: SetupFormErrors = {};
+
+  const answer = b.hasExistingStore;
+  if (answer !== undefined && answer !== null && typeof answer !== 'boolean') {
+    return { ok: false, errors: { hasExistingStore: 'Please tell us if you have an existing e-commerce website.' } };
+  }
+
+  // "Yes, I have a website": only the website address and domain are needed.
+  if (answer === true) {
+    const websiteUrl = normalizeWebsiteUrl(b.websiteUrl);
+    if (!text(b.websiteUrl, 300)) errors.websiteUrl = 'Please enter your website URL.';
+    else if (!websiteUrl) errors.websiteUrl = 'Please enter a valid website URL, like https://yourstore.com.';
+    const domainName = normalizeDomainName(b.domainName);
+    if (!text(b.domainName, 300)) errors.domainName = 'Please enter your domain name.';
+    else if (!domainName) errors.domainName = 'Please enter a valid domain name, like yourstore.com.';
+    if (Object.keys(errors).length) return { ok: false, errors };
+    return {
+      ok: true,
+      data: {
+        hasExistingStore: true, websiteUrl, domainName,
+        fullName: null, email: null, companyName: null, phone: null,
+        address: null, streetAddress: null, country: null, city: null, state: null, postalCode: null,
+      },
+    };
+  }
 
   const fullName = text(b.fullName, 120);
   if (!fullName || fullName.length < 2) errors.fullName = 'Please enter your full name.';
@@ -80,6 +144,9 @@ export function validateSetupForm(body: unknown):
   return {
     ok: true,
     data: {
+      hasExistingStore: answer === false ? false : null,
+      websiteUrl: null,
+      domainName: null,
       fullName: fullName!,
       email: email!,
       companyName: companyName!,
@@ -98,10 +165,13 @@ export function validateSetupForm(body: unknown):
 export function setupFormJson(r: Record<string, any>) {
   return {
     memberId: r.member_id,
-    fullName: r.full_name,
-    email: r.email,
-    companyName: r.company_name,
-    phone: r.phone,
+    hasExistingStore: typeof r.has_existing_store === 'boolean' ? r.has_existing_store : null,
+    websiteUrl: r.website_url ?? null,
+    domainName: r.domain_name ?? null,
+    fullName: r.full_name ?? null,
+    email: r.email ?? null,
+    companyName: r.company_name ?? null,
+    phone: r.phone ?? null,
     address: r.address ?? null,
     streetAddress: r.street_address ?? null,
     country: r.country ?? null,

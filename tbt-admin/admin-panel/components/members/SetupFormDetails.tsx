@@ -44,7 +44,13 @@ export function SetupFormDetails({ form }: { form: SetupFormSubmission }) {
     } catch (e: any) { toast.error(e.message || "Failed"); }
   };
 
-  const rows: Array<[string, string | null, boolean?]> = [
+  const answer = form.hasExistingStore === true ? "Yes" : form.hasExistingStore === false ? "No" : "Not asked (older submission)";
+  const rows: Array<[string, string | null, boolean?]> = form.hasExistingStore ? [
+    ["Existing e-commerce website?", answer],
+    ["Website URL", form.websiteUrl, true],
+    ["Domain name", form.domainName, true],
+  ] : [
+    ["Existing e-commerce website?", answer],
     ["Full Name", form.fullName, true],
     ["Email for Shopify Management", form.email, true],
     ["Company / Website Name", form.companyName, true],
@@ -69,7 +75,11 @@ export function SetupFormDetails({ form }: { form: SetupFormSubmission }) {
         {rows.map(([label, value, req]) => (
           <div key={label} className="min-w-0">
             <dt className="text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">{label}{req && " *"}</dt>
-            <dd className="mt-0.5 text-sm text-[#f0f0f0] break-words select-all">{value || "—"}</dd>
+            <dd className="mt-0.5 text-sm text-[#f0f0f0] break-words select-all">
+              {label === "Website URL" && value && /^https?:\/\//i.test(value)
+                ? <a href={value} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">{value}</a>
+                : (value || "—")}
+            </dd>
           </div>
         ))}
       </dl>

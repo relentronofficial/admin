@@ -6,16 +6,19 @@
  * course.setupFormRequired). Same fields as the old "Shopify Tech Setup Form - TBT":
  * Full Name*, Email for Shopify Management*, Company / Website Name*, Phone*,
  * Address, Street Address, Country, City, State, Postal code.
+ *
+ * It opens with "Do you have an existing e-commerce website?". Yes → only the
+ * website URL and domain name, then submit. No → the fields above.
  */
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  ArrowRight, Building2, Check, Globe2, Loader2, Mail, MapPin, Phone, ShoppingBag, User, type LucideIcon,
+  ArrowRight, Building2, Check, Globe2, Link2, Loader2, Mail, MapPin, Phone, ShoppingBag, Store, User, type LucideIcon,
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCountryOptions } from "@/components/auth/PhoneInput";
 import { useLocationOptions } from "@/lib/hooks/useLocationOptions";
-import { ecommerceSetupFormService, type SetupFormFields } from "@/lib/api/services/ecommerceSetupForm.service";
+import { ecommerceSetupFormService, type SetupFormBody, type SetupFormFields } from "@/lib/api/services/ecommerceSetupForm.service";
 
 const COPY = {
   eyebrow: "Before you start",
@@ -26,7 +29,18 @@ const COPY = {
   optional: "optional",
   submit: "Submit & start learning",
   submitting: "Submitting…",
-  required: (done: number) => `${done} of 4 required fields done`,
+  required: (done: number, total: number) => `${done} of ${total} required fields done`,
+  question: "Do you have an existing e-commerce website?",
+  questionHint: "If you already sell online, just tell us where — we'll take it from there.",
+  yes: "Yes, I have one",
+  yesSub: "Share the website link",
+  no: "No, not yet",
+  noSub: "We'll set up Shopify for you",
+  answerFirst: "Please choose Yes or No to continue.",
+  yourWebsite: "Your website",
+  submitSite: "Submit",
+  websiteUrl: "Website URL",
+  domainName: "Domain name",
   doneTitle: "You're all set!",
   doneText: "Thanks — our team has your details. Your videos are unlocking now.",
   loadError: "We couldn't load the form. Please check your connection and try again.",
@@ -40,6 +54,38 @@ const EMPTY: SetupFormFields = {
 };
 const REQUIRED: Field[] = ["fullName", "email", "companyName", "phone"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export interface SiteFields { websiteUrl: string; domainName: string }
+type SiteField = keyof SiteFields;
+const HOST_RE = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,63}$/i;
+
+/** Host name of a website address the member typed ("mystore.com/shop" → "mystore.com"), or null. */
+export function websiteHost(v: string): string | null {
+  const t = v.trim();
+  if (!t || /\s/.test(t)) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return HOST_RE.test(u.hostname) ? u.hostname.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "https://www.MyStore.com/x" → "mystore.com", or null. Same rules as the server. */
+export function cleanDomain(v: string): string | null {
+  const host = v.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").split(/[/?#:]/)[0].replace(/^www\./, "").replace(/\.$/, "");
+  return HOST_RE.test(host) ? host : null;
+}
+
+export function siteErrors(f: SiteFields): Partial<Record<SiteField, string>> {
+  const e: Partial<Record<SiteField, string>> = {};
+  if (!f.websiteUrl.trim()) e.websiteUrl = "Please enter your website URL.";
+  else if (!websiteHost(f.websiteUrl)) e.websiteUrl = "Please enter a valid website URL, like https://yourstore.com.";
+  if (!f.domainName.trim()) e.domainName = "Please enter your domain name.";
+  else if (!cleanDomain(f.domainName)) e.domainName = "Please enter a valid domain name, like yourstore.com.";
+  return e;
+}
 
 /** Same rules as the server (lib/ecommerceSetupForm.ts), so most mistakes show before submitting. */
 export function setupFormErrors(f: SetupFormFields): Partial<Record<Field, string>> {
@@ -66,7 +112,10 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
   const qc = useQueryClient();
   const state = useQuery({ queryKey: ["user", "ecommerce-setup-form"], queryFn: async () => (await ecommerceSetupFormService.get()).data });
   const [form, setForm] = useState<SetupFormFields>(EMPTY);
-  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
+  const [site, setSite] = useState<SiteFields>({ websiteUrl: "", domainName: "" });
+  /** "Do you have an existing e-commerce website?" — null until answered. */
+  const [hasStore, setHasStore] = useState<boolean | null>(null);
+  const [touched, setTouched] = useState<Partial<Record<Field | SiteField, boolean>>>({});
   const [triedSubmit, setTriedSubmit] = useState(false);
   const [done, setDone] = useState(false);
   const [seeded, setSeeded] = useState(false);
@@ -80,16 +129,26 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
       (Object.keys(EMPTY) as Field[]).forEach((k) => { if (typeof src[k] === "string" && src[k]) next[k] = src[k] as string; });
       return next;
     });
+    const url = typeof src.websiteUrl === "string" ? src.websiteUrl : "";
+    const domain = typeof src.domainName === "string" ? src.domainName : "";
+    setSite({ websiteUrl: url, domainName: domain || (url ? cleanDomain(websiteHost(url) ?? "") ?? "" : "") });
+    // An earlier submission keeps its answer; one from before the question used the long form.
+    const sub = state.data.submission;
+    if (sub) setHasStore(sub.hasExistingStore === true);
     setSeeded(true);
   }, [state.data, seeded]);
 
   const errors = useMemo(() => setupFormErrors(form), [form]);
-  const requiredDone = REQUIRED.filter((k) => !errors[k] && form[k].trim()).length;
+  const sErrors = useMemo(() => siteErrors(site), [site]);
+  const requiredTotal = hasStore ? 2 : 4;
+  const requiredDone = hasStore
+    ? (["websiteUrl", "domainName"] as SiteField[]).filter((k) => !sErrors[k]).length
+    : REQUIRED.filter((k) => !errors[k] && form[k].trim()).length;
   const countries = useCountryOptions();
   const { states, cities, stateIsText, cityIsText } = useLocationOptions(form.country || "IN", form.state);
 
   const submit = useMutation({
-    mutationFn: (body: SetupFormFields) => ecommerceSetupFormService.submit(body),
+    mutationFn: (body: SetupFormBody) => ecommerceSetupFormService.submit(body),
     onSuccess: () => {
       setDone(true);
       void qc.invalidateQueries({ queryKey: ["user", "ecommerce-setup-form"] });
@@ -100,16 +159,35 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
 
   const set = (k: Field, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const showError = (k: Field) => (touched[k] || triedSubmit) ? errors[k] : undefined;
+  const showSiteError = (k: SiteField) => (touched[k] || triedSubmit) ? sErrors[k] : undefined;
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (hasStore === null) {
+      setTriedSubmit(true);
+      document.getElementById("ssf-store-yes")?.focus();
+      return;
+    }
     setTriedSubmit(true);
+    if (hasStore) {
+      if (Object.keys(sErrors).length) {
+        document.getElementById(`ssf-${sErrors.websiteUrl ? "websiteUrl" : "domainName"}`)?.focus();
+        return;
+      }
+      submit.mutate({ hasExistingStore: true, websiteUrl: site.websiteUrl.trim(), domainName: cleanDomain(site.domainName) ?? site.domainName.trim() });
+      return;
+    }
     if (Object.keys(errors).length) {
       const first = (Object.keys(EMPTY) as Field[]).find((k) => errors[k]);
       if (first) document.getElementById(`ssf-${first}`)?.focus();
       return;
     }
-    submit.mutate({ ...form, email: form.email.trim().toLowerCase() });
+    submit.mutate({ ...form, email: form.email.trim().toLowerCase(), hasExistingStore: false });
+  };
+
+  const choose = (v: boolean) => {
+    setHasStore(v);
+    setTriedSubmit(false);
   };
 
   const container = {
@@ -164,6 +242,46 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
             </motion.p>
           )}
         </AnimatePresence>
+      </motion.div>
+    );
+  };
+
+  const renderSiteInput = (k: SiteField, label: string, Icon: LucideIcon, opts: { type?: string; placeholder?: string; autoComplete?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] } = {}) => {
+    const err = showSiteError(k);
+    return (
+      <motion.div variants={item} className="min-w-0">
+        <label htmlFor={`ssf-${k}`} className="block text-[13px] font-semibold mb-1.5" style={{ color: "var(--color-text-normal)" }}>
+          {label}<span style={{ color: "var(--color-accent)" }}> *</span>
+        </label>
+        <div className="relative">
+          <Icon size={16} aria-hidden className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: err ? "var(--color-alert)" : "var(--color-text-subtle)" }} />
+          <input
+            id={`ssf-${k}`}
+            type={opts.type ?? "text"}
+            inputMode={opts.inputMode}
+            autoComplete={opts.autoComplete}
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={opts.placeholder}
+            value={site[k]}
+            onChange={(e) => setSite((s) => ({ ...s, [k]: e.target.value }))}
+            onBlur={() => {
+              setTouched((t) => ({ ...t, [k]: true }));
+              // Fill the domain from the website address if it is still empty.
+              if (k === "websiteUrl" && !site.domainName.trim()) {
+                const d = cleanDomain(websiteHost(site.websiteUrl) ?? "");
+                if (d) setSite((s) => ({ ...s, domainName: d }));
+              }
+            }}
+            aria-invalid={!!err}
+            aria-required
+            aria-describedby={err ? `ssf-${k}-err` : undefined}
+            className="w-full h-12 rounded-xl pl-10 pr-4 text-[15px] outline-none transition-all duration-200 focus:ring-4 focus:ring-[color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus:border-[var(--color-accent)]"
+            style={inputStyle(!!err)}
+          />
+        </div>
+        {err && <p id={`ssf-${k}-err`} role="alert" className="mt-1.5 text-[12.5px]" style={{ color: "var(--color-alert)" }}>{err}</p>}
       </motion.div>
     );
   };
@@ -264,21 +382,74 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
               <motion.p variants={item} className="relative mt-2 text-[14.5px] leading-relaxed max-w-[52ch]" style={{ color: "var(--color-text-secondary)" }}>
                 {COPY.intro}
               </motion.p>
-              {/* Required-fields progress */}
-              <motion.div variants={item} className="relative mt-5">
+              {/* Required-fields progress (once the first question is answered) */}
+              {hasStore !== null && <motion.div variants={item} initial="hidden" animate="show" className="relative mt-5">
                 <div className="flex items-center justify-between text-[12px] font-semibold mb-1.5" style={{ color: "var(--color-text-subtle)" }}>
-                  <span aria-live="polite">{COPY.required(requiredDone)}</span>
-                  <span>{Math.round((requiredDone / 4) * 100)}%</span>
+                  <span aria-live="polite">{COPY.required(requiredDone, requiredTotal)}</span>
+                  <span>{Math.round((requiredDone / requiredTotal) * 100)}%</span>
                 </div>
                 <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "color-mix(in srgb, var(--color-text-subtle) 18%, transparent)" }}>
                   <motion.div className="h-full rounded-full" style={{ background: "var(--color-accent)" }}
-                    initial={false} animate={{ width: `${(requiredDone / 4) * 100}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
+                    initial={false} animate={{ width: `${(requiredDone / requiredTotal) * 100}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
                 </div>
-              </motion.div>
+              </motion.div>}
             </div>
 
             <div className="px-6 sm:px-8 py-7 space-y-8">
-              <fieldset className="space-y-4">
+              {/* First question: an existing website skips the Shopify setup fields. */}
+              <fieldset className="space-y-3">
+                <motion.legend variants={item} className="text-[17px] font-bold mb-1" style={{ color: "var(--color-text-normal)" }}>
+                  {COPY.question}<span style={{ color: "var(--color-accent)" }}> *</span>
+                </motion.legend>
+                <motion.p variants={item} className="text-[13.5px]" style={{ color: "var(--color-text-secondary)" }}>{COPY.questionHint}</motion.p>
+                <motion.div variants={item} role="radiogroup" aria-label={COPY.question} className="grid sm:grid-cols-2 gap-3">
+                  {([
+                    { v: true, id: "ssf-store-yes", label: COPY.yes, sub: COPY.yesSub, Icon: Store },
+                    { v: false, id: "ssf-store-no", label: COPY.no, sub: COPY.noSub, Icon: ShoppingBag },
+                  ] as const).map(({ v, id, label, sub, Icon }) => {
+                    const selected = hasStore === v;
+                    return (
+                      <button
+                        key={id}
+                        id={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => choose(v)}
+                        className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-[color-mix(in_srgb,var(--color-accent)_25%,transparent)]"
+                        style={{
+                          background: selected ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : "var(--color-surface-overlay-xs, rgba(127,127,127,0.06))",
+                          border: `1.5px solid ${selected ? "var(--color-accent)" : "var(--color-border-subtle, rgba(127,127,127,0.2))"}`,
+                        }}
+                      >
+                        <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                          style={{ background: selected ? "var(--color-accent)" : "color-mix(in srgb, var(--color-text-subtle) 14%, transparent)" }}>
+                          <Icon size={18} aria-hidden style={{ color: selected ? "#ffffff" : "var(--color-text-secondary)" }} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[15px] font-semibold" style={{ color: "var(--color-text-normal)" }}>{label}</span>
+                          <span className="block text-[12.5px]" style={{ color: "var(--color-text-subtle)" }}>{sub}</span>
+                        </span>
+                        {selected && <Check size={18} className="ml-auto shrink-0" aria-hidden style={{ color: "var(--color-accent)" }} />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+                {triedSubmit && hasStore === null && (
+                  <p role="alert" className="text-[12.5px]" style={{ color: "var(--color-alert)" }}>{COPY.answerFirst}</p>
+                )}
+              </fieldset>
+
+              {hasStore === true && (
+              <motion.fieldset key="site" variants={container} initial="hidden" animate="show" className="space-y-4">
+                <motion.legend variants={item} className="text-[12px] font-bold uppercase tracking-[0.16em] mb-1" style={{ color: "var(--color-text-subtle)" }}>{COPY.yourWebsite}</motion.legend>
+                {renderSiteInput("websiteUrl", COPY.websiteUrl, Link2, { placeholder: "https://yourstore.com", type: "url", inputMode: "url", autoComplete: "url" })}
+                {renderSiteInput("domainName", COPY.domainName, Globe2, { placeholder: "yourstore.com", inputMode: "url" })}
+              </motion.fieldset>
+              )}
+
+              {hasStore === false && (<>
+              <motion.fieldset key="about" variants={container} initial="hidden" animate="show" className="space-y-4">
                 <motion.legend variants={item} className="text-[12px] font-bold uppercase tracking-[0.16em] mb-1" style={{ color: "var(--color-text-subtle)" }}>{COPY.aboutYou}</motion.legend>
                 {renderInput("fullName", "Full Name", User, { required: true, autoComplete: "name", placeholder: "Your full name" })}
                 {renderInput("email", "Email for Shopify Management", Mail, { required: true, type: "email", autoComplete: "email", inputMode: "email", placeholder: "you@yourbusiness.com" })}
@@ -286,9 +457,9 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
                   {renderInput("companyName", "Company / Website Name", Building2, { required: true, autoComplete: "organization", placeholder: "e.g. Priya Crafts" })}
                   {renderInput("phone", "Phone", Phone, { required: true, type: "tel", autoComplete: "tel", inputMode: "tel", placeholder: "+91 98765 43210" })}
                 </div>
-              </fieldset>
+              </motion.fieldset>
 
-              <fieldset className="space-y-4">
+              <motion.fieldset variants={container} initial="hidden" animate="show" className="space-y-4">
                 <motion.legend variants={item} className="text-[12px] font-bold uppercase tracking-[0.16em] mb-1" style={{ color: "var(--color-text-subtle)" }}>{COPY.address}</motion.legend>
                 {renderInput("address", "Address", MapPin, { autoComplete: "address-line1", placeholder: "Area, landmark" })}
                 {renderInput("streetAddress", "Street Address", MapPin, { autoComplete: "street-address", placeholder: "Door no., street" })}
@@ -310,7 +481,8 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
                   {renderChoice("city", "City", cities, cityIsText || !form.state)}
                   {renderInput("postalCode", "Postal code", MapPin, { autoComplete: "postal-code", inputMode: "numeric", placeholder: "625001" })}
                 </div>
-              </fieldset>
+              </motion.fieldset>
+              </>)}
 
               <AnimatePresence>
                 {submit.isError && (
@@ -322,7 +494,7 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
                 )}
               </AnimatePresence>
 
-              <motion.div variants={item}>
+              {hasStore !== null && <motion.div variants={item} initial="hidden" animate="show">
                 <motion.button
                   type="submit"
                   disabled={submit.isPending}
@@ -333,9 +505,9 @@ export function ShopifySetupForm({ onSubmitted }: { onSubmitted: () => void }) {
                 >
                   {submit.isPending
                     ? <><Loader2 size={18} className="animate-spin" /> {COPY.submitting}</>
-                    : <>{COPY.submit} <ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" /></>}
+                    : <>{hasStore ? COPY.submitSite : COPY.submit} <ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" /></>}
                 </motion.button>
-              </motion.div>
+              </motion.div>}
             </div>
           </motion.form>
         )}
