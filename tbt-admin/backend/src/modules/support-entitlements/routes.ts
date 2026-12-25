@@ -1,4 +1,12 @@
 import { FastifyInstance } from 'fastify';
+import { requireAdminRole } from '../../lib/adminRole.js';
+import { PLAN_DURATION_EDITOR_ROLES } from '../../lib/memberCallAllocation.js';
+import {
+  listPlanDurationsHandler,
+  updatePlanDurationHandler,
+  getMemberAllocationHandler,
+  updateMemberAllocationHandler,
+} from './allocation.controller.js';
 import {
   listEntitlementsHandler,
   updateEntitlementHandler,
@@ -37,6 +45,11 @@ export async function supportEntitlementsRoutes(fastify: FastifyInstance) {
   fastify.post('/usage', recordUsageHandler);
   fastify.delete('/usage/:id', deleteUsageHandler);
   fastify.get('/member/:memberId', getMemberSupportQuotaHandler);
+  // Plan durations + per-member call numbers (lib/memberCallAllocation.ts)
+  fastify.get('/durations', listPlanDurationsHandler);
+  fastify.put<{ Params: { plan: string; days: string } }>('/durations/:plan/:days', { preHandler: requireAdminRole(PLAN_DURATION_EDITOR_ROLES) }, updatePlanDurationHandler);
+  fastify.get('/member/:memberId/allocation', getMemberAllocationHandler);
+  fastify.put('/member/:memberId/allocation', updateMemberAllocationHandler);
 
   // Coin price per extra call once a member's included calls are used.
   fastify.get('/coin-pricing', listCallCoinPricingHandler);

@@ -1,3 +1,4 @@
+import { loadEffectiveEntitlementRows } from '../../lib/memberCallAllocationData.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LINK_RESOURCE_TYPE, linkButtonLabel } from '../../lib/resourceUrl.js';
 import { isCourseOnlyMember, keepsCourseAccess, needsZrmAttendance, zrmAttendedAllDays } from '../../lib/homeMember.js';
@@ -7495,12 +7496,7 @@ export async function getSupportQuotaHandler(request: FastifyRequest, reply: Fas
   const plan = (member?.membershipPlan as string | null) ?? 'free';
 
   const [entRows, usageRows, lifelineRows, purchasedRows, coinRows, coinPurchasedRows] = await Promise.all([
-    request.server.prisma.$queryRawUnsafe<any[]>(
-      `SELECT tech_support_days, ad_support_days, group_call_count, call_credit_count, one_to_one_enabled,
-              COALESCE(sales_call_count, 0) AS sales_call_count, COALESCE(content_call_count, 0) AS content_call_count
-       FROM plan_entitlements WHERE plan = $1`,
-      plan,
-    ),
+    loadEffectiveEntitlementRows(request.server.prisma, memberId, plan),
     request.server.prisma.$queryRawUnsafe<any[]>(SUPPORT_USAGE_COUNTS_SQL, memberId),
     member?.batchId
       ? request.server.prisma.$queryRawUnsafe<any[]>(
@@ -7530,12 +7526,7 @@ export async function getSupportCallsSummaryHandler(request: FastifyRequest, rep
   const { plan } = await loadMemberPlanStatus(request);
 
   const [entRows, usageRows, purchasedRows, coinRows, coinPurchasedRows, reservedRows, coinCosts, balance] = await Promise.all([
-    db.$queryRawUnsafe<any[]>(
-      `SELECT tech_support_days, ad_support_days, group_call_count, call_credit_count, one_to_one_enabled,
-              COALESCE(sales_call_count, 0) AS sales_call_count, COALESCE(content_call_count, 0) AS content_call_count
-       FROM plan_entitlements WHERE plan = $1`,
-      plan,
-    ),
+    loadEffectiveEntitlementRows(db, memberId, plan),
     db.$queryRawUnsafe<any[]>(SUPPORT_USAGE_COUNTS_SQL, memberId),
     db.$queryRawUnsafe<any[]>(APPROVED_CREDIT_PURCHASES_SQL, memberId),
     db.$queryRawUnsafe<any[]>(COIN_UNLOCKED_BOOKINGS_SQL, memberId),
@@ -8003,11 +7994,7 @@ export async function buyExtraSupportCallsHandler(request: FastifyRequest, reply
   const db = request.server.prisma;
 
   // Check that the plan includes this category (same guard as canBook and canBookWithCoins).
-  const entRows = await db.$queryRawUnsafe<any[]>(
-    `SELECT tech_support_days, ad_support_days, group_call_count, call_credit_count, one_to_one_enabled,
-            COALESCE(sales_call_count, 0) AS sales_call_count, COALESCE(content_call_count, 0) AS content_call_count
-     FROM plan_entitlements WHERE plan = $1`, plan,
-  );
+  const entRows = await loadEffectiveEntitlementRows(db, memberId, plan);
   const computedQuota = computeSupportQuota(plan, entRows, [], [], [], [], []);
   const bucket = quotaBucketFor(computedQuota, category as any);
   if ((bucket as any).included <= 0) return fail(reply, 403, 'This call type is not included in your plan');

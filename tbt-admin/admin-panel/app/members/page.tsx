@@ -38,6 +38,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { lastSeenExact, lastSeenLabel } from "@/lib/utils/presence";
+import { MemberCallAllocationSection, endDateAfter, type MemberCallAllocationHandle } from "@/components/members/MemberCallAllocationSection";
 import { useOnlineMembers, useListMembers, useUpdateMember, useDeleteMember, useGetManagers, useApproveMember, countActiveFacets, encodeMemberFilters, type MemberFilters } from "@/lib/hooks/useMembers";
 import MembersFilterDrawer from "@/components/members/MembersFilterDrawer";
 import apiClient from "@/lib/api/apiClient";
@@ -167,6 +168,7 @@ export default function MembersListPage() {
   const menuRef = useRef<HTMLDivElement>(null);
   const editKycRef = useRef<HTMLInputElement>(null);
   const editPhotoRef = useRef<HTMLInputElement>(null);
+  const callAllocRef = useRef<MemberCallAllocationHandle>(null);
 
   const onlineOnly = statusFilter === "__online";
   const { data, isLoading, isError, refetch } = useListMembers({ page, limit, search, status: onlineOnly ? "" : statusFilter, facets, audience, online: onlineOnly });
@@ -495,6 +497,14 @@ export default function MembersListPage() {
       // CV-09: always send businessCategories (empty array = no restriction)
       payload.businessCategories = editBusinessCategories;
       await updateMember.mutateAsync({ id: editingMember.id, data: payload });
+      // Support calls (plan duration + own numbers) save through their own endpoint,
+      // which only lets an Admin, Super Admin or the member's Business Coach change them.
+      try {
+        await callAllocRef.current?.saveIfChanged();
+      } catch (err: any) {
+        toast.error(`Member saved, but support calls were not: ${err?.message || "please try again"}`);
+        return;
+      }
       toast.success("Member updated successfully");
       setEditingMember(null);
       setShowEditPassword(false);
@@ -1560,6 +1570,16 @@ export default function MembersListPage() {
                     </div>
                   </div>
                 </section>
+
+                {/* ── 06. Support Calls (plan duration + member's own call numbers) ── */}
+                <MemberCallAllocationSection
+                  ref={callAllocRef}
+                  memberId={editingMember.id}
+                  selectedPlan={watchPlan}
+                  onDurationPicked={(days) => {
+                    if (watchPlan && watchPlan !== "free") setValue("subscriptionEndsAt", endDateAfter(days));
+                  }}
+                />
 
                 {/* CV-09: Assigned Business Categories */}
                 <section className="px-8 py-6 border-b border-[#2a2a2a]">

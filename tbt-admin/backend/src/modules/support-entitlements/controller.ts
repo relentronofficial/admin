@@ -1,3 +1,4 @@
+import { loadEffectiveEntitlementRows } from '../../lib/memberCallAllocationData.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -220,12 +221,7 @@ export async function getMemberSupportQuotaHandler(
     const plan = (member.membershipPlan as string | null) ?? 'free';
 
     const [entRows, usageRows, lifelineRows, purchasedRows, coinRows] = await Promise.all([
-      req.server.prisma.$queryRawUnsafe<any[]>(
-        `SELECT tech_support_days, ad_support_days, group_call_count, call_credit_count, one_to_one_enabled,
-                COALESCE(sales_call_count, 0) AS sales_call_count, COALESCE(content_call_count, 0) AS content_call_count
-         FROM plan_entitlements WHERE plan = $1`,
-        plan,
-      ),
+      loadEffectiveEntitlementRows(req.server.prisma, memberId, plan),
       req.server.prisma.$queryRawUnsafe<any[]>(SUPPORT_USAGE_COUNTS_SQL, memberId),
       member.batchId
         ? req.server.prisma.$queryRawUnsafe<any[]>(

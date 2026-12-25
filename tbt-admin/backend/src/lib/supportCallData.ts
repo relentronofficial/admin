@@ -1,5 +1,6 @@
 // DB access for Expert Support Call booking. Rules live in supportCallLogic.ts;
 // this file only loads rows. `db` is the Prisma client or a transaction client.
+import { loadEffectiveEntitlementRows } from './memberCallAllocationData.js';
 import {
   computeSupportQuota,
   SUPPORT_USAGE_COUNTS_SQL,
@@ -68,12 +69,7 @@ export async function loadCategoryQuota(
   category: SupportCallCategory,
 ): Promise<CategoryQuota> {
   const [entRows, usageRows, purchasedRows, coinRows, coinPurchasedRows, reserved] = await Promise.all([
-    db.$queryRawUnsafe<any[]>(
-      `SELECT tech_support_days, ad_support_days, group_call_count, call_credit_count, one_to_one_enabled,
-              COALESCE(sales_call_count, 0) AS sales_call_count, COALESCE(content_call_count, 0) AS content_call_count
-       FROM plan_entitlements WHERE plan = $1`,
-      plan,
-    ),
+    loadEffectiveEntitlementRows(db, memberId, plan),
     db.$queryRawUnsafe<any[]>(SUPPORT_USAGE_COUNTS_SQL, memberId),
     db.$queryRawUnsafe<any[]>(APPROVED_CREDIT_PURCHASES_SQL, memberId),
     db.$queryRawUnsafe<any[]>(COIN_UNLOCKED_BOOKINGS_SQL, memberId),
