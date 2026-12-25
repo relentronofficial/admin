@@ -10,7 +10,11 @@ vi.mock('../../lib/memberProfileExtras.js', () => ({
   readProfileExtras: vi.fn(async () => ({})),
   writeProfileExtras: vi.fn(async () => {}),
 }));
-vi.mock('../../lib/memberModuleAccess.js', () => ({ invalidateMemberModuleAccess: vi.fn() }));
+const moduleAccess = vi.hoisted(() => ({ value: { selectable: [] as string[], selection: null as string[] | null, selectionRequired: false } }));
+vi.mock('../../lib/memberModuleAccess.js', () => ({
+  invalidateMemberModuleAccess: vi.fn(),
+  loadMemberModuleAccess: vi.fn(async () => moduleAccess.value),
+}));
 vi.mock('../../lib/adminNotifications.js', () => ({ createAdminNotification: vi.fn(async () => {}) }));
 
 const onboarding = await import('./controller.js');
@@ -121,7 +125,14 @@ describe('POST /api/onboarding/submit', () => {
   });
 
   describe('profile photo is mandatory', () => {
-    const complete = { businessName: 'Kavi Crafts', productServiceType: 'Retail', city: 'Madurai', state: 'Tamil Nadu' };
+    // Everything an older app version can fill (it never sends hasGst).
+    const complete = {
+      businessName: 'Kavi Crafts', productServiceType: 'Retail', city: 'Madurai', state: 'Tamil Nadu',
+      dob: new Date('1992-04-10'), gender: 'female', pincode: '625001', businessStartedFrom: '2021-01-01', teamSize: '3',
+      businessAddress: '2 Temple St', annualTurnover: '0-10L', revenueGoalAfterTbt: '25L', goalAfter90Days: 'Grow sales',
+      preferredSessionMode: 'online', marketingChannels: ['None'], hasMarketingTeam: false, hasVideoEditing: false,
+      currentChallenges: ['a', 'b', 'c'],
+    };
 
     it('everything complete except the photo → refused with "Profile photo is required.", nothing changes', async () => {
       Object.assign(member!, complete, { profilePhotoUrl: null });
@@ -163,6 +174,47 @@ describe('POST /api/onboarding/submit', () => {
       const r = await call(onboarding.submitOnboardingHandler);
       expect(r.status).toBe(200);
       expect(updates).toHaveLength(0);
+    });
+  });
+
+  describe('web form: the server checks what the website checks', () => {
+    const web = {
+      businessName: 'Kavi Crafts', productServiceType: 'Retail', city: 'Madurai', state: 'Tamil Nadu',
+      dob: new Date('1992-04-10'), gender: 'female', pincode: '625001', businessStartedFrom: '2021-01-01', teamSize: '3',
+      businessAddress: '2 Temple St', annualTurnover: '0-10L', revenueGoalAfterTbt: '25L', goalAfter90Days: 'Grow sales',
+      preferredSessionMode: 'online', marketingChannels: ['None'], hasMarketingTeam: false, hasVideoEditing: false,
+      currentChallenges: ['a', 'b', 'c'], hasGst: false, hasInstagram: false, hasFacebook: false, hasWebsite: false,
+      profilePhotoUrl: 'https://cdn.example.test/members/m/photo.jpg', passwordHash: 'hash',
+    };
+    beforeEach(() => { moduleAccess.value = { selectable: [], selection: null, selectionRequired: false }; });
+
+    it('a complete web profile goes to review', async () => {
+      Object.assign(member!, web);
+      expect((await call(onboarding.submitOnboardingHandler)).status).toBe(200);
+      expect(member!.verificationStatus).toBe('under_review');
+    });
+
+    it('no password yet → refused', async () => {
+      Object.assign(member!, web, { passwordHash: null });
+      const r = await call(onboarding.submitOnboardingHandler);
+      expect(r.status).toBe(400);
+      expect(r.body.data.missingFields).toEqual(['password']);
+      expect(updates).toHaveLength(0);
+    });
+
+    it('mentorship modules not chosen → refused', async () => {
+      moduleAccess.value = { selectable: ['Product'], selection: null, selectionRequired: true };
+      Object.assign(member!, web);
+      const r = await call(onboarding.submitOnboardingHandler);
+      expect(r.status).toBe(400);
+      expect(r.body.data.missingFields).toEqual(['mentorshipModules']);
+    });
+
+    it('website answered Yes without its details, or a bad pincode → refused', async () => {
+      Object.assign(member!, web, { hasWebsite: true, weeklyWebsiteOrders: 2, pincode: '12345' });
+      const r = await call(onboarding.submitOnboardingHandler);
+      expect(r.status).toBe(400);
+      expect(r.body.data.missingFields).toEqual(['websiteUrl', 'domainHostingDetails', 'pincode']);
     });
   });
 });

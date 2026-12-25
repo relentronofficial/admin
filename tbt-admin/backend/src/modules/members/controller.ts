@@ -9,7 +9,7 @@ import { invalidateMemberModuleAccess, saveMemberAdminOverride } from '../../lib
 import { parseModuleList } from '../../lib/mentorshipModules.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { normalizeMasterName } from '../masters/controller.js';
-import { canApproveMember, canReviewOnboarding, approvalMissingProfilePhoto } from '../../lib/onboardingLogic.js';
+import { canApproveMember, canReviewOnboarding, approvalMissingProfilePhoto, approvalKeepsOnboardingOpen } from '../../lib/onboardingLogic.js';
 import { sendWhatsappMessage } from '../../lib/whatsapp.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { revokeAllForMember } from '../../plugins/jwt.js';
@@ -1895,9 +1895,15 @@ export async function approveMemberHandler(request: FastifyRequest, reply: Fasti
     })) {
       return reply.status(400).send({ success: false, error: { code: 'BAD_REQUEST', message: 'Member is not eligible for approval yet' } });
     }
+    // Never submitted the form: activate, but leave onboarding open (the photo
+    // is then asked for when they submit it).
+    const keepOnboardingOpen = approvalKeepsOnboardingOpen({
+      createdBy: (existing as any).createdBy,
+      verificationStatus: (existing as any).verificationStatus,
+    });
     // Approval completes onboarding, which requires a profile photo for a
     // self-registered member (the saved one, or one uploaded with this approval).
-    if (approvalMissingProfilePhoto({
+    if (!keepOnboardingOpen && approvalMissingProfilePhoto({
       createdBy: (existing as any).createdBy,
       profilePhotoUrl: (existing as any).profilePhotoUrl,
       suppliedPhotoUrl: body.profilePhotoUrl,
@@ -1923,13 +1929,15 @@ export async function approveMemberHandler(request: FastifyRequest, reply: Fasti
     const adminId = admin?.id ?? null;
 
     // Filter out empty strings — enum fields (gender, preferredSessionMode, etc.) reject "" in Prisma
-    const data: any = {
-      status: 'active',
-      verificationStatus: 'verified',
-      onboardingCompleted: true,
-      onboardingReviewedAt: new Date(),
-      onboardingReviewedBy: adminId,
-    };
+    const data: any = keepOnboardingOpen
+      ? { status: 'active' }
+      : {
+          status: 'active',
+          verificationStatus: 'verified',
+          onboardingCompleted: true,
+          onboardingReviewedAt: new Date(),
+          onboardingReviewedBy: adminId,
+        };
     for (const key in rest) {
       if ((rest as any)[key] !== '' && (rest as any)[key] !== undefined) {
         data[key] = (rest as any)[key];
@@ -2023,12 +2031,14 @@ export async function approveMemberHandler(request: FastifyRequest, reply: Fasti
     void notifyMembers(request.server, {
       memberIds: [id],
       title: 'Account Approved 🎉',
-      body: 'Your TBT account has been approved. Welcome to the community!',
+      body: keepOnboardingOpen
+        ? 'Your TBT account has been approved. Please complete your onboarding form so our team has your details.'
+        : 'Your TBT account has been approved. Welcome to the community!',
       type: 'member_approved',
-      actionUrl: '/dashboard',
+      actionUrl: keepOnboardingOpen ? '/onboarding' : '/dashboard',
     });
 
-    return reply.send({ success: true, data: updated, error: null });
+    return reply.send({ success: true, data: { ...(updated as any), onboardingOpen: keepOnboardingOpen }, error: null });
   } catch (err: any) {
     request.server.log.error({ err }, 'Failed to approve member');
     return reply.status(500).send({ success: false, error: { code: 'INTERNAL_SERVER_ERROR', message: err.message } });

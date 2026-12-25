@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  approvalKeepsOnboardingOpen,
   approvalMissingProfilePhoto,
   canApproveMember,
   canEditOnboarding,
@@ -10,10 +11,24 @@ import {
   missingFullProfileFields,
   detectProfilePhotoType,
   hasProfilePhoto,
+  invalidProfileFields,
   MAX_PROFILE_PHOTO_BYTES,
+  mentorshipChoiceMissing,
   REQUIRED_ONBOARDING_FIELDS,
   validateProfilePhotoUpload,
 } from './onboardingLogic.js';
+
+const TODAY = new Date('2026-12-25T00:00:00Z');
+
+/** Every field an older app version (no "I don't have one" answers) can fill. */
+const APP_COMPLETE: Record<string, unknown> = {
+  profilePhotoUrl: 'https://cdn.example.com/members/m1/photo.jpg', firstName: 'Priya', lastName: 'Kumar',
+  dob: new Date('1990-01-01'), gender: 'female', state: 'Tamil Nadu', city: 'Chennai', pincode: '600001',
+  businessName: 'Priya Textiles', productServiceType: 'Retail', businessStartedFrom: '2020-01-01', teamSize: '5',
+  businessAddress: '1 Main Road', annualTurnover: '0-10L', revenueGoalAfterTbt: '50L', goalAfter90Days: 'Grow',
+  preferredSessionMode: 'online', marketingChannels: ['SEO'], marketingChannelName: 'Blog',
+  hasMarketingTeam: false, hasVideoEditing: false, currentChallenges: ['a', 'b', 'c'],
+};
 
 describe('canEditOnboarding / canSubmitOnboarding', () => {
   it('allows editing/submitting while awaiting_kyc', () => {
@@ -67,21 +82,27 @@ describe('canApproveMember', () => {
     expect(canApproveMember({ status: 'pending', createdBy: null, verificationStatus: 'changes_requested' })).toBe(true);
   });
 
-  it('never allows approving a member that is not pending', () => {
-    expect(canApproveMember({ status: 'active', createdBy: null, verificationStatus: 'under_review' })).toBe(false);
+  it('never allows approving a member that is not pending, except an active one whose form awaits review', () => {
+    expect(canApproveMember({ status: 'active', createdBy: null, verificationStatus: 'under_review' })).toBe(true);
+    expect(canApproveMember({ status: 'active', createdBy: null, verificationStatus: 'awaiting_kyc' })).toBe(false);
+    expect(canApproveMember({ status: 'active', createdBy: null, verificationStatus: 'verified' })).toBe(false);
     expect(canApproveMember({ status: 'suspended', createdBy: 'admin-1', verificationStatus: 'awaiting_kyc' })).toBe(false);
+    expect(canApproveMember({ status: 'suspended', createdBy: null, verificationStatus: 'under_review' })).toBe(false);
+  });
+});
+
+describe('approvalKeepsOnboardingOpen', () => {
+  it('only for a self-registered member who never submitted the form', () => {
+    expect(approvalKeepsOnboardingOpen({ createdBy: null, verificationStatus: 'awaiting_kyc' })).toBe(true);
+    for (const v of ['under_review', 'changes_requested', 'verified', 'rejected'] as const) {
+      expect(approvalKeepsOnboardingOpen({ createdBy: null, verificationStatus: v })).toBe(false);
+    }
+    expect(approvalKeepsOnboardingOpen({ createdBy: 'admin-1', verificationStatus: 'awaiting_kyc' })).toBe(false);
   });
 });
 
 describe('checkOnboardingReadyToSubmit', () => {
-  const completeProfile = {
-    firstName: 'Priya',
-    businessName: 'Priya Textiles',
-    productServiceType: 'Retail',
-    city: 'Chennai',
-    state: 'Tamil Nadu',
-    profilePhotoUrl: 'https://cdn.example.com/members/m1/photo.jpg',
-  };
+  const completeProfile = APP_COMPLETE;
 
   it('is valid when every required field and the photo are present and at least one document exists', () => {
     const result = checkOnboardingReadyToSubmit(completeProfile, 1);
@@ -89,9 +110,10 @@ describe('checkOnboardingReadyToSubmit', () => {
   });
 
   it('lists every missing required field, photo first', () => {
-    const result = checkOnboardingReadyToSubmit({ firstName: 'Priya' }, 1);
+    const result = checkOnboardingReadyToSubmit({ firstName: 'Priya', lastName: 'K' }, 1);
     expect(result.valid).toBe(false);
-    expect(result.missingFields).toEqual(['profilePhotoUrl', 'businessName', 'productServiceType', 'city', 'state']);
+    expect(result.missingFields[0]).toBe('profilePhotoUrl');
+    expect(result.missingFields).toEqual(expect.arrayContaining(['dob', 'gender', 'pincode', 'businessName', 'productServiceType', 'city', 'state', 'currentChallenges']));
   });
 
   it('is invalid without a profile photo even when everything else is complete', () => {
@@ -189,7 +211,7 @@ describe('full required list (form with the "I don\'t have one" choices)', () =>
     revenueGoalAfterTbt: '50L', goalAfter90Days: 'Grow', preferredSessionMode: 'online',
     instagramLink: '@asha', instagramStats: '1k', facebookStats: '500', marketingChannels: ['SEO'], marketingChannelName: 'Blog',
     hasMarketingTeam: false, hasVideoEditing: false, hasWebsite: true, weeklyWebsiteOrders: 0,
-    hasGst: true, gstNumber: '33ABCDE1234F1Z5', currentChallenges: ['a', 'b', 'c'],
+    websiteUrl: 'https://ashafoods.in', domainHostingDetails: 'GoDaddy', hasGst: true, gstNumber: '33ABCDE1234F1Z5', currentChallenges: ['a', 'b', 'c'],
   };
   const missing = (over: object) => missingFullProfileFields({ ...FULL, ...over });
 
@@ -221,11 +243,69 @@ describe('full required list (form with the "I don\'t have one" choices)', () =>
     expect(missing({ ...noBusiness, productServiceType: '' })).toEqual(['productServiceType']);
   });
 
-  it('app versions that never asked about GST keep the minimal list; no-business members are not stuck on it', () => {
-    const minimal = { profilePhotoUrl: FULL.profilePhotoUrl, firstName: 'A', productServiceType: 'Coaching', city: 'C', state: 'S', hasGst: null };
-    expect(checkOnboardingReadyToSubmit({ ...minimal, businessName: 'B' }, 1).valid).toBe(true);
-    expect(checkOnboardingReadyToSubmit(minimal, 1).missingFields).toEqual(['businessName']);
-    expect(checkOnboardingReadyToSubmit({ ...minimal, hasBusiness: false }, 1).valid).toBe(true);
-    expect(checkOnboardingReadyToSubmit({ ...minimal, hasGst: false }, 1).missingFields).toContain('lastName');
+  it('app versions that never asked about GST: every field they show, but not GST, Instagram, Facebook or website', () => {
+    const app = { ...APP_COMPLETE, hasGst: null };
+    expect(checkOnboardingReadyToSubmit(app, 1).valid).toBe(true);
+    // The old 5-field minimum is no longer enough.
+    const minimal = { profilePhotoUrl: FULL.profilePhotoUrl, firstName: 'A', businessName: 'B', productServiceType: 'Coaching', city: 'C', state: 'S' };
+    expect(checkOnboardingReadyToSubmit(minimal, 1).missingFields).toEqual(expect.arrayContaining(['lastName', 'dob', 'gender', 'pincode', 'goalAfter90Days']));
+    for (const k of ['dob', 'pincode', 'teamSize', 'goalAfter90Days', 'preferredSessionMode']) {
+      expect(checkOnboardingReadyToSubmit({ ...app, [k]: '' }, 1).missingFields).toEqual([k]);
+    }
+    // No-business members are not stuck on business fields.
+    const noBusiness = { ...app, hasBusiness: false, businessName: null, businessStartedFrom: null, teamSize: null, businessAddress: null, annualTurnover: null };
+    expect(checkOnboardingReadyToSubmit(noBusiness, 1).valid).toBe(true);
+  });
+
+  it('website answered Yes: URL (valid) and domain & hosting details are required', () => {
+    expect(missing({ websiteUrl: '' })).toEqual(['websiteUrl']);
+    expect(missing({ websiteUrl: 'not a site' })).toEqual(['websiteUrl']);
+    expect(missing({ domainHostingDetails: ' ' })).toEqual(['domainHostingDetails']);
+    expect(missing({ hasWebsite: false, websiteUrl: '', domainHostingDetails: '', weeklyWebsiteOrders: null })).toEqual([]);
+    expect(missing({ hasWebsite: null })).toEqual(['hasWebsite']);
+  });
+
+  it('mentorship choice and password: required from the web form, not from older app versions', () => {
+    const gates = { mentorshipMissing: true, passwordMissing: true };
+    expect(checkOnboardingReadyToSubmit(FULL, 1, [], gates).missingFields).toEqual(['mentorshipModules', 'password']);
+    expect(checkOnboardingReadyToSubmit(FULL, 1, [], {}).valid).toBe(true);
+    expect(checkOnboardingReadyToSubmit({ ...APP_COMPLETE }, 1, [], gates).valid).toBe(true);
+  });
+});
+
+describe('invalidProfileFields (same formats as the web form)', () => {
+  const bad = (over: object) => invalidProfileFields({ ...APP_COMPLETE, ...over }, TODAY);
+
+  it('a valid profile has none', () => expect(bad({})).toEqual([]));
+
+  it('date of birth: a real date, not in the future, age 16–100', () => {
+    for (const dob of ['2027-01-01', 'yesterday', '2015-06-01', '1900-01-01', new Date('nope')]) expect(bad({ dob })).toEqual(['dob']);
+    expect(bad({ dob: '2010-12-25' })).toEqual([]);
+    expect(bad({ dob: '2010-12-26' })).toEqual(['dob']);
+  });
+
+  it('pincode: 6 digits in India, a postal code elsewhere', () => {
+    for (const pincode of ['60001', '060001', '6000012', 'ABCDEF']) expect(bad({ pincode })).toEqual(['pincode']);
+    expect(bad({ pincode: 'SW1A 1AA', country: 'GB' })).toEqual([]);
+    expect(bad({ pincode: '!', country: 'GB' })).toEqual(['pincode']);
+  });
+
+  it('business start date cannot be in the future (ignored without a business)', () => {
+    expect(bad({ businessStartedFrom: '2027-03-01' })).toEqual(['businessStartedFrom']);
+    expect(bad({ businessStartedFrom: '2027-03-01', hasBusiness: false })).toEqual([]);
+    expect(bad({ businessStartedFrom: '3 years' })).toEqual([]);
+  });
+
+  it('a refused value counts as missing on submit', () => {
+    expect(checkOnboardingReadyToSubmit({ ...APP_COMPLETE, pincode: '123' }, 1, [], { today: TODAY }).missingFields).toEqual(['pincode']);
+  });
+});
+
+describe('mentorshipChoiceMissing', () => {
+  it('due when there is something to choose and no usable choice', () => {
+    expect(mentorshipChoiceMissing({ selectable: ['Product'], selection: null, selectionRequired: false })).toBe(true);
+    expect(mentorshipChoiceMissing({ selectable: ['Product'], selection: [], selectionRequired: true })).toBe(true);
+    expect(mentorshipChoiceMissing({ selectable: ['Product'], selection: ['Product'], selectionRequired: false })).toBe(false);
+    expect(mentorshipChoiceMissing({ selectable: [], selection: null, selectionRequired: false })).toBe(false);
   });
 });
