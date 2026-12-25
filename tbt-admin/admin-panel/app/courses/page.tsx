@@ -375,7 +375,7 @@ export default function CoursesPage() {
                 </button>
                 <button onClick={() => openCreateCourse("mini_course")}
                   className="flex items-center gap-2 bg-[#1a1a1a] border border-[#3a3a3a] text-[#f0f0f0] px-4 py-2.5 rounded-md font-rajdhani font-bold text-[12px] tracking-widest uppercase hover:border-[#dc2626] hover:text-white transition-all">
-                  <Plus size={15} /> Mini Course
+                  <Plus size={15} /> Seigaporul
                 </button>
               </div>
             )}
@@ -440,7 +440,7 @@ export default function CoursesPage() {
                         <p className="font-bold text-[#f0f0f0] text-sm truncate group-hover:text-[#dc2626] transition-colors">{c.title}</p>
                         {!c.isActive && <span className="text-[10px] text-orange-400 bg-orange-400/10 border border-orange-400/20 px-2 py-0.5 rounded font-bold uppercase shrink-0">Inactive</span>}
                         {c.isActive && !c.isPublished && <span className="text-[10px] text-yellow-400 bg-yellow-400/10 border border-yellow-400/20 px-2 py-0.5 rounded font-bold uppercase shrink-0">Draft</span>}
-                        {c.courseType === 'mini_course' && <span className="text-[10px] text-purple-400 bg-purple-400/10 border border-purple-400/20 px-2 py-0.5 rounded font-bold uppercase shrink-0">Mini</span>}
+                        {c.courseType === 'mini_course' && <span className="text-[10px] text-purple-400 bg-purple-400/10 border border-purple-400/20 px-2 py-0.5 rounded font-bold uppercase shrink-0">Seigaporul</span>}
                         {c.price > 0 && <span className="text-[10px] text-green-400 bg-green-400/10 border border-green-400/20 px-2 py-0.5 rounded font-bold shrink-0">₹{c.price}</span>}
                         {c.module && <span className="text-[10px] text-[#dc2626] bg-[#dc2626]/10 border border-[#dc2626]/20 px-2 py-0.5 rounded font-bold uppercase shrink-0">{c.module}</span>}
                         {(c.applicableBusinessTypes ?? []).length === 0 ? (
@@ -502,7 +502,7 @@ export default function CoursesPage() {
               <div className="flex items-center gap-3">
                 <h3 className="font-rajdhani font-bold uppercase tracking-widest text-[#f0f0f0]">{editingCourse ? "Edit Course" : "New Course"}</h3>
                 {courseForm.courseType === 'mini_course'
-                  ? <span className="text-[10px] text-purple-400 bg-purple-400/10 border border-purple-400/20 px-2 py-0.5 rounded font-bold uppercase font-rajdhani">Mini Course</span>
+                  ? <span className="text-[10px] text-purple-400 bg-purple-400/10 border border-purple-400/20 px-2 py-0.5 rounded font-bold uppercase font-rajdhani">Seigaporul</span>
                   : <span className="text-[10px] text-[#dc2626] bg-[#dc2626]/10 border border-[#dc2626]/20 px-2 py-0.5 rounded font-bold uppercase font-rajdhani">Mentorship</span>}
               </div>
               <button onClick={() => setShowCourseForm(false)} className="text-[#888] hover:text-white"><X size={18} /></button>
@@ -798,8 +798,8 @@ export default function CoursesPage() {
                       </div>
                     </div>
                     <p className="text-[10px] text-[#666] -mt-1">
-                      Every mini course page shows Standalone, Bundle and All Packages. With no Bundle Price the bundle card shows &quot;coming soon&quot;.
-                      <b className="text-[#888]"> All Packages</b> (every published mini course) uses the global price next to the &quot;+ Mini Course&quot; button — fill the override only to charge differently on this course.
+                      Every Seigaporul page shows Standalone, Bundle and All Packages. With no Bundle Price the bundle card shows &quot;coming soon&quot;.
+                      <b className="text-[#888]"> All Packages</b> (every published Seigaporul) uses the global price next to the &quot;+ Seigaporul&quot; button — fill the override only to charge differently on this course.
                     </p>
                     <div>
                       {(() => {
@@ -811,7 +811,7 @@ export default function CoursesPage() {
                         return (
                           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
                             <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest font-rajdhani">
-                              Bundle — mini courses included with this one ({selected.length} selected)
+                              Bundle — Seigaporul included with this one ({selected.length} selected)
                             </label>
                             {selected.length > 0 && (
                               <span className="text-[10px] text-[#888]">
@@ -845,7 +845,7 @@ export default function CoursesPage() {
                           );
                         })}
                         {courses.filter((c: any) => c.id !== editingCourse?.id && c.courseType === 'mini_course').length === 0 && (
-                          <p className="text-[10px] text-[#555]">No other mini courses</p>
+                          <p className="text-[10px] text-[#555]">No other Seigaporul</p>
                         )}
                       </div>
                     </div>
