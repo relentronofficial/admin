@@ -3624,3 +3624,70 @@ export const useResetPlannerCheckInCode = () => {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['planner'] }),
   });
 };
+
+// ── Plan durations + per-member support-call numbers (backend lib/memberCallAllocation.ts) ──
+export type CallAllocationCategory = 'sales_support' | 'tech_support' | 'content_support' | 'ad_support' | 'one_to_one' | 'group_call';
+export type CallCounts = Record<CallAllocationCategory, number | null>;
+
+export interface MemberCallAllocation {
+  memberId: string;
+  plan: string;
+  durationDays: number | null;
+  durations: number[];
+  planCounts: CallCounts;
+  durationCounts: CallCounts | null;
+  overrides: CallCounts;
+  effective: Record<CallAllocationCategory, number>;
+  canEdit: boolean;
+}
+
+export const useMemberCallAllocation = (memberId: string | null | undefined) =>
+  useQuery({
+    queryKey: ['member-call-allocation', memberId],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/api/support-entitlements/member/${memberId}/allocation`);
+      return res.data as MemberCallAllocation;
+    },
+    enabled: !!memberId,
+    staleTime: 0,
+  });
+
+export const useUpdateMemberCallAllocation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ memberId, durationDays, overrides }: { memberId: string; durationDays: number | null; overrides: Partial<CallCounts> }) => {
+      const res: any = await apiClient.put(`/api/support-entitlements/member/${memberId}/allocation`, { durationDays, overrides });
+      return res.data as MemberCallAllocation;
+    },
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ['member-call-allocation', v.memberId] });
+      qc.invalidateQueries({ queryKey: ['member-support-quota', v.memberId] });
+    },
+  });
+};
+
+export interface PlanDurationRow { plan: string; durationDays: number; counts: CallCounts; updatedAt: string }
+
+export const usePlanDurations = () =>
+  useQuery({
+    queryKey: ['plan-durations'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/support-entitlements/durations');
+      return res.data as { durations: number[]; rows: PlanDurationRow[] };
+    },
+    staleTime: 60_000,
+  });
+
+export const useUpdatePlanDuration = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ plan, durationDays, counts }: { plan: string; durationDays: number; counts: Partial<CallCounts> }) => {
+      const res: any = await apiClient.put(`/api/support-entitlements/durations/${plan}/${durationDays}`, { counts });
+      return res.data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plan-durations'] });
+      qc.invalidateQueries({ queryKey: ['member-call-allocation'] });
+    },
+  });
+};

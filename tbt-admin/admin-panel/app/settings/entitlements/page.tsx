@@ -17,6 +17,7 @@ import {
   type CoinPackageRow,
 } from "@/lib/hooks/useTbt";
 import toast from "react-hot-toast";
+import { PlanDurationsGrid } from "@/components/support/PlanDurationsGrid";
 
 const PLANS = ["free", "starter", "premium", "vip", "enterprise"] as const;
 type Plan = typeof PLANS[number];
@@ -322,7 +323,7 @@ export default function EntitlementsPage() {
   const recordUsage = useRecordSupportUsage();
   const deleteUsage = useDeleteSupportUsage();
 
-  const [tab, setTab] = useState<"plans" | "usage" | "coins">("plans");
+  const [tab, setTab] = useState<"plans" | "durations" | "usage" | "coins">("plans");
   const [recordForm, setRecordForm] = useState({ memberId: "", type: "tech_support", notes: "" });
   const [recording, setRecording] = useState(false);
 
@@ -360,7 +361,7 @@ export default function EntitlementsPage() {
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[#2a2a2a]">
-          {(["plans", "usage", "coins"] as const).map((t) => (
+          {(["plans", "durations", "usage", "coins"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -368,7 +369,7 @@ export default function EntitlementsPage() {
                 tab === t ? "border-[#dc2626] text-[#f0f0f0]" : "border-transparent text-[#606060] hover:text-[#a0a0a0]"
               }`}
             >
-              {t === "plans" ? "Plan Definitions" : t === "usage" ? "Usage Log" : "Coins & Extra Calls"}
+              {t === "plans" ? "Plan Definitions" : t === "durations" ? "Plan Durations" : t === "usage" ? "Usage Log" : "Coins & Extra Calls"}
             </button>
           ))}
         </div>
@@ -390,6 +391,8 @@ export default function EntitlementsPage() {
             )}
           </div>
         )}
+
+        {tab === "durations" && <PlanDurationsGrid planRows={rows} />}
 
         {tab === "coins" && <CoinsTab />}
 

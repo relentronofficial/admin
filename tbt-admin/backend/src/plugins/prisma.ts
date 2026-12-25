@@ -2765,6 +2765,29 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       UPDATE plan_entitlements SET sales_call_count = 15, content_call_count = 15 WHERE plan = 'vip'      AND sales_call_count = 0
     `).catch(() => {});
 
+    // ── Plan durations + per-member support-call numbers (2026-12-25) ───────
+    // Calls per plan and duration (30/60/90/365 days). NULL = use the plan's
+    // number. Rules: lib/memberCallAllocation.ts.
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS plan_duration_entitlements (
+        plan               TEXT NOT NULL,
+        duration_days      INT  NOT NULL,
+        sales_call_count   INT,
+        tech_support_days  INT,
+        content_call_count INT,
+        ad_support_days    INT,
+        call_credit_count  INT,
+        group_call_count   INT,
+        updated_by         UUID,
+        updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (plan, duration_days)
+      )
+    `).catch(() => {});
+    // The member's plan duration, and call numbers that replace the plan's
+    // ({ "one_to_one": 2, ... }; NULL = none), set in the admin member edit view.
+    await prisma.$executeRawUnsafe(`ALTER TABLE members ADD COLUMN IF NOT EXISTS plan_duration_days INT`).catch(() => {});
+    await prisma.$executeRawUnsafe(`ALTER TABLE members ADD COLUMN IF NOT EXISTS support_call_overrides JSONB`).catch(() => {});
+
     // ── Expert Support Call booking (SUPPORT_CALLS_SPECKIT.md) ──────────────
     // Sessions published by admins/mentors per category (support_usage.type
     // values); bookings reserve quota until attendance is marked, which then

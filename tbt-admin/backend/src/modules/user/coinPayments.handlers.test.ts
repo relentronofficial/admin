@@ -123,6 +123,8 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   const q = text.replace(/\s+/g, ' ').trim();
   if (q.startsWith('SELECT pg_advisory_xact_lock')) return [];
   if (q.includes('FROM plan_entitlements WHERE plan = $1')) return db.entitlements[a[0]] ? [db.entitlements[a[0]]] : [];
+  // Member plan duration + own call numbers (lib/memberCallAllocationData.ts): none set here.
+  if (q.startsWith('SELECT plan_duration_days, support_call_overrides FROM members')) return [];
   // Upfront call-quota purchases (lib/supportQuota.ts): none are made in these tests.
   if (q.includes('FROM support_call_coin_purchases')) return [];
   if (q.includes('FROM support_usage')) {
