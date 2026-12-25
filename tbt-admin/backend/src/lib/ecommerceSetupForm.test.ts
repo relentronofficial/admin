@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { courseSetupFormBlocks, requiresSetupForm, setupFormBlocks, validateSetupForm } from './ecommerceSetupForm.js';
+import { courseSetupFormBlocks, requiresSetupForm, setupFormBlocks, validateSetupForm, normalizeWebsiteUrl, normalizeDomainName } from './ecommerceSetupForm.js';
 
 const valid = {
   fullName: '  Priya  Kumar ', email: 'Shop@Example.com ', companyName: 'Priya Crafts', phone: '+91 98765 43210',
@@ -37,6 +37,65 @@ describe('Shopify Tech Setup Form — fields', () => {
     const v = validateSetupForm({ fullName: '', email: 'nope', companyName: ' ', phone: '12', country: 'India', postalCode: '#' });
     expect(v.ok).toBe(false);
     if (!v.ok) expect(Object.keys(v.errors).sort()).toEqual(['companyName', 'country', 'email', 'fullName', 'phone', 'postalCode']);
+  });
+});
+
+describe('Shopify Tech Setup Form — "Do you have an existing e-commerce website?"', () => {
+  it('Yes: needs only the website URL and domain name', () => {
+    const v = validateSetupForm({ hasExistingStore: true, websiteUrl: 'mystore.com/shop', domainName: 'https://www.MyStore.com/' });
+    expect(v.ok).toBe(true);
+    if (v.ok) {
+      expect(v.data).toMatchObject({
+        hasExistingStore: true, websiteUrl: 'https://mystore.com/shop', domainName: 'mystore.com',
+        fullName: null, email: null, companyName: null, phone: null, country: null,
+      });
+    }
+  });
+
+  it('Yes: ignores the long-form fields even if they are sent', () => {
+    const v = validateSetupForm({ hasExistingStore: true, websiteUrl: 'https://a.in', domainName: 'a.in', fullName: '', email: 'nope' });
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.data.email).toBeNull();
+  });
+
+  it('Yes: names a missing or wrong URL / domain', () => {
+    const missing = validateSetupForm({ hasExistingStore: true });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(Object.keys(missing.errors).sort()).toEqual(['domainName', 'websiteUrl']);
+    const wrong = validateSetupForm({ hasExistingStore: true, websiteUrl: 'not a site', domainName: 'localhost' });
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect(wrong.errors.websiteUrl).toMatch(/valid/);
+  });
+
+  it('No: needs the full form, and records the answer', () => {
+    expect(validateSetupForm({ hasExistingStore: false }).ok).toBe(false);
+    const v = validateSetupForm({ hasExistingStore: false, fullName: 'Priya', email: 'a@b.co', companyName: 'X', phone: '9876543210' });
+    expect(v.ok && v.data.hasExistingStore).toBe(false);
+    if (v.ok) expect(v.data.websiteUrl).toBeNull();
+  });
+
+  it('an older page that does not send the answer still uses the full form', () => {
+    const v = validateSetupForm({ fullName: 'Priya', email: 'a@b.co', companyName: 'X', phone: '9876543210' });
+    expect(v.ok && v.data.hasExistingStore).toBeNull();
+    expect(validateSetupForm({ websiteUrl: 'a.in', domainName: 'a.in' }).ok).toBe(false);
+  });
+
+  it('refuses an answer that is not yes or no', () => {
+    const v = validateSetupForm({ hasExistingStore: 'yes' });
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(Object.keys(v.errors)).toEqual(['hasExistingStore']);
+  });
+
+  it('cleans website addresses and domains', () => {
+    expect(normalizeWebsiteUrl('shop.example.co.in')).toBe('https://shop.example.co.in');
+    expect(normalizeWebsiteUrl('http://example.com/')).toBe('http://example.com');
+    expect(normalizeWebsiteUrl('ftp://example.com')).toBeNull();
+    expect(normalizeWebsiteUrl('javascript:alert(1)')).toBeNull();
+    expect(normalizeWebsiteUrl('example')).toBeNull();
+    expect(normalizeDomainName('WWW.Example.com')).toBe('example.com');
+    expect(normalizeDomainName('https://example.com:8080/x')).toBe('example.com');
+    expect(normalizeDomainName('example')).toBeNull();
+    expect(normalizeDomainName('-bad-.com')).toBeNull();
   });
 });
 

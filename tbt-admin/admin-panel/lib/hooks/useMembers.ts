@@ -232,7 +232,10 @@ export const useUnlockNextVideoSet = (memberId: string) => {
 export type SetupFormReviewStatus = 'pending' | 'verified' | 'changes_requested';
 export interface SetupFormSubmission {
   memberId: string;
-  fullName: string; email: string; companyName: string; phone: string;
+  /** "Do you have an existing e-commerce website?" — null = submitted before the question was added. */
+  hasExistingStore: boolean | null;
+  websiteUrl: string | null; domainName: string | null;
+  fullName: string | null; email: string | null; companyName: string | null; phone: string | null;
   address: string | null; streetAddress: string | null; country: string | null;
   city: string | null; state: string | null; postalCode: string | null;
   submittedAt: string; updatedAt: string;

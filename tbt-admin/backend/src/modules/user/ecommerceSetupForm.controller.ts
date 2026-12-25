@@ -15,7 +15,7 @@ import { createAdminNotification } from '../../lib/adminNotifications.js';
 import { getActingAdmin } from '../../lib/adminRole.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLS = `member_id, full_name, email, company_name, phone, address, street_address, country, city, state,
+const COLS = `member_id, has_existing_store, website_url, domain_name, full_name, email, company_name, phone, address, street_address, country, city, state,
   postal_code, submitted_at, updated_at, review_status, review_note, reviewed_at, reviewed_by`;
 
 // ── Member ──────────────────────────────────────────────────────────────────
@@ -25,7 +25,7 @@ export async function getMySetupFormHandler(req: FastifyRequest, reply: FastifyR
   const [rows, memberRows] = await Promise.all([
     db.$queryRawUnsafe<any[]>(`SELECT ${COLS} FROM ecommerce_setup_forms WHERE member_id = $1::uuid`, req.memberId),
     db.$queryRawUnsafe<any[]>(
-      `SELECT first_name, last_name, email, phone, city, state, country, pincode, business_name
+      `SELECT first_name, last_name, email, phone, city, state, country, pincode, business_name, website_url
          FROM members WHERE id = $1::uuid`,
       req.memberId,
     ).catch(() => [] as any[]),
@@ -46,6 +46,7 @@ export async function getMySetupFormHandler(req: FastifyRequest, reply: FastifyR
         state: m.state ?? null,
         city: m.city ?? null,
         postalCode: m.pincode ?? null,
+        websiteUrl: m.website_url ?? null,
       },
     },
   });
@@ -58,24 +59,38 @@ export async function submitMySetupFormHandler(req: FastifyRequest, reply: Fasti
   const db = req.server.prisma;
   const rows = await db.$queryRawUnsafe<any[]>(
     `INSERT INTO ecommerce_setup_forms
-       (member_id, full_name, email, company_name, phone, address, street_address, country, city, state, postal_code)
-     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       (member_id, full_name, email, company_name, phone, address, street_address, country, city, state, postal_code,
+        has_existing_store, website_url, domain_name)
+     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      ON CONFLICT (member_id) DO UPDATE SET
+       has_existing_store = EXCLUDED.has_existing_store, website_url = EXCLUDED.website_url,
+       domain_name = EXCLUDED.domain_name,
        full_name = EXCLUDED.full_name, email = EXCLUDED.email, company_name = EXCLUDED.company_name,
        phone = EXCLUDED.phone, address = EXCLUDED.address, street_address = EXCLUDED.street_address,
        country = EXCLUDED.country, city = EXCLUDED.city, state = EXCLUDED.state, postal_code = EXCLUDED.postal_code,
        updated_at = NOW(), review_status = 'pending', reviewed_at = NULL, reviewed_by = NULL
      RETURNING ${COLS}, (xmax = 0) AS inserted`,
     req.memberId, d.fullName, d.email, d.companyName, d.phone, d.address, d.streetAddress, d.country, d.city, d.state, d.postalCode,
+    d.hasExistingStore, d.websiteUrl, d.domainName,
   );
   const row = rows[0];
+  // An "existing website" answer has no name on the form: use the member's profile name.
+  let who = d.fullName;
+  if (!who) {
+    const m = await db.$queryRawUnsafe<any[]>(
+      `SELECT first_name, last_name FROM members WHERE id = $1::uuid`, req.memberId,
+    ).catch(() => [] as any[]);
+    who = [m[0]?.first_name, m[0]?.last_name].filter(Boolean).join(' ') || 'A member';
+  }
   void createAdminNotification(req.server.prisma, {
     title: row?.inserted ? 'Shopify setup form submitted' : 'Shopify setup form updated',
-    body: `${d.fullName} (${d.companyName}) sent their Shopify Tech Setup Form.`,
+    body: d.hasExistingStore
+      ? `${who} already has an e-commerce website: ${d.websiteUrl} (${d.domainName}).`
+      : `${who} (${d.companyName}) sent their Shopify Tech Setup Form.`,
     type: 'ecommerce_setup_form',
     metadata: { memberId: req.memberId },
   });
-  req.server.io?.to('admin').emit('admin:ecommerce_setup_form', { memberId: req.memberId, fullName: d.fullName });
+  req.server.io?.to('admin').emit('admin:ecommerce_setup_form', { memberId: req.memberId, fullName: who });
   return reply.send({ success: true, data: setupFormJson(row) });
 }
 
@@ -95,6 +110,7 @@ export async function listSetupFormsHandler(req: FastifyRequest, reply: FastifyR
     params.push(`%${search.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
     const p = `$${params.length}`;
     conds.push(`(f.full_name ILIKE ${p} OR f.email ILIKE ${p} OR f.company_name ILIKE ${p} OR f.phone ILIKE ${p}
+                 OR f.website_url ILIKE ${p} OR f.domain_name ILIKE ${p}
                  OR m.first_name ILIKE ${p} OR m.last_name ILIKE ${p} OR m.phone ILIKE ${p})`);
   }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';

@@ -15,8 +15,31 @@ export interface SetupFormFields {
   postalCode: string;
 }
 
-export interface SetupFormSubmission extends Partial<SetupFormFields> {
+/** "Yes, I have an existing e-commerce website": only these are sent. */
+export interface ExistingStoreFields {
+  hasExistingStore: true;
+  websiteUrl: string;
+  domainName: string;
+}
+
+export type SetupFormBody = ExistingStoreFields | (SetupFormFields & { hasExistingStore: false });
+
+export interface SetupFormSubmission {
   memberId: string;
+  /** null = submitted before the "existing website" question was added (long form). */
+  hasExistingStore: boolean | null;
+  websiteUrl: string | null;
+  domainName: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  companyName?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  streetAddress?: string | null;
+  country?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
   submittedAt: string;
   updatedAt: string;
   reviewStatus: "pending" | "verified" | "changes_requested";
@@ -25,11 +48,11 @@ export interface SetupFormSubmission extends Partial<SetupFormFields> {
 
 export interface SetupFormState {
   submission: SetupFormSubmission | null;
-  prefill: Partial<Record<keyof SetupFormFields, string | null>>;
+  prefill: Partial<Record<keyof SetupFormFields | "websiteUrl", string | null>>;
 }
 
 export const ecommerceSetupFormService = {
   get: () => apiClient.get<never, ApiResponse<SetupFormState>>("/api/user/ecommerce-setup-form"),
-  submit: (body: SetupFormFields) =>
+  submit: (body: SetupFormBody) =>
     apiClient.post<never, ApiResponse<SetupFormSubmission>>("/api/user/ecommerce-setup-form", body),
 };

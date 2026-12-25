@@ -2126,6 +2126,20 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
         reviewed_by    TEXT
       )
     `).catch((err) => { fastify.log.warn({ err }, 'ecommerce_setup_forms CREATE failed'); });
+    // "Do you have an existing e-commerce website?" (2026-12-25): a Yes answer
+    // stores only the website URL + domain, so the name/email/company/phone
+    // columns may now be empty. NULL has_existing_store = submitted before the question.
+    for (const sql of [
+      `ALTER TABLE ecommerce_setup_forms ADD COLUMN IF NOT EXISTS has_existing_store BOOLEAN`,
+      `ALTER TABLE ecommerce_setup_forms ADD COLUMN IF NOT EXISTS website_url TEXT`,
+      `ALTER TABLE ecommerce_setup_forms ADD COLUMN IF NOT EXISTS domain_name TEXT`,
+      `ALTER TABLE ecommerce_setup_forms ALTER COLUMN full_name DROP NOT NULL`,
+      `ALTER TABLE ecommerce_setup_forms ALTER COLUMN email DROP NOT NULL`,
+      `ALTER TABLE ecommerce_setup_forms ALTER COLUMN company_name DROP NOT NULL`,
+      `ALTER TABLE ecommerce_setup_forms ALTER COLUMN phone DROP NOT NULL`,
+    ]) {
+      await prisma.$executeRawUnsafe(sql).catch((err) => { fastify.log.warn({ err, sql }, 'ecommerce_setup_forms ALTER failed'); });
+    }
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS member_access_restrictions (
         member_id  UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
