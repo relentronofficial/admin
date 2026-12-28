@@ -13,6 +13,7 @@ import { WeeklyReportReminder } from "@/components/features/reports/WeeklyReport
 import { OnboardingReminder } from "@/components/features/onboarding-reminder/OnboardingReminder";
 import { HelpBotWidget } from "@/components/features/help-bot/HelpBotWidget";
 import { FloatingCallButton } from "@/components/features/support-calls/FloatingCallButton";
+import { IncomingVoiceCall } from "@/components/features/voice-calls/IncomingVoiceCall";
 import { Suspense } from "react";
 
 export default function PlatformLayout({ children }: { children: React.ReactNode }) {
@@ -50,6 +51,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
       <HelpBotWidget />
       {/* Floating call button (bottom-left): book or manage Expert Support Calls from any page. */}
       <FloatingCallButton />
+      {/* Recorded calls from the team ring here while the app is open. */}
+      <IncomingVoiceCall />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
 } from './controller.js';
 
 // Admin-only (Clerk); Admin / Super Admin checked in the handlers.
-// Calls are placed by the "voice_broadcasts" scheduled job, never by these routes.
+// Calls are started by the "voice_broadcasts" scheduled job, never by these routes.
 export async function voiceBroadcastRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', fastify.authenticate);
   fastify.get('/', listBroadcastsHandler);

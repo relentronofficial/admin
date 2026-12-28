@@ -298,9 +298,9 @@ export const CHAT_POLL_DDL: readonly string[] = [
   )`,
 ];
 
-// Voice Broadcasts (lib/voiceBroadcastLogic.ts): a recorded message phoned to
+// Voice Broadcasts (lib/voiceBroadcastLogic.ts): a recorded message called to
 // every active member of a batch at a scheduled time. One row per broadcast,
-// one per number called (a snapshot taken when the broadcast starts).
+// one per member called (a snapshot taken when the broadcast starts).
 export const VOICE_BROADCAST_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS voice_broadcasts (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -338,6 +338,12 @@ export const VOICE_BROADCAST_DDL: readonly string[] = [
     UNIQUE (broadcast_id, phone)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_voice_broadcast_calls_status ON voice_broadcast_calls (status, broadcast_id)`,
+  // In-app calls (lib/inAppVoiceCalls.ts): they have no phone number.
+  `ALTER TABLE voice_broadcasts ADD COLUMN IF NOT EXISTS channel VARCHAR(10) NOT NULL DEFAULT 'in_app'`,
+  `ALTER TABLE voice_broadcast_calls ALTER COLUMN phone DROP NOT NULL`,
+  `ALTER TABLE voice_broadcast_calls ADD COLUMN IF NOT EXISTS rang_at TIMESTAMPTZ`,
+  `ALTER TABLE voice_broadcast_calls ADD COLUMN IF NOT EXISTS answered_at TIMESTAMPTZ`,
+  `CREATE INDEX IF NOT EXISTS idx_voice_broadcast_calls_member ON voice_broadcast_calls (member_id, status)`,
 ];
 
 // Location messages (lib/chatLocationLogic.ts). Also run by chatLocation.pg.test.ts.

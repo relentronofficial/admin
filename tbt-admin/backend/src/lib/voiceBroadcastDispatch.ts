@@ -1,4 +1,6 @@
-// Voice Broadcasts dispatch — run every minute by the "voice_broadcasts"
+// Voice Broadcasts by phone (Twilio). NOT USED while activeVoiceChannel() is
+// 'in_app' — see lib/inAppVoiceCalls.ts; kept so phone calls can be added back.
+// Dispatch — run every minute by the "voice_broadcasts"
 // scheduled job (jobs/scheduledJobs.ts), only while it is switched on at
 // /scheduled-jobs, only on the production service, and only when the calling
 // provider is set up. Each run:

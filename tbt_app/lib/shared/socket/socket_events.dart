@@ -50,6 +50,10 @@ const String kSocketCreditApproved = 'credit_approved';
 /// Payload: `{ message: String }`.
 const String kSocketCreditRejected = 'credit_rejected';
 
+/// A voice call for this member started or stopped ringing (in-app Voice
+/// Broadcasts). No payload: the app asks the server what is ringing.
+const String kSocketVoiceCallChanged = 'voice_call:changed';
+
 // ── Workshop room events (workshop:{slug}) ────────────────────────────────────
 
 /// A new Q&A question was posted in the workshop.

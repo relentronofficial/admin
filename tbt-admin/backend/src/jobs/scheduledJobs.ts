@@ -18,7 +18,8 @@ import { RECONCILE_EXPIRE_DAYS, RECONCILE_MIN_AGE_MINUTES, runLifelineReconcilia
 import { runVoiceBroadcastDispatch } from '../lib/voiceBroadcastDispatch.js';
 import { sqlVoiceBroadcastStore } from '../lib/voiceBroadcastData.js';
 import { getVoiceProvider, voiceProviderProblem } from '../lib/voiceCallProvider.js';
-import { MAX_LATE_MINUTES, VOICE_BROADCAST_JOB_KEY } from '../lib/voiceBroadcastLogic.js';
+import { runInAppVoiceBroadcasts } from '../lib/inAppVoiceCalls.js';
+import { MAX_LATE_MINUTES, VOICE_BROADCAST_JOB_KEY, activeVoiceChannel } from '../lib/voiceBroadcastLogic.js';
 
 export interface JobContext {
   fastify: FastifyInstance;
@@ -72,12 +73,15 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   {
     key: VOICE_BROADCAST_JOB_KEY,
     name: 'Voice broadcasts',
-    description: 'Phones every active member of a batch at the time an admin scheduled on Support → Voice Broadcasts, plays the uploaded recording when they answer, then hangs up. Calls only between 9 AM and 9 PM IST; a broadcast more than an hour late is marked missed, never started.',
+    description: 'Rings every active member of a batch inside the web and mobile app at the time an admin scheduled on Support → Voice Broadcasts, and plays the uploaded recording when they answer. Only members with the app open hear it ring. Calls only between 9 AM and 9 PM IST; a broadcast more than an hour late is marked missed, never started.',
     scheduleText: 'Every minute',
     schedule: { kind: 'every', minutes: 1 },
     messagesMembers: true,
-    unavailable: (e) => voiceProviderProblem(e),
-    run: async ({ fastify, shouldStop }) => {
+    unavailable: (e) => (activeVoiceChannel() === 'phone' ? voiceProviderProblem(e) : null),
+    run: async ({ fastify, now, shouldStop }) => {
+      if (activeVoiceChannel() === 'in_app') {
+        return { ...(await runInAppVoiceBroadcasts(fastify.prisma, fastify.io, now)) };
+      }
       const provider = await getVoiceProvider();
       if (!provider) return { skipped: 'Calling provider is not set up.' };
       return {
@@ -93,13 +97,12 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
         `SELECT COUNT(*)::int AS n FROM voice_broadcasts
           WHERE status = 'scheduled' AND scheduled_at <= $1::timestamptz
             AND scheduled_at >= $1::timestamptz - make_interval(mins => $2::int)`, now, MAX_LATE_MINUTES);
-      const queued = await count(fastify, `SELECT COUNT(*)::int AS n FROM voice_broadcast_calls WHERE status = 'queued'`);
       const upcoming = await count(fastify, `SELECT COUNT(*)::int AS n FROM voice_broadcasts WHERE status = 'scheduled'`);
       return {
-        count: queued,
-        unit: 'calls waiting to be placed',
+        count: due,
+        unit: 'broadcasts due to start now',
         notes: [
-          `${due} broadcast(s) due to start now; ${upcoming} scheduled in all.`,
+          `${upcoming} scheduled in all.`,
           'Each member is called once. The preview places no calls.',
         ],
       };

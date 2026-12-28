@@ -3764,7 +3764,8 @@ export const useSetMemberMilestoneStatus = () => {
 
 export type VoiceBroadcastStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'missed';
 export interface VoiceBroadcastCallSummary {
-  total: number; answered: number; noAnswer: number; busy: number; failed: number; skipped: number; canceled: number; pending: number;
+  total: number; answered: number; noAnswer: number; busy: number; failed: number; skipped: number; canceled: number;
+  declined: number; notOpen: number; pending: number;
 }
 export interface VoiceBroadcast {
   id: string; title: string; batchId: string | null; batchName: string | null;
@@ -3775,7 +3776,7 @@ export interface VoiceBroadcast {
   calls: VoiceBroadcastCallSummary;
 }
 export interface VoiceBroadcastCall {
-  id: string; memberId: string | null; memberName: string | null; phone: string; status: string;
+  id: string; memberId: string | null; memberName: string | null; phone: string | null; status: string;
   durationSeconds: number | null; error: string | null; placedAt: string | null; endedAt: string | null;
 }
 export interface VoiceBroadcastInput {

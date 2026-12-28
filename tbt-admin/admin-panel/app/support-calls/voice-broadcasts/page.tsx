@@ -1,9 +1,9 @@
 "use client";
 
 // Support → Voice Broadcasts: an admin uploads a recorded message, picks a batch
-// and a time. At that time every active member of the batch is phoned; when they
-// answer the recording plays, and the call hangs up when it ends. The calls are
-// placed by the "voice_broadcasts" scheduled job (switched on at /scheduled-jobs)
+// and a time. At that time the call rings inside the web and mobile app of every
+// active member of the batch who has it open; when they answer the recording
+// plays and the call ends with it. Calls are started by the "voice_broadcasts" scheduled job (switched on at /scheduled-jobs)
 // between 9 AM and 9 PM IST. Admin / Super Admin only (enforced by the backend).
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -49,6 +49,8 @@ const CALL_BADGE: Record<string, { label: string; cls: string }> = {
   failed: { label: "Failed", cls: "text-[#ef4444]" },
   skipped: { label: "Not called", cls: "text-[#777]" },
   canceled: { label: "Cancelled", cls: "text-[#777]" },
+  declined: { label: "Declined", cls: "text-[#f59e0b]" },
+  not_open: { label: "App not open", cls: "text-[#777]" },
 };
 
 /** "YYYY-MM-DDTHH:mm" in IST ↔ instant. */
@@ -113,7 +115,7 @@ function BroadcastModal({ editing, batches, onClose }: { editing: VoiceBroadcast
     const batchName = batches.find((b: any) => b.id === batchId)?.name ?? "this batch";
     const n = recipients.data?.callable;
     if (!window.confirm(
-      `${editing ? "Save changes" : "Schedule this broadcast"}?\n\n${n ?? "All"} member${n === 1 ? "" : "s"} of ${batchName} will be phoned on ${fmtIst(istInputToIso(when))} (IST) and hear the recording when they answer.`,
+      `${editing ? "Save changes" : "Schedule this broadcast"}?\n\n${n ?? "All"} member${n === 1 ? "" : "s"} of ${batchName} will be called in the app on ${fmtIst(istInputToIso(when))} (IST). It rings only for those with the app open.`,
     )) return;
     try {
       await save.mutateAsync({
@@ -138,6 +140,7 @@ function BroadcastModal({ editing, batches, onClose }: { editing: VoiceBroadcast
           <div>
             <label className={labelCls}>Name</label>
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} placeholder="e.g. Week 3 kick-off message" className={inputCls} />
+            <p className="mt-1.5 text-[11px] text-[#666]">Members see this name on the call screen.</p>
           </div>
           <div>
             <label className={labelCls}>Batch</label>
@@ -179,7 +182,7 @@ function BroadcastModal({ editing, batches, onClose }: { editing: VoiceBroadcast
           <div>
             <label className={labelCls}>Call at (IST)</label>
             <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={cn(inputCls, "[color-scheme:dark]")} />
-            <p className="mt-1.5 text-[11px] text-[#666]">Calls go out between 9:00 AM and 9:00 PM IST, at least 5 minutes from now. Large batches take a few minutes to dial (about one call a second).</p>
+            <p className="mt-1.5 text-[11px] text-[#666]">Between 9:00 AM and 9:00 PM IST, at least 5 minutes from now. The call can start up to about 2 minutes after this time and rings for 1 minute, only for members who have the app open then.</p>
           </div>
         </div>
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-[#222]">
@@ -229,7 +232,7 @@ function CallsModal({ id, onClose }: { id: string; onClose: () => void }) {
                       <td className="px-5 py-2.5">
                         {c.memberId ? <Link href={`/members/${c.memberId}`} className="text-[#f0f0f0] hover:text-[#dc2626]">{c.memberName ?? "Member"}</Link> : <span className="text-[#a0a0a0]">{c.memberName ?? "—"}</span>}
                       </td>
-                      <td className="px-3 py-2.5 text-[#a0a0a0] tabular-nums">{c.phone}</td>
+                      <td className="px-3 py-2.5 text-[#a0a0a0] tabular-nums">{c.phone ?? "—"}</td>
                       <td className="px-3 py-2.5">
                         <span className={cn("font-semibold", b.cls)}>{b.label}</span>
                         {c.error && <div className="text-[11px] text-[#777]">{c.error}</div>}
@@ -265,7 +268,7 @@ export default function VoiceBroadcastsPage() {
 
   async function onCancel(b: VoiceBroadcast) {
     const msg = b.status === "in_progress"
-      ? `Stop "${b.title}"? Members not called yet will not be called. Calls already ringing are not cut off.`
+      ? `Stop "${b.title}"? It stops ringing now. Members who already answered can finish listening.`
       : `Cancel "${b.title}"? No one will be called.`;
     if (!window.confirm(msg)) return;
     try { await cancel.mutateAsync(b.id); toast.success("Broadcast cancelled"); } catch (e) { toast.error(errMsg(e, "Could not cancel")); }
@@ -286,7 +289,7 @@ export default function VoiceBroadcastsPage() {
                 <Megaphone size={20} /> Voice Broadcasts
               </h1>
               <p className="text-[12px] text-[#888] font-medium uppercase tracking-[1px] font-rajdhani">
-                Phone a whole batch at a set time. Members hear your recording when they answer; the call ends when it finishes.
+                Call a whole batch inside the app at a set time. It rings for members who have the app open; they hear your recording when they answer.
               </p>
             </div>
           </div>
@@ -375,6 +378,8 @@ export default function VoiceBroadcastsPage() {
                     <div className="flex gap-4 flex-wrap text-[12px]">
                       <span className="text-[#22c55e]">{c.answered} answered</span>
                       <span className="text-[#f59e0b]">{c.noAnswer + c.busy} not answered</span>
+                      {c.declined > 0 && <span className="text-[#f59e0b]">{c.declined} declined</span>}
+                      {c.notOpen > 0 && <span className="text-[#777]">{c.notOpen} app not open</span>}
                       {c.failed > 0 && <span className="text-[#ef4444]">{c.failed} failed</span>}
                       {c.pending > 0 && <span className="text-[#fbbf24]">{c.pending} in progress</span>}
                       {c.skipped > 0 && <span className="text-[#777]">{c.skipped} without a phone number</span>}
