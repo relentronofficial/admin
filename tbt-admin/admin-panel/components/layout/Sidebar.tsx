@@ -202,7 +202,8 @@ const navGroups: NavGroup[] = [
     collapsible: true,
     items: [
       { name: "Support", href: "/support", icon: MessageSquare },
-      { name: "Support Calls", href: "/support-calls", icon: PhoneCall },
+      { name: "Support Calls", href: "/support-calls", icon: PhoneCall, exact: true },
+      { name: "Voice Broadcasts", href: "/support-calls/voice-broadcasts", icon: Megaphone },
     ],
   },
   {

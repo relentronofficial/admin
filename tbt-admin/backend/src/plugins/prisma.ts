@@ -298,6 +298,48 @@ export const CHAT_POLL_DDL: readonly string[] = [
   )`,
 ];
 
+// Voice Broadcasts (lib/voiceBroadcastLogic.ts): a recorded message phoned to
+// every active member of a batch at a scheduled time. One row per broadcast,
+// one per number called (a snapshot taken when the broadcast starts).
+export const VOICE_BROADCAST_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS voice_broadcasts (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title         VARCHAR(150) NOT NULL,
+    batch_id      UUID REFERENCES batches(id) ON DELETE SET NULL,
+    audio_url     TEXT NOT NULL,
+    audio_name    TEXT,
+    audio_seconds INT NOT NULL,
+    scheduled_at  TIMESTAMPTZ NOT NULL,
+    status        VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+    created_by    UUID REFERENCES admins(id) ON DELETE SET NULL,
+    cancelled_by  UUID REFERENCES admins(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at    TIMESTAMPTZ,
+    finished_at   TIMESTAMPTZ,
+    cancelled_at  TIMESTAMPTZ,
+    last_error    TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_voice_broadcasts_due ON voice_broadcasts (status, scheduled_at)`,
+  `CREATE TABLE IF NOT EXISTS voice_broadcast_calls (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    broadcast_id     UUID NOT NULL REFERENCES voice_broadcasts(id) ON DELETE CASCADE,
+    member_id        UUID REFERENCES members(id) ON DELETE SET NULL,
+    member_name      TEXT,
+    phone            VARCHAR(20) NOT NULL,
+    status           VARCHAR(20) NOT NULL DEFAULT 'queued',
+    provider_call_id VARCHAR(64),
+    duration_seconds INT,
+    error            TEXT,
+    placed_at        TIMESTAMPTZ,
+    ended_at         TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (broadcast_id, phone)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_voice_broadcast_calls_status ON voice_broadcast_calls (status, broadcast_id)`,
+];
+
 // Location messages (lib/chatLocationLogic.ts). Also run by chatLocation.pg.test.ts.
 export const CHAT_LOCATION_DDL: readonly string[] = [
   `ALTER TABLE chat_group_messages ADD COLUMN IF NOT EXISTS location JSONB`,
@@ -3521,6 +3563,9 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     `).catch(() => {});
     for (const sql of SCHEDULED_JOBS_DDL) {
       await prisma.$executeRawUnsafe(sql).catch((err: unknown) => fastify.log.warn({ err }, '[scheduled-jobs] DDL failed'));
+    }
+    for (const sql of VOICE_BROADCAST_DDL) {
+      await prisma.$executeRawUnsafe(sql).catch((err: unknown) => fastify.log.warn({ err }, '[voice-broadcasts] DDL failed'));
     }
     // Member calendar / planner (lib/plannerLogic.ts) — in order: requests reference events.
     for (const sql of PLANNER_DDL) {

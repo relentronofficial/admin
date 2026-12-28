@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const env = vi.hoisted(() => ({ RAZORPAY_KEY_ID: 'k', RAZORPAY_KEY_SECRET: 's' }) as Record<string, string>);
+const env = vi.hoisted(() => ({
+  RAZORPAY_KEY_ID: 'k', RAZORPAY_KEY_SECRET: 's',
+  // Placeholder values only — no call is ever placed by these tests.
+  TWILIO_ACCOUNT_SID: 'AC_test', TWILIO_AUTH_TOKEN: 'test', TWILIO_PHONE_NUMBER: '+10000000000',
+}) as Record<string, string>);
 vi.mock('../config/env.js', () => ({ env }));
 const wa = vi.hoisted(() => ({ ok: true, sent: [] as string[][] }));
 vi.mock('../lib/whatsapp.js', () => ({
@@ -43,13 +47,25 @@ describe('job list', () => {
   it('keeps every messaging job off staging and local', () => {
     const messaging = SCHEDULED_JOBS.filter((j) => j.messagesMembers);
     expect(messaging.map((j) => j.key)).toEqual([
-      'planner_reminders', 'planner_waitlist', 'monday_course_report', 'weekly_report_reminder', 'course_expiry_reminder', 'batch_weekly_report', 'batch_monthly_report', 'course_weekly_report',
+      'voice_broadcasts', 'planner_reminders', 'planner_waitlist', 'monday_course_report', 'weekly_report_reminder', 'course_expiry_reminder', 'batch_weekly_report', 'batch_monthly_report', 'course_weekly_report',
     ]);
     for (const j of messaging) {
       expect(blockedReason(j, 'tbt-backend')).toBeNull();
       expect(blockedReason(j, 'tbt-backend-staging')).toMatch(/production/);
       expect(blockedReason(j, undefined)).toMatch(/production/);
     }
+  });
+
+  it('voice broadcasts never run without a calling provider', () => {
+    const job = findScheduledJob('voice_broadcasts')!;
+    const saved = env.TWILIO_AUTH_TOKEN;
+    delete env.TWILIO_AUTH_TOKEN;
+    expect(blockedReason(job, 'tbt-backend')).toMatch(/Twilio/);
+    env.TWILIO_AUTH_TOKEN = saved;
+    delete env.TWILIO_PHONE_NUMBER;
+    expect(blockedReason(job, 'tbt-backend')).toMatch(/caller number/);
+    env.TWILIO_PHONE_NUMBER = '+10000000000';
+    expect(blockedReason(job, 'tbt-backend')).toBeNull();
   });
 
   it('respects LIFELINE_RECONCILE_DISABLED', () => {

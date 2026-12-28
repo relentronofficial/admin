@@ -15,6 +15,10 @@ import { previewEscalationSweep, runEscalationSweep } from './helpdeskEscalation
 import { previewTrymAgeing, runTrymAgeing, runTrymCheck } from '../modules/home/trymCheck.js';
 import { previewPlannerReminders, previewPlannerWaitlist, runPlannerReminders, runPlannerWaitlist } from '../lib/plannerData.js';
 import { RECONCILE_EXPIRE_DAYS, RECONCILE_MIN_AGE_MINUTES, runLifelineReconciliation } from './lifelineReconcile.js';
+import { runVoiceBroadcastDispatch } from '../lib/voiceBroadcastDispatch.js';
+import { sqlVoiceBroadcastStore } from '../lib/voiceBroadcastData.js';
+import { getVoiceProvider, voiceProviderProblem } from '../lib/voiceCallProvider.js';
+import { MAX_LATE_MINUTES, VOICE_BROADCAST_JOB_KEY } from '../lib/voiceBroadcastLogic.js';
 
 export interface JobContext {
   fastify: FastifyInstance;
@@ -65,6 +69,42 @@ async function previewBatchReport(fastify: FastifyInstance): Promise<JobPreview>
 const MONDAY_REPORT_KEY = 'monday_course_report';
 
 export const SCHEDULED_JOBS: ScheduledJob[] = [
+  {
+    key: VOICE_BROADCAST_JOB_KEY,
+    name: 'Voice broadcasts',
+    description: 'Phones every active member of a batch at the time an admin scheduled on Support → Voice Broadcasts, plays the uploaded recording when they answer, then hangs up. Calls only between 9 AM and 9 PM IST; a broadcast more than an hour late is marked missed, never started.',
+    scheduleText: 'Every minute',
+    schedule: { kind: 'every', minutes: 1 },
+    messagesMembers: true,
+    unavailable: (e) => voiceProviderProblem(e),
+    run: async ({ fastify, shouldStop }) => {
+      const provider = await getVoiceProvider();
+      if (!provider) return { skipped: 'Calling provider is not set up.' };
+      return {
+        ...(await runVoiceBroadcastDispatch(sqlVoiceBroadcastStore(fastify.prisma), provider, {
+          now: () => new Date(),
+          shouldStop,
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        })),
+      };
+    },
+    preview: async (fastify, now) => {
+      const due = await count(fastify,
+        `SELECT COUNT(*)::int AS n FROM voice_broadcasts
+          WHERE status = 'scheduled' AND scheduled_at <= $1::timestamptz
+            AND scheduled_at >= $1::timestamptz - make_interval(mins => $2::int)`, now, MAX_LATE_MINUTES);
+      const queued = await count(fastify, `SELECT COUNT(*)::int AS n FROM voice_broadcast_calls WHERE status = 'queued'`);
+      const upcoming = await count(fastify, `SELECT COUNT(*)::int AS n FROM voice_broadcasts WHERE status = 'scheduled'`);
+      return {
+        count: queued,
+        unit: 'calls waiting to be placed',
+        notes: [
+          `${due} broadcast(s) due to start now; ${upcoming} scheduled in all.`,
+          'Each member is called once. The preview places no calls.',
+        ],
+      };
+    },
+  },
   {
     key: 'trym_payment_check',
     name: 'Trym payment check',
