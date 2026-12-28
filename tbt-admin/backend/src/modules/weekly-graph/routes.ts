@@ -11,8 +11,10 @@ import {
   initializeHandler,
   listRecordsHandler,
   memberGraphHandler,
+  milestoneMapHandler,
   reorderMilestonesHandler,
   reorderWeeksHandler,
+  setMilestoneCountHandler,
   updateActivityHandler,
   updateMilestoneHandler,
   updateWeekHandler,
@@ -36,6 +38,8 @@ export async function weeklyGraphRoutes(fastify: FastifyInstance) {
 
   fastify.post(`${base}/milestones`, createMilestoneHandler);
   fastify.put(`${base}/milestones/reorder`, reorderMilestonesHandler);
+  fastify.put(`${base}/milestones/count`, setMilestoneCountHandler);
+  fastify.get(`${base}/milestone-map`, milestoneMapHandler);
   fastify.put(`${base}/milestones/:id`, updateMilestoneHandler);
   fastify.delete(`${base}/milestones/:id`, deleteMilestoneHandler);
 
