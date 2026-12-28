@@ -197,6 +197,43 @@ export function restoreAll(): void {
   }
 }
 
+/**
+ * Pause whatever is playing for something that is not an ad (an incoming voice
+ * call) and return a function that resumes it. Keeps its own list, so it never
+ * disturbs an ad's snapshot. Also covers unregistered <video>/<audio> elements.
+ */
+export function pausePlayingMedia(): () => void {
+  const resume: Array<() => void> = [];
+  registry.forEach((media) => {
+    try {
+      if (!media.isPlaying()) return;
+      media.pause();
+      resume.push(() => registry.get(media.id)?.resume());
+    } catch {
+      // Best effort, as in interruptAll().
+    }
+  });
+  if (typeof document !== "undefined") {
+    document.querySelectorAll<HTMLMediaElement>("video, audio").forEach((el) => {
+      // Muted loops are decoration, not something to talk over.
+      if (el.paused || el.ended || el.muted) return;
+      el.pause();
+      resume.push(() => {
+        if (el.isConnected && el.paused) void el.play().catch(() => {});
+      });
+    });
+  }
+  return () => {
+    for (const r of resume) {
+      try {
+        r();
+      } catch {
+        // Never throw out of a teardown path.
+      }
+    }
+  };
+}
+
 /** True while an interruption snapshot is outstanding. */
 export function hasPendingRestore(): boolean {
   return snapshot !== null;

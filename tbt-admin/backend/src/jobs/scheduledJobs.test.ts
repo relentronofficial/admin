@@ -56,16 +56,12 @@ describe('job list', () => {
     }
   });
 
-  it('voice broadcasts never run without a calling provider', () => {
+  it('voice broadcasts ring in the app and need no Twilio settings', () => {
     const job = findScheduledJob('voice_broadcasts')!;
     const saved = env.TWILIO_AUTH_TOKEN;
     delete env.TWILIO_AUTH_TOKEN;
-    expect(blockedReason(job, 'tbt-backend')).toMatch(/Twilio/);
-    env.TWILIO_AUTH_TOKEN = saved;
-    delete env.TWILIO_PHONE_NUMBER;
-    expect(blockedReason(job, 'tbt-backend')).toMatch(/caller number/);
-    env.TWILIO_PHONE_NUMBER = '+10000000000';
     expect(blockedReason(job, 'tbt-backend')).toBeNull();
+    env.TWILIO_AUTH_TOKEN = saved;
   });
 
   it('respects LIFELINE_RECONCILE_DISABLED', () => {

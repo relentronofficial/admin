@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  IDLE_CHECK_SECONDS,
+  MIN_LEAD_MINUTES,
+  RING_SECONDS,
+  activeVoiceChannel,
   callTimeLimitSeconds,
   canManageVoiceBroadcasts,
+  isFinalCallStatus,
   isWithinCallWindow,
   mapProviderCallStatus,
+  nextCheckSeconds,
   planRecipients,
   playAndHangupTwiml,
   summarizeCalls,
@@ -98,10 +104,30 @@ describe('call content', () => {
 describe('summaries and roles', () => {
   it('counts outcomes', () => {
     expect(summarizeCalls(['answered', 'answered', 'no_answer', 'busy', 'failed', 'skipped', 'canceled', 'queued', 'ringing'])).toEqual({
-      total: 9, answered: 2, noAnswer: 1, busy: 1, failed: 1, skipped: 1, canceled: 1, pending: 2,
+      total: 9, answered: 2, declined: 0, notOpen: 0, noAnswer: 1, busy: 1, failed: 1, skipped: 1, canceled: 1, pending: 2,
     });
   });
   it('is for Admin and Super Admin only', () => {
     expect(['super_admin', 'admin', 'mentor', 'moderator', null].map(canManageVoiceBroadcasts)).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe('in-app calls', () => {
+  it('are the active channel', () => expect(activeVoiceChannel()).toBe('in_app'));
+
+  it('open apps always learn of a broadcast before it starts, and ask right after its time', () => {
+    expect(IDLE_CHECK_SECONDS).toBeLessThan(MIN_LEAD_MINUTES * 60);
+    expect(nextCheckSeconds(null)).toBe(IDLE_CHECK_SECONDS);
+    expect(nextCheckSeconds(3600)).toBe(IDLE_CHECK_SECONDS);
+    expect(nextCheckSeconds(30)).toBe(32);
+    expect(nextCheckSeconds(0)).toBe(10);
+    expect(nextCheckSeconds(-179)).toBe(10);
+    expect(nextCheckSeconds(-600)).toBe(60);
+    expect(nextCheckSeconds(-5)).toBeLessThan(RING_SECONDS);
+  });
+
+  it('declined and app-not-open are final and counted apart', () => {
+    expect(isFinalCallStatus('declined') && isFinalCallStatus('not_open')).toBe(true);
+    expect(summarizeCalls(['declined', 'not_open', 'not_open', 'ringing'])).toMatchObject({ total: 4, declined: 1, notOpen: 2, pending: 1 });
   });
 });

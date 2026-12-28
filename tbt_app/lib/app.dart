@@ -65,6 +65,7 @@ import 'features/podcasts/presentation/podcast_series_screen.dart';
 import 'features/podcasts/presentation/podcast_player_screen.dart';
 import 'features/podcasts/presentation/podcast_mini_player.dart';
 import 'features/ebooks/presentation/ebooks_screen.dart';
+import 'features/voice_calls/presentation/voice_call_host.dart';
 import 'features/ebooks/presentation/ebook_detail_screen.dart';
 import 'features/ebooks/presentation/ebook_reader_screen.dart';
 import 'features/ebooks/presentation/ebook_bookmarks_screen.dart';
@@ -881,7 +882,10 @@ class _TbtAppState extends ConsumerState<TbtApp> with WidgetsBindingObserver {
             // this the Android back gesture on outside-shell routes
             // would fall through to the OS and close the app when
             // the router stack is empty.
-            child: _GlobalBackGate(child: child ?? const SizedBox.shrink()),
+            // VoiceCallHost shows a ringing in-app call over every route.
+            child: VoiceCallHost(
+              child: _GlobalBackGate(child: child ?? const SizedBox.shrink()),
+            ),
           ),
         );
       },

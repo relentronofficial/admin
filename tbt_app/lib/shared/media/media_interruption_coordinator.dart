@@ -167,6 +167,31 @@ class MediaInterruptionCoordinator extends ChangeNotifier {
     }
   }
 
+  /// Pause whatever is playing for something that is not an ad (an incoming
+  /// voice call) and return a callback that resumes it. Keeps its own list, so
+  /// it never disturbs an ad's snapshot. Mirrors web's `pausePlayingMedia()`.
+  VoidCallback pausePlaying() {
+    final paused = <String>[];
+    for (final media in _registry.values) {
+      try {
+        if (!media.isPlaying()) continue;
+        media.pause();
+        paused.add(media.id);
+      } catch (_) {
+        // Best effort, as in [interruptAll].
+      }
+    }
+    return () {
+      for (final id in paused) {
+        try {
+          _registry[id]?.resume();
+        } catch (_) {
+          // Never throw out of a teardown path.
+        }
+      }
+    };
+  }
+
   /// True while an interruption snapshot is outstanding.
   bool get hasPendingRestore => _snapshot != null;
 

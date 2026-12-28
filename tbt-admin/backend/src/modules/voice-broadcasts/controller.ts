@@ -1,9 +1,10 @@
 // Voice Broadcasts admin API (/api/voice-broadcasts, Clerk; Admin / Super Admin).
 // Admins schedule a recorded message for a batch; the "voice_broadcasts"
-// scheduled job (jobs/scheduledJobs.ts) places the calls. Nothing here dials.
+// scheduled job (jobs/scheduledJobs.ts) starts the calls. Nothing here calls anyone.
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getActingAdmin } from '../../lib/adminRole.js';
 import {
+  activeVoiceChannel,
   canManageVoiceBroadcasts,
   planRecipients,
   summarizeCalls,
@@ -12,6 +13,7 @@ import {
   type BroadcastInput,
 } from '../../lib/voiceBroadcastLogic.js';
 import { loadBatchRecipients } from '../../lib/voiceBroadcastData.js';
+import { notifyVoiceCall } from '../../lib/inAppVoiceCalls.js';
 import { voiceProviderProblem } from '../../lib/voiceCallProvider.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,7 +30,7 @@ async function requireManager(req: FastifyRequest, reply: FastifyReply) {
 }
 
 const BROADCAST_COLUMNS = `
-  vb.id::text, vb.title, vb.batch_id::text AS "batchId", b.name AS "batchName",
+  vb.id::text, vb.title, vb.channel, vb.batch_id::text AS "batchId", b.name AS "batchName",
   vb.audio_url AS "audioUrl", vb.audio_name AS "audioName", vb.audio_seconds AS "audioSeconds",
   vb.scheduled_at AS "scheduledAt", vb.status, vb.created_at AS "createdAt", vb.started_at AS "startedAt",
   vb.finished_at AS "finishedAt", vb.cancelled_at AS "cancelledAt", vb.last_error AS "lastError",
@@ -55,7 +57,10 @@ async function loadBroadcast(prisma: any, id: string) {
 
 /** Callable members of a batch now (the real list is taken again when the broadcast starts). */
 async function recipientCounts(prisma: any, batchId: string) {
-  const planned = planRecipients(await loadBatchRecipients(prisma, batchId));
+  const members = await loadBatchRecipients(prisma, batchId);
+  // In-app calls need no phone number.
+  if (activeVoiceChannel() === 'in_app') return { members: members.length, callable: members.length, noPhone: 0 };
+  const planned = planRecipients(members);
   return { members: planned.length, callable: planned.filter((p) => p.status === 'queued').length, noPhone: planned.filter((p) => p.status === 'skipped').length };
 }
 
@@ -73,9 +78,11 @@ export async function listBroadcastsHandler(req: FastifyRequest, reply: FastifyR
   const job = await prisma.$queryRawUnsafe(
     `SELECT enabled FROM scheduled_job_settings WHERE job_key = $1::text`, VOICE_BROADCAST_JOB_KEY,
   ).catch(() => []) as Array<{ enabled: boolean }>;
-  const problem = voiceProviderProblem();
+  const channel = activeVoiceChannel();
+  const problem = channel === 'phone' ? voiceProviderProblem() : null;
   return ok(reply, {
     broadcasts: await withCounts(prisma, rows),
+    channel,
     provider: { ready: !problem, problem },
     job: { key: VOICE_BROADCAST_JOB_KEY, enabled: job[0]?.enabled === true },
   });
@@ -97,10 +104,11 @@ export async function listCallsHandler(req: FastifyRequest<{ Params: IdParams }>
   const broadcast = await loadBroadcast(prisma, req.params.id);
   if (!broadcast) return fail(reply, 404, 'Broadcast not found');
   const calls = await prisma.$queryRawUnsafe(
-    `SELECT id::text, member_id::text AS "memberId", member_name AS "memberName", phone, status,
-            duration_seconds AS "durationSeconds", error, placed_at AS "placedAt", ended_at AS "endedAt"
-       FROM voice_broadcast_calls WHERE broadcast_id = $1::uuid
-      ORDER BY member_name NULLS LAST, phone`,
+    `SELECT c.id::text, c.member_id::text AS "memberId", c.member_name AS "memberName", COALESCE(c.phone, m.phone) AS phone, c.status,
+            c.duration_seconds AS "durationSeconds", c.error, c.placed_at AS "placedAt", c.ended_at AS "endedAt"
+       FROM voice_broadcast_calls c LEFT JOIN members m ON m.id = c.member_id
+      WHERE c.broadcast_id = $1::uuid
+      ORDER BY c.member_name NULLS LAST, c.id`,
     req.params.id,
   );
   return ok(reply, { broadcast, calls });
@@ -110,7 +118,7 @@ async function checkBatch(prisma: any, reply: FastifyReply, batchId: string) {
   const batch = await prisma.$queryRawUnsafe(`SELECT id FROM batches WHERE id = $1::uuid`, batchId) as unknown[];
   if (!batch.length) { fail(reply, 400, 'That batch does not exist.'); return false; }
   const counts = await recipientCounts(prisma, batchId);
-  if (!counts.callable) { fail(reply, 400, 'This batch has no active members with a valid phone number.'); return false; }
+  if (!counts.callable) { fail(reply, 400, activeVoiceChannel() === 'in_app' ? 'This batch has no active members.' : 'This batch has no active members with a valid phone number.'); return false; }
   return true;
 }
 
@@ -123,9 +131,9 @@ export async function createBroadcastHandler(req: FastifyRequest, reply: Fastify
   const prisma = req.server.prisma;
   if (!(await checkBatch(prisma, reply, v.value.batchId))) return;
   const rows = await prisma.$queryRawUnsafe(
-    `INSERT INTO voice_broadcasts (title, batch_id, audio_url, audio_name, audio_seconds, scheduled_at, created_by)
-     VALUES ($1, $2::uuid, $3, $4, $5::int, $6::timestamptz, $7::uuid) RETURNING id::text`,
-    v.value.title, v.value.batchId, v.value.audioUrl, v.value.audioName, v.value.audioSeconds, v.value.scheduledAt, acting.id,
+    `INSERT INTO voice_broadcasts (title, batch_id, audio_url, audio_name, audio_seconds, scheduled_at, created_by, channel)
+     VALUES ($1, $2::uuid, $3, $4, $5::int, $6::timestamptz, $7::uuid, $8) RETURNING id::text`,
+    v.value.title, v.value.batchId, v.value.audioUrl, v.value.audioName, v.value.audioSeconds, v.value.scheduledAt, acting.id, activeVoiceChannel(),
   ) as Array<{ id: string }>;
   return ok(reply, await loadBroadcast(prisma, rows[0].id));
 }
@@ -149,7 +157,7 @@ export async function updateBroadcastHandler(req: FastifyRequest<{ Params: IdPar
   return ok(reply, await loadBroadcast(prisma, req.params.id));
 }
 
-// POST /api/voice-broadcasts/:id/cancel — before it starts, or to stop the calls not yet placed
+// POST /api/voice-broadcasts/:id/cancel — before it starts, or to stop the calls not answered yet
 export async function cancelBroadcastHandler(req: FastifyRequest<{ Params: IdParams }>, reply: FastifyReply) {
   const acting = await requireManager(req, reply);
   if (!acting) return;
@@ -161,15 +169,19 @@ export async function cancelBroadcastHandler(req: FastifyRequest<{ Params: IdPar
         WHERE id = $1::uuid AND status IN ('scheduled', 'in_progress')`,
       req.params.id, acting.id,
     );
-    if (!n) return false;
-    await tx.$executeRawUnsafe(
+    if (!n) return null;
+    // A phoned call that is already ringing cannot be recalled; an in-app one stops ringing.
+    return await tx.$queryRawUnsafe(
       `UPDATE voice_broadcast_calls SET status = 'canceled', error = 'Broadcast cancelled', ended_at = NOW(), updated_at = NOW()
-        WHERE broadcast_id = $1::uuid AND status = 'queued'`,
+        WHERE broadcast_id = $1::uuid
+          AND (status = 'queued'
+               OR (status = 'ringing' AND EXISTS (SELECT 1 FROM voice_broadcasts WHERE id = $1::uuid AND channel = 'in_app')))
+        RETURNING member_id::text AS "memberId"`,
       req.params.id,
-    );
-    return true;
+    ) as Array<{ memberId: string | null }>;
   });
   if (!done) return fail(reply, 409, 'This broadcast has already finished.');
+  notifyVoiceCall(req.server.io, done.map((r: { memberId: string | null }) => r.memberId));
   return ok(reply, await loadBroadcast(prisma, req.params.id));
 }
 

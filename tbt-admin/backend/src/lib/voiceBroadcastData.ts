@@ -1,4 +1,4 @@
-// SQL for Voice Broadcasts (raw-SQL tables voice_broadcasts /
+// SQL for phoned (channel 'phone') Voice Broadcasts (raw-SQL tables voice_broadcasts /
 // voice_broadcast_calls, created by VOICE_BROADCAST_DDL in plugins/prisma.ts).
 import type { FastifyInstance } from 'fastify';
 import { FINAL_CALL_STATUSES, IN_FLIGHT_CALL_STATUSES, type CallStatus, type PlannedCall, type RecipientInput } from './voiceBroadcastLogic.js';
@@ -28,14 +28,14 @@ export function sqlVoiceBroadcastStore(db: Db): VoiceBroadcastStore {
       return db.$executeRawUnsafe(
         `UPDATE voice_broadcasts SET status = 'missed', updated_at = NOW(),
                 last_error = 'Not started: the call job was not running at the scheduled time'
-          WHERE status = 'scheduled' AND scheduled_at < $1::timestamptz - make_interval(mins => $2::int)`,
+          WHERE channel = 'phone' AND status = 'scheduled' AND scheduled_at < $1::timestamptz - make_interval(mins => $2::int)`,
         now, maxLate,
       );
     },
     async claimDue(now, maxLate) {
       return db.$queryRawUnsafe(
         `UPDATE voice_broadcasts SET status = 'in_progress', started_at = NOW(), updated_at = NOW()
-          WHERE status = 'scheduled' AND scheduled_at <= $1::timestamptz
+          WHERE channel = 'phone' AND status = 'scheduled' AND scheduled_at <= $1::timestamptz
             AND scheduled_at >= $1::timestamptz - make_interval(mins => $2::int)
           RETURNING id::text, batch_id::text AS "batchId"`,
         now, maxLate,
@@ -58,7 +58,8 @@ export function sqlVoiceBroadcastStore(db: Db): VoiceBroadcastStore {
       return db.$queryRawUnsafe<InFlightCall[]>(
         `SELECT id::text, provider_call_id AS sid, status, placed_at AS "placedAt"
            FROM voice_broadcast_calls
-          WHERE status IN (${IN_FLIGHT_SQL}) AND (placed_at IS NULL OR placed_at < NOW() - INTERVAL '20 seconds')
+          WHERE broadcast_id IN (SELECT id FROM voice_broadcasts WHERE channel = 'phone')
+            AND status IN (${IN_FLIGHT_SQL}) AND (placed_at IS NULL OR placed_at < NOW() - INTERVAL '20 seconds')
           ORDER BY placed_at NULLS FIRST LIMIT $1::int`,
         limit,
       );
@@ -83,7 +84,7 @@ export function sqlVoiceBroadcastStore(db: Db): VoiceBroadcastStore {
            FROM voice_broadcasts b
           WHERE c.id = (
                   SELECT c2.id FROM voice_broadcast_calls c2
-                    JOIN voice_broadcasts b2 ON b2.id = c2.broadcast_id AND b2.status = 'in_progress'
+                    JOIN voice_broadcasts b2 ON b2.id = c2.broadcast_id AND b2.status = 'in_progress' AND b2.channel = 'phone'
                    WHERE c2.status = 'queued'
                    ORDER BY b2.scheduled_at, c2.created_at, c2.id
                    LIMIT 1 FOR UPDATE OF c2 SKIP LOCKED)
@@ -102,7 +103,7 @@ export function sqlVoiceBroadcastStore(db: Db): VoiceBroadcastStore {
     async completeFinished() {
       return db.$executeRawUnsafe(
         `UPDATE voice_broadcasts b SET status = 'completed', finished_at = NOW(), updated_at = NOW()
-          WHERE b.status = 'in_progress'
+          WHERE b.channel = 'phone' AND b.status = 'in_progress'
             AND NOT EXISTS (SELECT 1 FROM voice_broadcast_calls c WHERE c.broadcast_id = b.id AND c.status NOT IN (${FINAL_SQL}))`,
       );
     },

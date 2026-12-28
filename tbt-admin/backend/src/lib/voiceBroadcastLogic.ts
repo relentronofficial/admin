@@ -1,18 +1,47 @@
 // Voice Broadcasts (admin Support → Voice Broadcasts): an admin uploads a
 // recorded message, picks a batch and a time; at that time every active member
-// of the batch is phoned, hears the recording when they answer, and the call
-// hangs up when it ends. Pure rules only — no I/O, `now` is always passed in.
+// of the batch gets a call, hears the recording when they answer, and the call
+// ends with it. Calls ring inside the member web and mobile apps
+// (lib/inAppVoiceCalls.ts); phoning members through Twilio is kept but not used
+// (activeVoiceChannel). Pure rules only — no I/O, `now` is always passed in.
 import { normalizePhone } from './phoneNumber.js';
 
 /** The scheduled job (jobs/scheduledJobs.ts) that places the calls; switched on at /scheduled-jobs. */
 export const VOICE_BROADCAST_JOB_KEY = 'voice_broadcasts';
 
+export type VoiceChannel = 'in_app' | 'phone';
+/**
+ * How broadcasts reach members. 'in_app' rings inside the open app. 'phone'
+ * (Twilio: voiceBroadcastDispatch.ts + voiceCallProvider.ts) is kept for later.
+ * Stored on each broadcast, and each path only touches its own.
+ */
+export function activeVoiceChannel(): VoiceChannel {
+  return 'in_app';
+}
+
+/** An in-app call rings this long. */
+export const RING_SECONDS = 60;
+/** Open apps ask for calls at least this often. Below MIN_LEAD_MINUTES, so a new broadcast is always known before it starts. */
+export const IDLE_CHECK_SECONDS = 240;
+
+/**
+ * When an open app should ask for calls again, given the seconds until the
+ * member's next scheduled broadcast (negative = due but not started; the job
+ * runs every minute, so ask often for a few minutes, then ease off).
+ */
+export function nextCheckSeconds(secondsUntilNext: number | null): number {
+  if (secondsUntilNext == null) return IDLE_CHECK_SECONDS;
+  if (secondsUntilNext > 0) return Math.min(IDLE_CHECK_SECONDS, secondsUntilNext + 2);
+  return secondsUntilNext > -180 ? 10 : 60;
+}
+
 export type BroadcastStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'missed';
 export type CallStatus =
   | 'queued' | 'skipped' | 'calling' | 'ringing' | 'in_progress'
-  | 'answered' | 'no_answer' | 'busy' | 'failed' | 'canceled';
+  | 'answered' | 'no_answer' | 'busy' | 'failed' | 'canceled'
+  | 'declined' | 'not_open';
 
-export const FINAL_CALL_STATUSES: readonly CallStatus[] = ['skipped', 'answered', 'no_answer', 'busy', 'failed', 'canceled'];
+export const FINAL_CALL_STATUSES: readonly CallStatus[] = ['skipped', 'answered', 'no_answer', 'busy', 'failed', 'canceled', 'declined', 'not_open'];
 export const IN_FLIGHT_CALL_STATUSES: readonly CallStatus[] = ['calling', 'ringing', 'in_progress'];
 
 /** A broadcast this many minutes past its time is not started any more (e.g. the job was off) — it is marked missed. */
@@ -140,7 +169,7 @@ export function planRecipients(members: RecipientInput[]): PlannedCall[] {
 
 /** Counts of calls by outcome, for the list and detail views. */
 export function summarizeCalls(statuses: string[]) {
-  const s = { total: statuses.length, answered: 0, noAnswer: 0, busy: 0, failed: 0, skipped: 0, canceled: 0, pending: 0 };
+  const s = { total: statuses.length, answered: 0, noAnswer: 0, busy: 0, failed: 0, skipped: 0, canceled: 0, declined: 0, notOpen: 0, pending: 0 };
   for (const st of statuses) {
     if (st === 'answered') s.answered++;
     else if (st === 'no_answer') s.noAnswer++;
@@ -148,6 +177,8 @@ export function summarizeCalls(statuses: string[]) {
     else if (st === 'failed') s.failed++;
     else if (st === 'skipped') s.skipped++;
     else if (st === 'canceled') s.canceled++;
+    else if (st === 'declined') s.declined++;
+    else if (st === 'not_open') s.notOpen++;
     else s.pending++;
   }
   return s;

@@ -8,6 +8,7 @@ import { NavAccessGuard } from "@/components/guards/NavAccessGuard";
 import { ActivityHeartbeat } from "@/components/guards/ActivityHeartbeat";
 import { HelpBotWidget } from "@/components/features/help-bot/HelpBotWidget";
 import { WeeklyReportReminder } from "@/components/features/reports/WeeklyReportReminder";
+import { IncomingVoiceCall } from "@/components/features/voice-calls/IncomingVoiceCall";
 
 export default function PlatformPlayerLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -30,6 +31,8 @@ export default function PlatformPlayerLayout({ children }: { children: React.Rea
         <WeeklyReportReminder />
       </Suspense>
       <HelpBotWidget />
+      {/* Recorded calls from the team ring here while the app is open. */}
+      <IncomingVoiceCall />
     </div>
   );
 }
