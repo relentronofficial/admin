@@ -26,6 +26,7 @@ import { adsRoutes } from './modules/ads/routes.js';
 import { videoFeedbackRoutes } from './modules/video-feedback/routes.js';
 import { supportEntitlementsRoutes } from './modules/support-entitlements/routes.js';
 import { weeklyGraphRoutes } from './modules/weekly-graph/routes.js';
+import { voiceBroadcastRoutes } from './modules/voice-broadcasts/routes.js';
 import { myWorkspaceRoutes } from './modules/my-workspace/routes.js';
 import { moduleFaqsRoutes } from './modules/module-faqs/routes.js';
 import { helpBotRoutes } from './modules/help-bot/routes.js';
@@ -231,6 +232,7 @@ async function bootstrap() {
     await fastify.register(videoFeedbackRoutes, { prefix: '/api/video-feedback' });
     await fastify.register(supportEntitlementsRoutes, { prefix: '/api/support-entitlements' });
     await fastify.register(weeklyGraphRoutes, { prefix: '/api/weekly-graph' });
+    await fastify.register(voiceBroadcastRoutes, { prefix: '/api/voice-broadcasts' });
     await fastify.register(myWorkspaceRoutes, { prefix: '/api/my-workspace' });
     await fastify.register(moduleFaqsRoutes, { prefix: '/api/module-faqs' });
     await fastify.register(helpBotRoutes, { prefix: '/api/help-bot' });

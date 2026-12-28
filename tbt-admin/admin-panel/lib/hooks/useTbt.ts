@@ -3757,3 +3757,80 @@ export const useSetMemberMilestoneStatus = () => {
     },
   });
 };
+
+// ── Voice Broadcasts (Support → Voice Broadcasts; /api/voice-broadcasts) ─────
+// A recorded message phoned to every active member of a batch at a set time.
+// Calls are placed by the "voice_broadcasts" scheduled job, not by these calls.
+
+export type VoiceBroadcastStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'missed';
+export interface VoiceBroadcastCallSummary {
+  total: number; answered: number; noAnswer: number; busy: number; failed: number; skipped: number; canceled: number; pending: number;
+}
+export interface VoiceBroadcast {
+  id: string; title: string; batchId: string | null; batchName: string | null;
+  audioUrl: string; audioName: string | null; audioSeconds: number;
+  scheduledAt: string; status: VoiceBroadcastStatus; createdAt: string;
+  startedAt: string | null; finishedAt: string | null; cancelledAt: string | null; lastError: string | null;
+  createdByName: string | null; cancelledByName: string | null;
+  calls: VoiceBroadcastCallSummary;
+}
+export interface VoiceBroadcastCall {
+  id: string; memberId: string | null; memberName: string | null; phone: string; status: string;
+  durationSeconds: number | null; error: string | null; placedAt: string | null; endedAt: string | null;
+}
+export interface VoiceBroadcastInput {
+  title: string; batchId: string; audioUrl: string; audioName: string | null; audioSeconds: number; scheduledAt: string;
+}
+
+export const useVoiceBroadcasts = () =>
+  useQuery({
+    queryKey: ['voice-broadcasts'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/api/voice-broadcasts');
+      return res.data as { broadcasts: VoiceBroadcast[]; provider: { ready: boolean; problem: string | null }; job: { key: string; enabled: boolean } };
+    },
+    refetchInterval: 20_000,
+  });
+
+export const useVoiceBroadcastRecipients = (batchId: string) =>
+  useQuery({
+    queryKey: ['voice-broadcast-recipients', batchId],
+    queryFn: async () => ((await apiClient.get('/api/voice-broadcasts/recipients', { params: { batchId } })) as any).data as { members: number; callable: number; noPhone: number },
+    enabled: !!batchId,
+  });
+
+export const useVoiceBroadcastCalls = (id: string | null) =>
+  useQuery({
+    queryKey: ['voice-broadcast-calls', id],
+    queryFn: async () => ((await apiClient.get(`/api/voice-broadcasts/${id}/calls`)) as any).data as { broadcast: VoiceBroadcast; calls: VoiceBroadcastCall[] },
+    enabled: !!id,
+    refetchInterval: 15_000,
+  });
+
+export const useSaveVoiceBroadcast = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...input }: VoiceBroadcastInput & { id?: string }) =>
+      ((id ? await apiClient.put(`/api/voice-broadcasts/${id}`, input) : await apiClient.post('/api/voice-broadcasts', input)) as any).data as VoiceBroadcast,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['voice-broadcasts'] }),
+  });
+};
+
+export const useCancelVoiceBroadcast = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => ((await apiClient.post(`/api/voice-broadcasts/${id}/cancel`)) as any).data as VoiceBroadcast,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['voice-broadcasts'] });
+      qc.invalidateQueries({ queryKey: ['voice-broadcast-calls'] });
+    },
+  });
+};
+
+export const useDeleteVoiceBroadcast = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => ((await apiClient.delete(`/api/voice-broadcasts/${id}`)) as any).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['voice-broadcasts'] }),
+  });
+};
