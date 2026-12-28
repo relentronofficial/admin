@@ -3691,3 +3691,48 @@ export const useUpdatePlanDuration = () => {
     },
   });
 };
+// ── Milestone map (Tasks → Milestone Map; /api/weekly-graph/admin) ──────────
+// Reuses the Weekly Graph milestones: a member reaches one exactly as their own
+// graph shows it (approved linked task, reported revenue or admin record).
+
+export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null }
+export interface MilestoneMapMember {
+  memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
+  /** Highest milestone position reached (1-based); 0 = none. */
+  level: number; reachedCount: number; cells: MilestoneMapCell[];
+}
+export interface MilestoneMapData {
+  program: { id: string | null; name: string };
+  milestones: Array<{ id: string | null; label: string; kind: GraphMilestoneKind; threshold: number | null }>;
+  members: MilestoneMapMember[];
+  /** More than 1000 members: only the first 1000 are shown. */
+  truncated: boolean;
+  reachedPerMilestone: number[];
+  /** Index = level (0..N). */
+  membersPerLevel: number[];
+}
+
+export const useMilestoneMap = (programId: string, batchId?: string) =>
+  useQuery({
+    queryKey: ['milestone-map', programId, batchId ?? ''],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`${wgBase(programId)}/milestone-map`, { params: batchId ? { batchId } : undefined });
+      return res.data as MilestoneMapData;
+    },
+    enabled: !!programId,
+    staleTime: 30_000,
+  });
+
+/** Admin / Super Admin: set how many milestones the program maps (disables or adds; never deletes). */
+export const useSetMilestoneCount = (programId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (count: number) => (await apiClient.put(`${wgBase(programId)}/milestones/count`, { count }) as any).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: weeklyGraphKey(programId) });
+      qc.invalidateQueries({ queryKey: ['weekly-graph-member-graph'] });
+      qc.invalidateQueries({ queryKey: ['milestone-map', programId] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+    },
+  });
+};

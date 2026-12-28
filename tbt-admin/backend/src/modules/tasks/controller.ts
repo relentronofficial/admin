@@ -29,20 +29,29 @@ export async function listTasksHandler(request: FastifyRequest, reply: FastifyRe
 
   // Hydrate raw SQL columns (timer_seconds, member_id) not in Prisma schema
   const taskIds = tasks.map((t) => t.id);
-  let rawRows: Array<{ id: string; timer_seconds: number | null; member_id: string | null; member_name: string | null }> = [];
+  let rawRows: Array<{
+    id: string; timer_seconds: number | null; member_id: string | null; member_name: string | null;
+    graph_milestone_id: string | null; graph_milestone_label: string | null;
+  }> = [];
   if (taskIds.length > 0) {
     rawRows = await request.server.prisma.$queryRawUnsafe<any[]>(`
       SELECT t.id, t.timer_seconds, t.member_id,
-             CONCAT(m.first_name, ' ', m.last_name) AS member_name
+             CONCAT(m.first_name, ' ', m.last_name) AS member_name,
+             t.graph_milestone_id::text AS graph_milestone_id, gm.label AS graph_milestone_label
       FROM tasks t
       LEFT JOIN members m ON m.id = t.member_id
+      LEFT JOIN graph_milestones gm ON gm.id = t.graph_milestone_id
       WHERE t.id = ANY($1::uuid[])
     `, taskIds);
   }
   const rawMap = new Map(rawRows.map((r) => [r.id, r]));
   const enriched = tasks.map((t) => {
     const raw = rawMap.get(t.id);
-    return { ...t, timerSeconds: raw?.timer_seconds ?? null, memberId: raw?.member_id ?? null, memberName: raw?.member_name ?? null };
+    return {
+      ...t, timerSeconds: raw?.timer_seconds ?? null, memberId: raw?.member_id ?? null, memberName: raw?.member_name ?? null,
+      // Weekly Graph milestone the task is mapped to (Tasks tab filters/group-by).
+      graphMilestoneId: raw?.graph_milestone_id ?? null, graphMilestoneLabel: raw?.graph_milestone_label ?? null,
+    };
   });
 
   return reply.send({ success: true, data: enriched, meta: { total, page: Number(page), limit: Number(limit) }, error: null });

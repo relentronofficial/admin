@@ -17,9 +17,20 @@ import {
   type GraphMilestoneRow,
   type GraphWeekRow,
 } from '../../lib/weeklyGraphConfig.js';
-import { backfillNewDefaultMilestones, ensureProgramGraphConfig, loadProgramGraphRows, loadProgramWeekSpanDays, scopeSql } from '../../lib/weeklyGraphConfigData.js';
+import { backfillNewDefaultMilestones, ensureProgramGraphConfig, loadGraphConfig, loadProgramGraphRows, loadProgramWeekSpanDays, scopeSql } from '../../lib/weeklyGraphConfigData.js';
 import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { loadMemberWeeklyGraph } from '../../lib/memberWeeklyGraph.js';
+import {
+  MAX_MAPPED_MILESTONES,
+  MAX_MAP_MEMBERS,
+  mapWithConcurrency,
+  memberCells,
+  milestoneLevel,
+  planMilestoneCount,
+  summarizeMap,
+  type MapMemberRow,
+  type MapMilestone,
+} from '../../lib/milestoneMap.js';
 
 type P = { programId: string };
 type PI = P & { id: string };
@@ -545,4 +556,93 @@ export async function deleteRecordHandler(req: FastifyRequest<{ Params: M & { re
   );
   void notifyWeeklyGraphChanged(req.server, { memberIds: [member.id] }, 'graph_record_deleted');
   return ok(reply, { records: await listRecords(req.server.prisma, member.id) });
+}
+
+// ── Milestone map (Tasks → Milestone Map) ────────────────────────────────────
+
+// PUT /api/weekly-graph/admin/programs/:programId/milestones/count { count }
+// Sets how many milestones the program maps. Never deletes: lowering disables
+// the trailing milestones (linked tasks + member records are kept), raising
+// re-enables disabled ones first, then adds "Milestone k" activity milestones.
+export async function setMilestoneCountHandler(req: FastifyRequest<{ Params: P }>, reply: FastifyReply) {
+  if (!(await requireEditor(req, reply))) return;
+  const program = await loadProgram(req, reply);
+  if (!program) return;
+  const count = (req.body as any)?.count;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_MAPPED_MILESTONES) {
+    return fail(reply, 400, `Number of milestones must be a whole number from 1 to ${MAX_MAPPED_MILESTONES}`);
+  }
+  const prisma = req.server.prisma;
+  await ensureProgramGraphConfig(prisma, program.id);
+  const plan = planMilestoneCount(await milestoneRows(prisma, program.id), count);
+  await prisma.$transaction(async (tx: any) => {
+    if (plan.disable.length) {
+      await tx.$executeRawUnsafe(
+        `UPDATE graph_milestones SET is_active = false, updated_at = NOW() WHERE id = ANY($2::uuid[]) AND ${scopeSql('program_id', 1)}`,
+        program.id, plan.disable,
+      );
+    }
+    if (plan.enable.length) {
+      await tx.$executeRawUnsafe(
+        `UPDATE graph_milestones SET is_active = true, updated_at = NOW() WHERE id = ANY($2::uuid[]) AND ${scopeSql('program_id', 1)}`,
+        program.id, plan.enable,
+      );
+    }
+    for (const label of plan.create) {
+      await tx.$executeRawUnsafe(
+        `INSERT INTO graph_milestones (program_id, label, kind, sort_order, is_active)
+         VALUES ($1::uuid, $2, 'activity', (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM graph_milestones WHERE ${scopeSql('program_id', 1)}), true)`,
+        program.id, label,
+      );
+    }
+  });
+  if (plan.disable.length || plan.enable.length || plan.create.length) changed(req, program.id, 'graph_milestone_count_changed');
+  return ok(reply, { count, ...plan, milestones: await milestoneRows(prisma, program.id) });
+}
+
+// GET /api/weekly-graph/admin/programs/:programId/milestone-map?batchId=
+// One row per active member of the program's batches (or the Default graph's
+// program-less batches): which milestones they reached and their level, from
+// the same graph the member sees (loadMemberWeeklyGraph). Read-only.
+export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Querystring: { batchId?: string } }>, reply: FastifyReply) {
+  if (!(await requireViewer(req, reply))) return;
+  const program = await loadProgram(req as any, reply);
+  if (!program) return;
+  const batchId = req.query?.batchId || null;
+  if (batchId && !UUID.test(batchId)) return fail(reply, 400, 'Invalid batch id');
+  const prisma = req.server.prisma;
+  if (program.id) await backfillNewDefaultMilestones(prisma, program.id).catch(() => {});
+
+  const config = await loadGraphConfig(prisma, program.id);
+  const milestones: MapMilestone[] = config.milestones.map((m) => ({ id: m.id, label: m.label, kind: m.kind, threshold: m.threshold ?? null }));
+
+  const members = await prisma.$queryRawUnsafe<Array<{
+    id: string; firstName: string | null; lastName: string | null; memberCode: string | null; batchId: string | null; batchName: string | null;
+  }>>(
+    `SELECT m.id::text, m.first_name AS "firstName", m.last_name AS "lastName", m.member_id AS "memberCode",
+            m.batch_id::text AS "batchId", b.name AS "batchName"
+     FROM members m JOIN batches b ON b.id = m.batch_id
+     WHERE m.status = 'active' AND ${scopeSql('b.program_id', 1)}
+       AND ($2::uuid IS NULL OR m.batch_id = $2::uuid)
+     ORDER BY m.first_name, m.last_name
+     LIMIT ${MAX_MAP_MEMBERS + 1}`,
+    program.id, batchId,
+  );
+  const truncated = members.length > MAX_MAP_MEMBERS;
+  const list = members.slice(0, MAX_MAP_MEMBERS);
+
+  const rows: MapMemberRow[] = await mapWithConcurrency(list, 6, async (m) => {
+    const graph = await loadMemberWeeklyGraph(prisma, m.id).catch(() => null);
+    const cells = memberCells(milestones, graph?.config.milestones);
+    return {
+      memberId: m.id,
+      name: [m.firstName, m.lastName].filter(Boolean).join(' ').trim() || m.memberCode || 'Member',
+      memberCode: m.memberCode, batchId: m.batchId, batchName: m.batchName,
+      level: milestoneLevel(cells),
+      reachedCount: cells.filter((c) => c.reached).length,
+      cells,
+    };
+  });
+
+  return ok(reply, { program, milestones, members: rows, truncated, ...summarizeMap(milestones.length, rows) });
 }

@@ -17,6 +17,7 @@ export async function listBatchesHandler(req: FastifyRequest, reply: FastifyRepl
     select: {
       id: true,
       name: true,
+      programId: true, // Tasks → Milestone Map batch filter
       description: true,
       isActive: true,
       xpPerDay: true,

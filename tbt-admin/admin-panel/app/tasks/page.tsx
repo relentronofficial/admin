@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import {
   Plus, Pencil, Trash2, X, Loader2, CheckSquare, Star, Clock, Zap, Search,
   ChevronDown, ChevronRight, BookOpen, Calendar, ListChecks, Save, GripVertical,
-  ClipboardList, Check, Eye, RefreshCw,
+  ClipboardList, Check, Eye, RefreshCw, Map as MapIcon, Filter,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
@@ -13,6 +13,8 @@ import {
   useReorderBatchTasks, useMigrateJsonTasks, useGetAllBatchTasks,
 } from "@/lib/hooks/useTasks";
 import { SubmissionsPanel } from "./SubmissionsPanel";
+import { MilestoneMapPanel } from "./MilestoneMapPanel";
+import { applyTaskFilters, groupTasks, taskMilestoneName, EMPTY_TASK_FILTERS, TASK_GROUP_BY_OPTIONS, type TaskFilters, type TaskGroupBy } from "./taskPivot";
 import {
   useListPrograms, useCreateProgram, useUpdateProgram, useDeleteProgram,
   useListBatches, useListBatchDays,
@@ -65,7 +67,7 @@ const emptyInlineTaskForm = () => ({
   isActive: true,
 });
 
-type Tab = "tasks" | "programs" | "batch-checklist" | "submissions" | "overview";
+type Tab = "tasks" | "programs" | "batch-checklist" | "submissions" | "overview" | "milestone-map";
 
 export default function TasksPage() {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
@@ -78,6 +80,9 @@ export default function TasksPage() {
   // ── Task Initiative state ─────────────────────────────────────────────────────
   const [programFilter, setProgramFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [taskFilters, setTaskFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS);
+  const [groupBy, setGroupBy] = useState<TaskGroupBy>("");
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<any | null>(null);
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
@@ -129,16 +134,27 @@ export default function TasksPage() {
   const reorderInlineTasks = useReorderBatchTasks();
   const migrateJson        = useMigrateJsonTasks();
 
-  const tasks: any[]    = tasksData?.data || tasksData || [];
+  const tasks: any[]    = useMemo(() => (tasksData as any)?.data || tasksData || [], [tasksData]);
   const programs: any[] = (programsData as any)?.data || programsData || [];
   const batches: any[]  = (batchesData as any)?.data  || batchesData  || [];
   const batchDays: any[] = (batchDaysData as any)?.data || batchDaysData || [];
   const checklistAllTasks: any[] = checklistAllTasksData ?? [];
   const members: any[] = (membersData as any)?.data || [];
 
-  const filteredTasks = tasks.filter(t =>
-    !search || t.title?.toLowerCase().includes(search.toLowerCase())
+  const filteredTasks = useMemo(() => applyTaskFilters(tasks, search, taskFilters), [tasks, search, taskFilters]);
+  const taskGroups = useMemo(() => groupTasks(filteredTasks, groupBy), [filteredTasks, groupBy]);
+  const milestoneOptions = useMemo(
+    () => Array.from(new Set(tasks.map(taskMilestoneName).filter((x): x is string => !!x))).sort((a, b) => a.localeCompare(b)),
+    [tasks],
   );
+  const proofOptions = useMemo(() => Array.from(new Set(tasks.map((t: any) => t.proofType).filter(Boolean))).sort() as string[], [tasks]);
+  const activeFilterCount = Object.values(taskFilters).filter(Boolean).length;
+  const setTaskFilter = <K extends keyof TaskFilters>(k: K, v: TaskFilters[K]) => setTaskFilters((f) => ({ ...f, [k]: v }));
+  const toggleGroup = (key: string) => setCollapsedGroups((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   // Reset local reorder state when batch changes or server data refreshes
   useEffect(() => {
@@ -461,7 +477,7 @@ export default function TasksPage() {
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[#2a2a2a] overflow-x-auto [&>*]:shrink-0">
-          {(["overview", "submissions", "tasks", "programs", "batch-checklist"] as Tab[]).map((tab) => (
+          {(["overview", "submissions", "tasks", "milestone-map", "programs", "batch-checklist"] as Tab[]).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -477,7 +493,9 @@ export default function TasksPage() {
               {tab === "batch-checklist" && <ListChecks size={14} />}
               {tab === "submissions"     && <ClipboardList size={14} />}
               {tab === "overview"        && <Eye size={14} />}
+              {tab === "milestone-map"   && <MapIcon size={14} />}
               {tab === "tasks"           ? "Tasks"
+               : tab === "milestone-map"   ? "Milestone Map"
                : tab === "programs"        ? "Programs"
                : tab === "batch-checklist" ? "Batch Checklist"
                : tab === "submissions"     ? "Submissions"
@@ -512,6 +530,64 @@ export default function TasksPage() {
               </div>
             </div>
 
+            {/* Pivot-style filters + group by */}
+            <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-3 flex flex-wrap items-end gap-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani self-center">
+                <Filter size={12} /> Filters{activeFilterCount > 0 && <span className="text-[#dc2626]">({activeFilterCount})</span>}
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Day</label>
+                <div className="flex items-center gap-1">
+                  <input type="number" min={1} value={taskFilters.dayFrom} onChange={e => setTaskFilter("dayFrom", e.target.value)} placeholder="From"
+                    className="w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
+                  <span className="text-[#555]">–</span>
+                  <input type="number" min={1} value={taskFilters.dayTo} onChange={e => setTaskFilter("dayTo", e.target.value)} placeholder="To"
+                    className="w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Proof</label>
+                <select value={taskFilters.proof} onChange={e => setTaskFilter("proof", e.target.value)}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  <option value="">All</option>
+                  {proofOptions.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Milestone</label>
+                <select value={taskFilters.milestone} onChange={e => setTaskFilter("milestone", e.target.value)}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626] max-w-[180px]">
+                  <option value="">All</option>
+                  <option value="__any">Any milestone</option>
+                  <option value="__none">No milestone</option>
+                  {milestoneOptions.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Assigned to</label>
+                <select value={taskFilters.assigned} onChange={e => setTaskFilter("assigned", e.target.value as TaskFilters["assigned"])}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  <option value="">Everyone</option>
+                  <option value="global">All members (global)</option>
+                  <option value="member">One member only</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Group by</label>
+                <select value={groupBy} onChange={e => { setGroupBy(e.target.value as TaskGroupBy); setCollapsedGroups(new Set()); }}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  {TASK_GROUP_BY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+              <div className="ml-auto flex items-center gap-3 self-center">
+                <span className="text-[12px] text-[#888]">{filteredTasks.length} of {tasks.length} tasks</span>
+                {(activeFilterCount > 0 || groupBy || search) && (
+                  <button onClick={() => { setTaskFilters(EMPTY_TASK_FILTERS); setGroupBy(""); setSearch(""); setCollapsedGroups(new Set()); }}
+                    className="text-[11px] text-[#dc2626] font-bold font-rajdhani uppercase tracking-widest hover:underline">Clear</button>
+                )}
+              </div>
+            </div>
+
             {programs.length === 0 && !programsLoading && (
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-5 py-4 flex items-center gap-3">
                 <BookOpen size={18} className="text-[#dc2626] shrink-0" />
@@ -542,8 +618,21 @@ export default function TasksPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredTasks.map((task, i) => (
-                      <tr key={task.id} className={cn("border-b border-[#1e1e1e] hover:bg-[#1f1f1f] transition-colors", i === filteredTasks.length - 1 && "border-b-0")}>
+                    {taskGroups.map((group) => (
+                      <Fragment key={group.key}>
+                      {groupBy && (
+                        <tr className="bg-[#141414] border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a]" onClick={() => toggleGroup(group.key)}>
+                          <td colSpan={8} className="px-5 py-2.5">
+                            <div className="flex items-center gap-2">
+                              {collapsedGroups.has(group.key) ? <ChevronRight size={14} className="text-[#666]" /> : <ChevronDown size={14} className="text-[#666]" />}
+                              <span className="text-[12px] font-bold font-rajdhani uppercase tracking-widest text-[#f0f0f0]">{group.label}</span>
+                              <span className="text-[11px] text-[#666]">· {group.tasks.length} task{group.tasks.length === 1 ? "" : "s"} · {group.points} pts</span>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {!collapsedGroups.has(group.key) && group.tasks.map((task: any) => (
+                      <tr key={task.id} className="border-b border-[#1e1e1e] hover:bg-[#1f1f1f] transition-colors">
                         <td className="px-5 py-3.5">
                           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#dc2626]/10 text-[#dc2626] text-[12px] font-bold font-rajdhani">{task.dayNumber}</span>
                         </td>
@@ -564,8 +653,8 @@ export default function TasksPage() {
                         </td>
                         <td className="px-5 py-3.5"><div className="flex items-center gap-1 text-[12px] text-[#888]"><Clock size={11} />{task.estimatedMinutes}m</div></td>
                         <td className="px-5 py-3.5">
-                          {task.isMilestone ? (
-                            <div className="flex items-center gap-1"><Star size={13} className="text-yellow-400 fill-yellow-400" /><span className="text-[11px] text-yellow-400 font-bold font-rajdhani uppercase">{task.milestoneLabel || "Milestone"}</span></div>
+                          {taskMilestoneName(task) ? (
+                            <div className="flex items-center gap-1"><Star size={13} className="text-yellow-400 fill-yellow-400" /><span className="text-[11px] text-yellow-400 font-bold font-rajdhani uppercase">{taskMilestoneName(task)}</span></div>
                           ) : <span className="text-[#444] text-[12px]">—</span>}
                         </td>
                         <td className="px-5 py-3.5">
@@ -575,6 +664,8 @@ export default function TasksPage() {
                           </div>
                         </td>
                       </tr>
+                      ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -582,6 +673,9 @@ export default function TasksPage() {
             </div>
           </>
         )}
+
+        {/* ── MILESTONE MAP TAB ─────────────────────────────────────────────────── */}
+        {activeTab === "milestone-map" && <MilestoneMapPanel programs={programs} batches={batches} />}
 
         {/* ── PROGRAMS TAB ──────────────────────────────────────────────────────── */}
         {activeTab === "programs" && (

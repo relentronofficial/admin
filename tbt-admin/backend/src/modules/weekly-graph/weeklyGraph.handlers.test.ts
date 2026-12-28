@@ -59,6 +59,23 @@ const sorted = <T extends { sortOrder: number; label: string }>(xs: T[]) => [...
 /** Answers exactly the statements the graph handlers issue. Unknown SQL fails loudly. */
 async function sql(text: string, ...a: any[]): Promise<any> {
   const q = text.replace(/\s+/g, ' ').trim();
+  // ── milestone map / milestone count ──
+  const toggle = q.match(/^UPDATE graph_milestones SET is_active = (true|false), updated_at = NOW\(\) WHERE id = ANY/);
+  if (toggle) {
+    for (const m of db.milestones) if (m.programId === a[0] && (a[1] as string[]).includes(m.id)) m.isActive = toggle[1] === 'true';
+    return 1;
+  }
+  if (q.startsWith("INSERT INTO graph_milestones (program_id, label, kind, sort_order, is_active) VALUES ($1::uuid, $2, 'activity'")) {
+    const order = Math.max(-1, ...db.milestones.filter((m) => m.programId === a[0]).map((m) => m.sortOrder)) + 1;
+    db.milestones.push({ id: uuid(), programId: a[0], label: a[1], kind: 'activity', sortOrder: order, isActive: true });
+    return 1;
+  }
+  if (q.startsWith('SELECT m.id::text, m.first_name') && q.includes("m.status = 'active'")) {
+    return db.members
+      .filter((m) => { const b = db.batches.find((x) => x.id === m.batchId); return !!b && b.programId === a[0] && (!a[1] || m.batchId === a[1]); })
+      .map((m) => ({ id: m.id, firstName: m.firstName, lastName: m.lastName, memberCode: `TBT-${m.id.slice(-3)}`, batchId: m.batchId,
+        batchName: db.batches.find((x) => x.id === m.batchId)!.name }));
+  }
   if (q.startsWith('SELECT id::text, name, duration_days')) return db.programs.filter((p) => p.id === a[0]);
   if (q.startsWith('SELECT duration_days AS "durationDays" FROM programs')) return db.programs.filter((p) => p.id === a[0]);
   if (q.startsWith('SELECT') && /FROM graph_weeks WHERE \(?program_id/.test(q)) return sorted(db.weeks.filter((w) => w.programId === a[0])).map(weekOut);
@@ -1066,5 +1083,77 @@ describe('activities: delete an activity that has submissions (archive)', () => 
     expect((await archive(TASK_ADS, 'clerk_mentor')).status).toBe(403);
     expect((await archive(TASK_ADS, 'clerk_mod')).status).toBe(403);
     expect(db.tasks.find((t) => t.id === TASK_ADS)!.deletedAt ?? null).toBeNull();
+  });
+});
+
+describe('milestone map (Tasks → Milestone Map)', () => {
+  const map = (params: any = P, query: any = {}, clerk = 'clerk_admin') => call(graph.milestoneMapHandler, { clerk, params, query });
+  const setCount = (count: any, clerk = 'clerk_admin') => call(graph.setMilestoneCountHandler, { clerk, params: P, body: { count } });
+
+  it('shows each member of the program with the milestones they reached and their level — same as their own graph', async () => {
+    await call(graph.initializeHandler, { params: P });
+    const c = await config();
+    const lakh = c.milestones.find((m: any) => m.label === '1 lakh');
+    await call(graph.upsertRecordHandler, { params: { memberId: OTHER_MEMBER }, body: { milestoneId: lakh.id, weekId: c.weeks[0].id } });
+    const res = await map();
+    expect(res.status).toBe(200);
+    const d = res.body.data;
+    expect(d.milestones.map((m: any) => m.label)).toEqual(['Ads', 'Website', 'Funnels', '1 lakh', '5 Lakhs', '1 crore']);
+    const priya = d.members.find((m: any) => m.memberId === MEMBER);
+    const ravi = d.members.find((m: any) => m.memberId === OTHER_MEMBER);
+    expect(d.members).toHaveLength(2); // only the program's batch, never the program-less one
+    expect(priya.level).toBe(1);
+    expect(priya.cells[0]).toEqual({ reached: true, reachedBy: 'activity' });
+    expect(ravi.level).toBe(4);
+    expect(ravi.cells[3]).toEqual({ reached: true, reachedBy: 'record' });
+    // Every cell agrees with the member's own graph.
+    for (const row of d.members) {
+      const own = (await memberGraph(row.memberId)).config.milestones.map((m: any) => m.reached);
+      expect(row.cells.map((x: any) => x.reached)).toEqual(own);
+    }
+    expect(d.reachedPerMilestone).toEqual([1, 0, 0, 1, 0, 0]);
+    expect(d.membersPerLevel).toEqual([0, 1, 0, 0, 1, 0, 0]);
+  });
+
+  it('filters by batch and refuses bad ids and unknown admins', async () => {
+    expect((await map(P, { batchId: NO_PROGRAM_BATCH })).body.data.members).toHaveLength(0);
+    expect((await map(P, { batchId: BATCH })).body.data.members).toHaveLength(2);
+    expect((await map(P, { batchId: 'x' })).status).toBe(400);
+    expect((await map({ programId: 'nope' })).status).toBe(400);
+    expect((await map(P, {}, 'clerk_nobody')).status).toBe(403);
+  });
+
+  it('the Default graph map lists members of program-less batches', async () => {
+    const d = (await map(DEF)).body.data;
+    expect(d.members.map((m: any) => m.memberId).sort()).toEqual([UNLINKED_MEMBER, UNLINKED_MEMBER_2].sort());
+  });
+
+  it('reading the map writes nothing', async () => {
+    await call(graph.initializeHandler, { params: P });
+    const before = structuredClone(db);
+    await map();
+    expect(db).toEqual(before);
+  });
+
+  it('setting the number of milestones disables / re-enables / adds — never deletes — and the member graph follows', async () => {
+    await call(graph.initializeHandler, { params: P });
+    const total = db.milestones.length;
+    expect((await setCount(2)).status).toBe(200);
+    expect((await memberGraph()).config.milestones.map((m: any) => m.label)).toEqual(['Ads', 'Website']);
+    expect(db.milestones).toHaveLength(total);
+    expect((await map()).body.data.milestones).toHaveLength(2);
+    await setCount(8);
+    expect((await memberGraph()).config.milestones.map((m: any) => m.label))
+      .toEqual(['Ads', 'Website', 'Funnels', '1 lakh', '5 Lakhs', '1 crore', 'Milestone 1', 'Milestone 2']);
+    // The task linked to "Ads" stays linked throughout.
+    expect(db.tasks.find((t) => t.id === TASK_ADS)!.milestoneId).toBe(db.milestones.find((m) => m.label === 'Ads')!.id);
+  });
+
+  it('only Admin / Super Admin may change the count, within 1–20', async () => {
+    expect((await setCount(3, 'clerk_mentor')).status).toBe(403);
+    expect((await setCount(0)).status).toBe(400);
+    expect((await setCount(21)).status).toBe(400);
+    expect((await setCount('3')).status).toBe(400);
+    expect((await setCount(3, 'clerk_super')).status).toBe(200);
   });
 });
