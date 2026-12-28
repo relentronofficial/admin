@@ -38,6 +38,8 @@ interface Store {
     isMilestone: boolean; milestoneLabel: string | null; deletedAt?: Date | null }>;
   submissions: Array<{ taskId: string; memberId: string; dayNumber: number; status: string }>;
   records: Array<{ id: string; memberId: string; milestoneId: string; weekId: string | null; note: string | null; recordedBy: string; recordedAt: Date }>;
+  /** member_milestone_progress: Milestone Map "In progress" marks. */
+  progress: Array<{ memberId: string; milestoneId: string; updatedBy: string }>;
   members: Array<{ id: string; firstName: string; lastName: string; batchId: string | null }>;
   batches: Array<{ id: string; name: string; programId: string | null }>;
   /** member_revenue_reports: the member's own weekly figure ("Your Revenue Stats"), per IST ISO week. */
@@ -198,6 +200,27 @@ async function sql(text: string, ...a: any[]): Promise<any> {
         programId: p?.id ?? null, programName: p?.name ?? null };
     });
   }
+  // ── Milestone Map status dropdown ──
+  if (q.startsWith('INSERT INTO member_graph_milestone_records') && q.includes('DO NOTHING')) {
+    if (!db.records.some((r) => r.memberId === a[0] && r.milestoneId === a[1])) {
+      db.records.push({ id: uuid(), memberId: a[0], milestoneId: a[1], weekId: null, note: null, recordedBy: a[2], recordedAt: new Date() });
+    }
+    return 1;
+  }
+  if (q.startsWith('DELETE FROM member_graph_milestone_records WHERE member_id = $1::uuid AND milestone_id = $2::uuid')) {
+    db.records = db.records.filter((r) => !(r.memberId === a[0] && r.milestoneId === a[1])); return 1;
+  }
+  if (q.startsWith('INSERT INTO member_milestone_progress')) {
+    const e = db.progress.find((r) => r.memberId === a[0] && r.milestoneId === a[1]);
+    if (e) e.updatedBy = a[2]; else db.progress.push({ memberId: a[0], milestoneId: a[1], updatedBy: a[2] });
+    return 1;
+  }
+  if (q.startsWith('DELETE FROM member_milestone_progress')) {
+    db.progress = db.progress.filter((r) => !(r.memberId === a[0] && r.milestoneId === a[1])); return 1;
+  }
+  if (q.startsWith('SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId" FROM member_milestone_progress')) {
+    return db.progress.filter((r) => (a[0] as string[]).includes(r.memberId)).map((r) => ({ memberId: r.memberId, milestoneId: r.milestoneId }));
+  }
   if (q.startsWith('INSERT INTO member_graph_milestone_records')) {
     const existing = db.records.find((r) => r.memberId === a[0] && r.milestoneId === a[1]);
     if (existing) Object.assign(existing, { weekId: a[2], note: a[3], recordedBy: a[4] });
@@ -328,6 +351,7 @@ beforeEach(() => {
     ],
     submissions: [{ taskId: TASK_ADS, memberId: MEMBER, dayNumber: 2, status: 'approved' }],
     records: [],
+    progress: [],
     members: [
       { id: MEMBER, firstName: 'Priya', lastName: 'K', batchId: BATCH },
       { id: OTHER_MEMBER, firstName: 'Ravi', lastName: 'S', batchId: BATCH },
@@ -1103,9 +1127,9 @@ describe('milestone map (Tasks → Milestone Map)', () => {
     const ravi = d.members.find((m: any) => m.memberId === OTHER_MEMBER);
     expect(d.members).toHaveLength(2); // only the program's batch, never the program-less one
     expect(priya.level).toBe(1);
-    expect(priya.cells[0]).toEqual({ reached: true, reachedBy: 'activity' });
+    expect(priya.cells[0]).toEqual({ reached: true, reachedBy: 'activity', status: 'completed' });
     expect(ravi.level).toBe(4);
-    expect(ravi.cells[3]).toEqual({ reached: true, reachedBy: 'record' });
+    expect(ravi.cells[3]).toEqual({ reached: true, reachedBy: 'record', status: 'completed' });
     // Every cell agrees with the member's own graph.
     for (const row of d.members) {
       const own = (await memberGraph(row.memberId)).config.milestones.map((m: any) => m.reached);
@@ -1155,5 +1179,70 @@ describe('milestone map (Tasks → Milestone Map)', () => {
     expect((await setCount(21)).status).toBe(400);
     expect((await setCount('3')).status).toBe(400);
     expect((await setCount(3, 'clerk_super')).status).toBe(200);
+  });
+
+  describe('status dropdown', () => {
+    const setStatus = (memberId: string, milestoneId: string, status: any, clerk = 'clerk_admin') =>
+      call(graph.setMemberMilestoneStatusHandler, { clerk, params: { memberId, milestoneId }, body: { status } });
+    const msId = (label: string) => db.milestones.find((m) => m.programId === PROGRAM && m.label === label)!.id;
+    const cellOf = async (memberId: string, label: string) => {
+      const d = (await map()).body.data;
+      return d.members.find((m: any) => m.memberId === memberId).cells[d.milestones.findIndex((m: any) => m.label === label)];
+    };
+
+    it('In progress shows on the map only; Completed reaches it on the member graph too; Not started clears both', async () => {
+      await call(graph.initializeHandler, { params: P });
+      const web = msId('Website');
+      const r1 = await setStatus(OTHER_MEMBER, web, 'in_progress');
+      expect(r1.status).toBe(200);
+      expect(r1.body.data.cell).toEqual({ reached: false, reachedBy: null, status: 'in_progress' });
+      expect(await cellOf(OTHER_MEMBER, 'Website')).toMatchObject({ status: 'in_progress', reached: false });
+      expect((await memberGraph(OTHER_MEMBER)).config.milestones.find((m: any) => m.label === 'Website').reached).toBe(false);
+      const d = (await map()).body.data;
+      expect(d.inProgressPerMilestone[1]).toBe(1);
+
+      expect((await setStatus(OTHER_MEMBER, web, 'completed')).body.data.cell).toEqual({ reached: true, reachedBy: 'record', status: 'completed' });
+      expect(db.progress).toHaveLength(0);
+      expect((await memberGraph(OTHER_MEMBER)).config.milestones.find((m: any) => m.label === 'Website').reached).toBe(true);
+      expect((await map()).body.data.members.find((m: any) => m.memberId === OTHER_MEMBER).level).toBe(2);
+
+      expect((await setStatus(OTHER_MEMBER, web, 'not_started')).body.data.cell.status).toBe('not_started');
+      expect(db.records.filter((r) => r.memberId === OTHER_MEMBER)).toHaveLength(0);
+      expect(db.progress).toHaveLength(0);
+      // Only this member was touched.
+      expect(await cellOf(MEMBER, 'Website')).toMatchObject({ status: 'not_started' });
+    });
+
+    it('Completed keeps an existing record (its week and note)', async () => {
+      await call(graph.initializeHandler, { params: P });
+      const c = await config();
+      await call(graph.upsertRecordHandler, { params: { memberId: OTHER_MEMBER }, body: { milestoneId: msId('Funnels'), weekId: c.weeks[1].id, note: 'verified' } });
+      await setStatus(OTHER_MEMBER, msId('Funnels'), 'completed');
+      expect(db.records).toEqual([expect.objectContaining({ memberId: OTHER_MEMBER, weekId: c.weeks[1].id, note: 'verified' })]);
+    });
+
+    it('a milestone reached by an approved task stays Completed', async () => {
+      await call(graph.initializeHandler, { params: P });
+      const res = await setStatus(MEMBER, msId('Ads'), 'not_started');
+      expect(res.status).toBe(409);
+      expect(await cellOf(MEMBER, 'Ads')).toMatchObject({ status: 'completed', reachedBy: 'activity' });
+      expect((await setStatus(MEMBER, msId('Ads'), 'completed')).status).toBe(200);
+      expect(db.records).toHaveLength(0);
+    });
+
+    it('refuses bad input, other graphs\' milestones, disabled milestones and roles that cannot record', async () => {
+      await call(graph.initializeHandler, { params: P });
+      await call(graph.initializeHandler, { params: DEF });
+      const web = msId('Website');
+      expect((await setStatus(OTHER_MEMBER, web, 'done')).status).toBe(400);
+      expect((await setStatus(OTHER_MEMBER, 'x', 'completed')).status).toBe(400);
+      const defMs = db.milestones.find((m) => m.programId === null)!.id;
+      expect((await setStatus(OTHER_MEMBER, defMs, 'completed')).status).toBe(400);
+      await setCount(1);
+      expect((await setStatus(OTHER_MEMBER, web, 'completed')).status).toBe(400);
+      await setCount(6);
+      expect((await setStatus(OTHER_MEMBER, web, 'in_progress', 'clerk_mod')).status).toBe(403);
+      expect((await setStatus(OTHER_MEMBER, web, 'in_progress', 'clerk_mentor')).status).toBe(200);
+    });
   });
 });

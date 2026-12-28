@@ -3695,7 +3695,8 @@ export const useUpdatePlanDuration = () => {
 // Reuses the Weekly Graph milestones: a member reaches one exactly as their own
 // graph shows it (approved linked task, reported revenue or admin record).
 
-export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null }
+export type MilestoneMapStatus = 'completed' | 'in_progress' | 'not_started';
+export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null; status: MilestoneMapStatus }
 export interface MilestoneMapMember {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
   /** Highest milestone position reached (1-based); 0 = none. */
@@ -3708,6 +3709,7 @@ export interface MilestoneMapData {
   /** More than 1000 members: only the first 1000 are shown. */
   truncated: boolean;
   reachedPerMilestone: number[];
+  inProgressPerMilestone: number[];
   /** Index = level (0..N). */
   membersPerLevel: number[];
 }
@@ -3733,6 +3735,25 @@ export const useSetMilestoneCount = (programId: string) => {
       qc.invalidateQueries({ queryKey: ['weekly-graph-member-graph'] });
       qc.invalidateQueries({ queryKey: ['milestone-map', programId] });
       qc.invalidateQueries({ queryKey: ['tasks'] });
+    },
+  });
+};
+
+/**
+ * Admin / Super Admin / Mentor: set one member's status for one milestone on the
+ * Milestone Map. Completed saves an admin record (the member's graph shows it);
+ * a milestone reached by an approved task or reported revenue stays Completed (409).
+ */
+export const useSetMemberMilestoneStatus = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { memberId: string; milestoneId: string; status: MilestoneMapStatus }) =>
+      (await apiClient.put(`/api/weekly-graph/admin/members/${v.memberId}/milestones/${v.milestoneId}/status`, { status: v.status }) as any)
+        .data as { memberId: string; milestoneId: string; cell: MilestoneMapCell },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['milestone-map'] });
+      qc.invalidateQueries({ queryKey: ['weekly-graph-member-graph'] });
+      qc.invalidateQueries({ queryKey: ['weekly-graph-records'] });
     },
   });
 };
