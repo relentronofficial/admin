@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapWithConcurrency, memberCells, milestoneLevel, planMilestoneCount, summarizeMap, type MapMilestone } from './milestoneMap.js';
+import { mapWithConcurrency, memberCells, milestoneLevel, planCellStatus, planMilestoneCount, summarizeMap, type MapCell, type MapMilestone } from './milestoneMap.js';
 
 const M: MapMilestone[] = [
   { id: 'a', label: 'Ads', kind: 'activity', threshold: null },
@@ -12,30 +12,43 @@ const st = (id: string | null, label: string, reached: boolean, reachedBy: any =
 describe('memberCells', () => {
   it('matches by id, keeps milestone order and fills missing as not reached', () => {
     const cells = memberCells(M, [st('c', '1 lakh', true, 'revenue'), st('a', 'Ads', true)]);
-    expect(cells).toEqual([{ reached: true, reachedBy: 'activity' }, { reached: false, reachedBy: null }, { reached: true, reachedBy: 'revenue' }]);
+    expect(cells).toEqual([
+      { reached: true, reachedBy: 'activity', status: 'completed' },
+      { reached: false, reachedBy: null, status: 'not_started' },
+      { reached: true, reachedBy: 'revenue', status: 'completed' },
+    ]);
   });
   it('matches built-in defaults (id null) by label', () => {
     expect(memberCells([{ id: null, label: 'Ads', kind: 'activity', threshold: null }], [st(null, 'ads', true)])[0].reached).toBe(true);
   });
   it('no graph → nothing reached', () => {
-    expect(memberCells(M, null).every((c) => !c.reached)).toBe(true);
+    expect(memberCells(M, null).every((c) => !c.reached && c.status === 'not_started')).toBe(true);
+  });
+  it('shows In progress only while the milestone is not reached', () => {
+    const cells = memberCells(M, [st('a', 'Ads', true)], new Set(['a', 'b']));
+    expect(cells.map((c) => c.status)).toEqual(['completed', 'in_progress', 'not_started']);
   });
 });
 
 describe('milestoneLevel', () => {
   it('is the highest reached position, 0 when none', () => {
-    expect(milestoneLevel([{ reached: true, reachedBy: 'activity' }, { reached: false, reachedBy: null }, { reached: true, reachedBy: 'record' }])).toBe(3);
-    expect(milestoneLevel([{ reached: true, reachedBy: 'activity' }, { reached: false, reachedBy: null }])).toBe(1);
-    expect(milestoneLevel([{ reached: false, reachedBy: null }])).toBe(0);
+    const y = (by: any): MapCell => ({ reached: true, reachedBy: by, status: 'completed' });
+    const n: MapCell = { reached: false, reachedBy: null, status: 'in_progress' };
+    expect(milestoneLevel([y('activity'), n, y('record')])).toBe(3);
+    expect(milestoneLevel([y('activity'), n])).toBe(1);
+    expect(milestoneLevel([n])).toBe(0);
     expect(milestoneLevel([])).toBe(0);
   });
 });
 
 describe('summarizeMap', () => {
   it('counts members per milestone and per level', () => {
-    const y = { reached: true, reachedBy: 'activity' as const }, n = { reached: false, reachedBy: null };
-    const s = summarizeMap(2, [{ cells: [y, n], level: 1 }, { cells: [y, y], level: 2 }, { cells: [n, n], level: 0 }]);
+    const y: MapCell = { reached: true, reachedBy: 'activity', status: 'completed' };
+    const n: MapCell = { reached: false, reachedBy: null, status: 'not_started' };
+    const p: MapCell = { reached: false, reachedBy: null, status: 'in_progress' };
+    const s = summarizeMap(2, [{ cells: [y, p], level: 1 }, { cells: [y, y], level: 2 }, { cells: [n, n], level: 0 }]);
     expect(s.reachedPerMilestone).toEqual([2, 1]);
+    expect(s.inProgressPerMilestone).toEqual([0, 1]);
     expect(s.membersPerLevel).toEqual([1, 1, 1]);
   });
 });
@@ -74,5 +87,25 @@ describe('mapWithConcurrency', () => {
   });
   it('handles an empty list', async () => {
     expect(await mapWithConcurrency([], 4, async (x) => x)).toEqual([]);
+  });
+});
+
+describe('planCellStatus', () => {
+  const none = { reached: false, reachedBy: null };
+  const rec = { reached: true, reachedBy: 'record' as const };
+  it('Completed adds an admin record and clears In progress', () => {
+    expect(planCellStatus(none, 'completed')).toEqual({ ok: true, record: 'add', progress: 'clear' });
+  });
+  it('In progress / Not started remove an admin record', () => {
+    expect(planCellStatus(rec, 'in_progress')).toEqual({ ok: true, record: 'remove', progress: 'set' });
+    expect(planCellStatus(rec, 'not_started')).toEqual({ ok: true, record: 'remove', progress: 'clear' });
+    expect(planCellStatus(none, 'not_started')).toEqual({ ok: true, record: 'remove', progress: 'clear' });
+  });
+  it('never undoes a milestone reached by an approved task or reported revenue', () => {
+    for (const by of ['activity', 'revenue'] as const) {
+      expect(planCellStatus({ reached: true, reachedBy: by }, 'not_started').ok).toBe(false);
+      expect(planCellStatus({ reached: true, reachedBy: by }, 'in_progress').ok).toBe(false);
+      expect(planCellStatus({ reached: true, reachedBy: by }, 'completed')).toEqual({ ok: true, record: 'keep', progress: 'clear' });
+    }
   });
 });

@@ -21,12 +21,15 @@ import { backfillNewDefaultMilestones, ensureProgramGraphConfig, loadGraphConfig
 import { notifyWeeklyGraphChanged } from '../../lib/weeklyGraphNotify.js';
 import { loadMemberWeeklyGraph } from '../../lib/memberWeeklyGraph.js';
 import {
+  MAP_STATUSES,
   MAX_MAPPED_MILESTONES,
   MAX_MAP_MEMBERS,
   mapWithConcurrency,
   memberCells,
   milestoneLevel,
+  planCellStatus,
   planMilestoneCount,
+  type MapStatus,
   summarizeMap,
   type MapMemberRow,
   type MapMilestone,
@@ -631,9 +634,23 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   const truncated = members.length > MAX_MAP_MEMBERS;
   const list = members.slice(0, MAX_MAP_MEMBERS);
 
+  // Admin/mentor "In progress" marks for these members (one read).
+  const progressRows = list.length
+    ? await prisma.$queryRawUnsafe<Array<{ memberId: string; milestoneId: string }>>(
+        `SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId"
+         FROM member_milestone_progress WHERE member_id = ANY($1::uuid[])`,
+        list.map((m) => m.id),
+      ).catch(() => [])
+    : [];
+  const inProgress = new Map<string, Set<string>>();
+  for (const r of progressRows) {
+    if (!inProgress.has(r.memberId)) inProgress.set(r.memberId, new Set());
+    inProgress.get(r.memberId)!.add(r.milestoneId);
+  }
+
   const rows: MapMemberRow[] = await mapWithConcurrency(list, 6, async (m) => {
     const graph = await loadMemberWeeklyGraph(prisma, m.id).catch(() => null);
-    const cells = memberCells(milestones, graph?.config.milestones);
+    const cells = memberCells(milestones, graph?.config.milestones, inProgress.get(m.id));
     return {
       memberId: m.id,
       name: [m.firstName, m.lastName].filter(Boolean).join(' ').trim() || m.memberCode || 'Member',
@@ -645,4 +662,75 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   });
 
   return ok(reply, { program, milestones, members: rows, truncated, ...summarizeMap(milestones.length, rows) });
+}
+
+// PUT /api/weekly-graph/admin/members/:memberId/milestones/:milestoneId/status { status }
+// Milestone Map dropdown. Completed = an admin/mentor record (the member's own
+// graph shows it too); In progress = a member_milestone_progress mark; Not
+// started = neither. A milestone reached by an approved task or reported
+// revenue stays Completed (409). Returns the cell as the map shows it.
+export async function setMemberMilestoneStatusHandler(
+  req: FastifyRequest<{ Params: M & { milestoneId: string } }>, reply: FastifyReply,
+) {
+  const acting = await requireRecorder(req, reply);
+  if (!acting) return;
+  const status = (req.body as { status?: unknown } | undefined)?.status;
+  if (typeof status !== 'string' || !MAP_STATUSES.includes(status as MapStatus)) {
+    return fail(reply, 400, 'Status must be completed, in_progress or not_started');
+  }
+  const milestoneId = req.params.milestoneId;
+  if (!UUID.test(milestoneId)) return fail(reply, 400, 'Invalid milestone id');
+  const member = await memberProgram(req, reply);
+  if (!member) return;
+  const prisma = req.server.prisma;
+  const scope = member.programId ?? null;
+  await ensureProgramGraphConfig(prisma, scope);
+  const rows = await loadProgramGraphRows(prisma, scope);
+  if (!rows.milestones.some((m) => m.id === milestoneId && m.isActive)) {
+    return fail(reply, 400, "That milestone is not in this member's graph");
+  }
+
+  const graph = await loadMemberWeeklyGraph(prisma, member.id).catch(() => null);
+  const current = graph?.config.milestones.find((m) => m.id === milestoneId);
+  const plan = planCellStatus({ reached: !!current?.reached, reachedBy: current?.reached ? current.reachedBy : null }, status as MapStatus);
+  if (!plan.ok) return fail(reply, 409, plan.error);
+
+  const by = acting.fullName ?? acting.id;
+  await prisma.$transaction(async (tx: any) => {
+    if (plan.record === 'add') {
+      await tx.$executeRawUnsafe(
+        `INSERT INTO member_graph_milestone_records (member_id, milestone_id, week_id, note, recorded_by)
+         VALUES ($1::uuid, $2::uuid, NULL, NULL, $3)
+         ON CONFLICT (member_id, milestone_id) DO NOTHING`,
+        member.id, milestoneId, by,
+      );
+    } else if (plan.record === 'remove') {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM member_graph_milestone_records WHERE member_id = $1::uuid AND milestone_id = $2::uuid`,
+        member.id, milestoneId,
+      );
+    }
+    if (plan.progress === 'set') {
+      await tx.$executeRawUnsafe(
+        `INSERT INTO member_milestone_progress (member_id, milestone_id, updated_by)
+         VALUES ($1::uuid, $2::uuid, $3)
+         ON CONFLICT (member_id, milestone_id) DO UPDATE SET updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        member.id, milestoneId, by,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM member_milestone_progress WHERE member_id = $1::uuid AND milestone_id = $2::uuid`,
+        member.id, milestoneId,
+      );
+    }
+  });
+  if (plan.record !== 'keep') void notifyWeeklyGraphChanged(req.server, { memberIds: [member.id] }, 'graph_record_saved');
+
+  const after = await loadMemberWeeklyGraph(prisma, member.id).catch(() => null);
+  const ms = after?.config.milestones.find((m) => m.id === milestoneId);
+  const reached = !!ms?.reached;
+  return ok(reply, {
+    memberId: member.id, milestoneId,
+    cell: { reached, reachedBy: reached ? ms!.reachedBy : null, status: reached ? 'completed' : plan.progress === 'set' ? 'in_progress' : 'not_started' },
+  });
 }

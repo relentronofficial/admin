@@ -5,7 +5,10 @@
 import type { GraphMilestoneStatus } from './weeklyGraphLogic.js';
 
 export interface MapMilestone { id: string | null; label: string; kind: 'activity' | 'revenue'; threshold: number | null }
-export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy'] }
+/** completed = reached (as the member's graph shows it); in_progress = admin/mentor-set; else not_started. */
+export type MapStatus = 'completed' | 'in_progress' | 'not_started';
+export const MAP_STATUSES: MapStatus[] = ['completed', 'in_progress', 'not_started'];
+export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy']; status: MapStatus }
 export interface MapMemberRow {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
   /** Highest milestone position reached (1-based); 0 = none reached. */
@@ -17,13 +20,47 @@ export interface MapMemberRow {
 export const MAX_MAP_MEMBERS = 1000;
 export const MAX_MAPPED_MILESTONES = 20;
 
-/** The cells for one member, in the order of `milestones` (matched by id, else label). */
-export function memberCells(milestones: MapMilestone[], statuses: GraphMilestoneStatus[] | null | undefined): MapCell[] {
+/**
+ * The cells for one member, in the order of `milestones` (matched by id, else label).
+ * `inProgressIds`: milestone ids an admin/mentor marked In progress for this
+ * member (member_milestone_progress) — only shown while the milestone is not reached.
+ */
+export function memberCells(
+  milestones: MapMilestone[],
+  statuses: GraphMilestoneStatus[] | null | undefined,
+  inProgressIds?: ReadonlySet<string>,
+): MapCell[] {
   const list = statuses ?? [];
   return milestones.map((m) => {
     const s = list.find((x) => (m.id && x.id ? x.id === m.id : x.label.trim().toLowerCase() === m.label.trim().toLowerCase()));
-    return { reached: !!s?.reached, reachedBy: s?.reached ? s.reachedBy : null };
+    const reached = !!s?.reached;
+    const status: MapStatus = reached ? 'completed' : m.id && inProgressIds?.has(m.id) ? 'in_progress' : 'not_started';
+    return { reached, reachedBy: reached ? s!.reachedBy : null, status };
   });
+}
+
+/**
+ * What setting one map cell to `target` writes. Completed = an admin/mentor
+ * record (member_graph_milestone_records, so the member's own graph shows it
+ * too); In progress = a member_milestone_progress row; Not started = neither.
+ * A milestone reached by an approved task or reported revenue is not the
+ * admin's record to undo here — it can only stay Completed.
+ */
+export function planCellStatus(
+  current: Pick<MapCell, 'reached' | 'reachedBy'>,
+  target: MapStatus,
+): { ok: true; record: 'add' | 'remove' | 'keep'; progress: 'set' | 'clear' } | { ok: false; error: string } {
+  const lockedBy = current.reached && current.reachedBy !== 'record' ? current.reachedBy : null;
+  if (lockedBy && target !== 'completed') {
+    return {
+      ok: false,
+      error: lockedBy === 'revenue'
+        ? "This milestone was reached from the member's reported revenue, so it stays Completed."
+        : 'This milestone was reached by an approved task, so it stays Completed. Change the task review to undo it.',
+    };
+  }
+  if (target === 'completed') return { ok: true, record: lockedBy ? 'keep' : 'add', progress: 'clear' };
+  return { ok: true, record: 'remove', progress: target === 'in_progress' ? 'set' : 'clear' };
 }
 
 /** Level = the highest milestone position reached (1-based); 0 when none. */
@@ -35,8 +72,9 @@ export function milestoneLevel(cells: MapCell[]): number {
 /** How many members reached each milestone, and how many sit at each level (0..N). */
 export function summarizeMap(milestoneCount: number, rows: Array<{ cells: MapCell[]; level: number }>) {
   const reachedPerMilestone = Array.from({ length: milestoneCount }, (_, i) => rows.filter((r) => r.cells[i]?.reached).length);
+  const inProgressPerMilestone = Array.from({ length: milestoneCount }, (_, i) => rows.filter((r) => r.cells[i]?.status === 'in_progress').length);
   const membersPerLevel = Array.from({ length: milestoneCount + 1 }, (_, lvl) => rows.filter((r) => r.level === lvl).length);
-  return { reachedPerMilestone, membersPerLevel };
+  return { reachedPerMilestone, inProgressPerMilestone, membersPerLevel };
 }
 
 /**

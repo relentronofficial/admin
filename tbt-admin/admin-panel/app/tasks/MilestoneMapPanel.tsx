@@ -1,18 +1,24 @@
 "use client";
 
 // Tasks → Milestone Map: one row per member, one column per Weekly Graph
-// milestone of the program. A cell is filled when the member reached that
-// milestone exactly as their own graph shows it (approved linked task, reported
-// revenue, or an admin/mentor record). Level = highest milestone reached.
+// milestone of the program. Each cell is a status — Completed, In progress or
+// Not started — that Admin / Super Admin / Mentor change from a dropdown.
+// Completed means the member reached it exactly as their own graph shows it
+// (approved linked task, reported revenue, or an admin/mentor record — choosing
+// Completed saves such a record). A milestone reached by a task or revenue is
+// locked at Completed. Level = highest milestone completed.
 // Admin / Super Admin can set how many milestones the program maps; the server
 // disables or adds milestones and never deletes one.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, Loader2, Search, Map as MapIcon, Save, Check, Trophy } from "lucide-react";
+import { ChevronDown, Loader2, Search, Map as MapIcon, Save, Trophy, CheckCircle2, Clock, Circle, Lock } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
-import { useMilestoneMap, useSetMilestoneCount, type MilestoneMapCell } from "@/lib/hooks/useTbt";
+import {
+  useMilestoneMap, useSetMilestoneCount, useSetMemberMilestoneStatus,
+  type MilestoneMapCell, type MilestoneMapStatus,
+} from "@/lib/hooks/useTbt";
 
 const DEFAULT_SCOPE = "default";
 const MAX_COUNT = 20;
@@ -24,19 +30,64 @@ const REACHED_BY: Record<string, string> = {
   record: "Recorded by admin / mentor",
 };
 
-const selectCls =
-  "bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer";
+const STATUS: Record<MilestoneMapStatus, { label: string; Icon: typeof Circle; cls: string }> = {
+  completed: { label: "Completed", Icon: CheckCircle2, cls: "bg-[#16a34a]/15 border-[#16a34a]/50 text-[#22c55e]" },
+  in_progress: { label: "In progress", Icon: Clock, cls: "bg-[#f59e0b]/10 border-[#f59e0b]/50 text-[#fbbf24]" },
+  not_started: { label: "Not started", Icon: Circle, cls: "bg-[#141414] border-[#2a2a2a] text-[#777]" },
+};
+const STATUS_ORDER: MilestoneMapStatus[] = ["completed", "in_progress", "not_started"];
 
-function Cell({ cell, label }: { cell: MilestoneMapCell; label: string }) {
+/** A selectable filter badge (program / batch). */
+function Badge({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <div
-      title={cell.reached ? `${label}: reached (${REACHED_BY[cell.reachedBy ?? ""] ?? "reached"})` : `${label}: not reached`}
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
       className={cn(
-        "mx-auto w-7 h-7 rounded-md flex items-center justify-center",
-        cell.reached ? "bg-[#16a34a]/20 border border-[#16a34a]/60" : "bg-[#141414] border border-[#262626]",
+        "shrink-0 h-8 px-3 rounded-full border text-[12px] font-semibold transition-all whitespace-nowrap",
+        active ? "border-[#dc2626] bg-[#dc2626]/15 text-[#f0f0f0]" : "border-[#2a2a2a] bg-[#181818] text-[#a0a0a0] hover:border-[#444] hover:text-[#f0f0f0]",
       )}
     >
-      {cell.reached && <Check size={14} className="text-[#22c55e]" strokeWidth={3} />}
+      {children}
+    </button>
+  );
+}
+
+/** One member × milestone status: a coloured dropdown, or a locked pill when reached by a task / revenue. */
+function StatusCell({
+  cell, label, saving, onChange,
+}: { cell: MilestoneMapCell; label: string; saving: boolean; onChange: (s: MilestoneMapStatus) => void }) {
+  const st = STATUS[cell.status];
+  const locked = cell.reached && cell.reachedBy !== "record";
+  if (locked) {
+    return (
+      <div
+        title={`${label}: Completed (${REACHED_BY[cell.reachedBy ?? ""] ?? "reached"}) — set by the member's progress, not editable here`}
+        className={cn("mx-auto w-[124px] h-8 rounded-full border flex items-center justify-center gap-1.5 text-[11px] font-bold", st.cls)}
+      >
+        <st.Icon size={13} /> {st.label} <Lock size={10} className="opacity-60" />
+      </div>
+    );
+  }
+  return (
+    <div className={cn("relative mx-auto w-[124px] h-8 rounded-full border flex items-center", st.cls, saving && "opacity-60")}>
+      <span className="pointer-events-none absolute left-2.5 flex items-center">
+        {saving ? <Loader2 size={13} className="animate-spin" /> : <st.Icon size={13} />}
+      </span>
+      <select
+        value={cell.status}
+        disabled={saving}
+        onChange={(e) => onChange(e.target.value as MilestoneMapStatus)}
+        aria-label={`${label} status`}
+        title={cell.status === "completed" ? `${label}: Completed (${REACHED_BY.record})` : `${label}: ${st.label}`}
+        className="w-full h-full bg-transparent appearance-none cursor-pointer outline-none pl-7 pr-6 text-[11px] font-bold rounded-full focus:ring-1 focus:ring-[#dc2626] disabled:cursor-wait"
+      >
+        {STATUS_ORDER.map((s) => (
+          <option key={s} value={s} className="bg-[#1a1a1a] text-[#f0f0f0]">{STATUS[s].label}</option>
+        ))}
+      </select>
+      <ChevronDown size={11} className="pointer-events-none absolute right-2.5" />
     </div>
   );
 }
@@ -55,6 +106,22 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
 
   const { data, isLoading, isError, error, isFetching } = useMilestoneMap(programId, batchId || undefined);
   const setCount = useSetMilestoneCount(programId);
+  const setStatus = useSetMemberMilestoneStatus();
+  const [savingCell, setSavingCell] = useState<string | null>(null);
+
+  async function changeStatus(memberId: string, milestoneId: string | null, label: string, status: MilestoneMapStatus) {
+    if (!milestoneId) { toast.error("Save this program's Weekly Graph first, then set statuses."); return; }
+    const key = `${memberId}:${milestoneId}`;
+    setSavingCell(key);
+    try {
+      await setStatus.mutateAsync({ memberId, milestoneId, status });
+      toast.success(`${label}: ${STATUS[status].label}`);
+    } catch (e) {
+      toast.error(errMsg(e, "Could not update the status"));
+    } finally {
+      setSavingCell(null);
+    }
+  }
 
   const milestones = data?.milestones ?? [];
   useEffect(() => { setCountDraft(data ? String(data.milestones.length) : ""); }, [data]);
@@ -95,21 +162,23 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
   return (
     <div className="space-y-5">
       {/* Controls */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani w-16">Program</span>
+          {programs.map((p: any) => (
+            <Badge key={p.id} active={programId === p.id} onClick={() => setProgramId(p.id)}>{p.name}</Badge>
+          ))}
+          <Badge active={programId === DEFAULT_SCOPE} onClick={() => setProgramId(DEFAULT_SCOPE)}>Default graph</Badge>
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani w-16">Batch</span>
+          <Badge active={batchId === ""} onClick={() => setBatchId("")}>All batches</Badge>
+          {programBatches.map((b: any) => (
+            <Badge key={b.id} active={batchId === b.id} onClick={() => setBatchId(b.id)}>{b.name}</Badge>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-col lg:flex-row lg:items-end gap-3 flex-wrap">
-        <div className="relative">
-          <select value={programId} onChange={(e) => setProgramId(e.target.value)} className={selectCls}>
-            {programs.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value={DEFAULT_SCOPE}>Default graph (batches with no program)</option>
-          </select>
-          <ChevronDown size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666] pointer-events-none" />
-        </div>
-        <div className="relative">
-          <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={selectCls}>
-            <option value="">All batches</option>
-            {programBatches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-          <ChevronDown size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666] pointer-events-none" />
-        </div>
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666]" />
           <input
@@ -202,10 +271,13 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
                     <th className="sticky left-0 bg-[#181818] px-4 py-3 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">Member</th>
                     <th className="px-3 py-3 text-center text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">Level</th>
                     {milestones.map((m, i) => (
-                      <th key={m.id ?? m.label} className="px-2 py-3 text-center align-bottom">
+                      <th key={m.id ?? m.label} className="px-2 py-3 text-center align-bottom min-w-[140px]">
                         <div className="text-[10px] text-[#555] font-bold font-rajdhani">{i + 1}</div>
-                        <div className="text-[11px] text-[#a0a0a0] font-bold font-rajdhani uppercase tracking-wider max-w-[96px] truncate mx-auto" title={m.label}>{m.label}</div>
-                        <div className="text-[10px] text-[#22c55e]">{data.reachedPerMilestone[i]}/{total}</div>
+                        <div className="text-[11px] text-[#a0a0a0] font-bold font-rajdhani uppercase tracking-wider max-w-[130px] truncate mx-auto" title={m.label}>{m.label}</div>
+                        <div className="text-[10px] text-[#22c55e]" title="Completed">{data.reachedPerMilestone[i]}/{total}</div>
+                        {(data.inProgressPerMilestone?.[i] ?? 0) > 0 && (
+                          <div className="text-[10px] text-[#fbbf24]" title="In progress">{data.inProgressPerMilestone[i]} in progress</div>
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -225,9 +297,19 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
                           {m.level}/{milestones.length}
                         </span>
                       </td>
-                      {m.cells.map((c, i) => (
-                        <td key={i} className="px-2 py-2.5"><Cell cell={c} label={milestones[i]?.label ?? ""} /></td>
-                      ))}
+                      {m.cells.map((c, i) => {
+                        const ms = milestones[i];
+                        return (
+                          <td key={i} className="px-2 py-2.5">
+                            <StatusCell
+                              cell={c}
+                              label={ms?.label ?? ""}
+                              saving={savingCell === `${m.memberId}:${ms?.id}`}
+                              onChange={(s) => changeStatus(m.memberId, ms?.id ?? null, ms?.label ?? "", s)}
+                            />
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                   {rows.length === 0 && (

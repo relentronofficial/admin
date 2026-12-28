@@ -3369,6 +3369,17 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS idx_member_graph_records_member ON member_graph_milestone_records(member_id)`
     ).catch(() => {});
+    // Milestone Map "In progress" marks (admin/mentor-set). Completed lives in
+    // member_graph_milestone_records; no row here = Not started.
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS member_milestone_progress (
+        member_id    UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        milestone_id UUID NOT NULL REFERENCES graph_milestones(id) ON DELETE CASCADE,
+        updated_by   TEXT,
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (member_id, milestone_id)
+      )
+    `).catch(() => {});
     // Optional stable links from an activity to a configured week / milestone.
     // NULL = previous behaviour (week from day_number, milestone from milestone_label).
     await prisma.$executeRawUnsafe(

@@ -12,6 +12,7 @@ import {
   listRecordsHandler,
   memberGraphHandler,
   milestoneMapHandler,
+  setMemberMilestoneStatusHandler,
   reorderMilestonesHandler,
   reorderWeeksHandler,
   setMilestoneCountHandler,
@@ -51,4 +52,5 @@ export async function weeklyGraphRoutes(fastify: FastifyInstance) {
   fastify.get('/admin/members/:memberId/graph', memberGraphHandler);
   fastify.put('/admin/members/:memberId/records', upsertRecordHandler);
   fastify.delete('/admin/members/:memberId/records/:recordId', deleteRecordHandler);
+  fastify.put('/admin/members/:memberId/milestones/:milestoneId/status', setMemberMilestoneStatusHandler);
 }
