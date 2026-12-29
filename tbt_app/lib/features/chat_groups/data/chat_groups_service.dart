@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/audio/voice_notes.dart';
 import '../../../core/constants/api.dart';
 import '../../../core/exceptions/app_exception.dart';
 import '../../../shared/api/dio_client.dart';
@@ -353,12 +354,17 @@ class ChatGroupsService {
   }
 
   /// Uploads a file via /api/upload/image (Bunny-first, R2 fallback).
-  /// Accepts any file type; returns null on failure.
+  /// Accepts any file type; returns null on failure. Audio of any length works:
+  /// long recordings go up in parts.
   Future<({String publicUrl, String mediaType})?> uploadMedia(File file) async {
     try {
-      final bytes = await file.readAsBytes();
       final ext = file.path.split('.').last.toLowerCase();
       final contentType = _guessContentType(ext);
+      if (contentType.startsWith('audio/') && await file.length() > kAudioPartBytes) {
+        final url = await uploadAudioInParts(_dio, file, contentType: contentType, pathPrefix: 'chat');
+        return (publicUrl: url, mediaType: 'audio');
+      }
+      final bytes = await file.readAsBytes();
       final filename = file.path.split(Platform.pathSeparator).last;
       final res = await _dio.post<Map<String, dynamic>>(
         '/api/upload/image',

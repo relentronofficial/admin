@@ -1,3 +1,4 @@
+import { withReviewVoice } from '../../lib/dayReviewVoice.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
   createBatchSchema,
@@ -390,7 +391,7 @@ export async function getBatchDayDetailHandler(
       orderBy: { createdAt: 'asc' },
     }),
   ]);
-  return reply.send({ success: true, data: { day, progress }, error: null });
+  return reply.send({ success: true, data: { day, progress: await withReviewVoice(req.server.prisma, req.params.id, progress) }, error: null });
 }
 
 export async function upsertBatchDayHandler(
@@ -460,7 +461,7 @@ export async function getBatchProgressHandler(
   ]);
   return reply.send({
     success: true,
-    data: { batch, members, progress },
+    data: { batch, members, progress: await withReviewVoice(req.server.prisma, req.params.id, progress) },
     meta: { total: progressTotal, page: pageNum, limit: limitNum },
     error: null,
   });
@@ -493,7 +494,7 @@ export async function getMemberProgressHandler(
     ),
   ]);
   const extendedDays = (settings[0] as any)?.extended_days ?? 0;
-  return reply.send({ success: true, data: { progress, days, attendance, breaks, extendedDays }, error: null });
+  return reply.send({ success: true, data: { progress: await withReviewVoice(req.server.prisma, req.params.id, progress), days, attendance, breaks, extendedDays }, error: null });
 }
 
 // Admin: GET /api/batches/:id/attendance/:memberId
@@ -1034,6 +1035,7 @@ export async function getBatchSubmissionsHandler(
     `SELECT ts.id, ts.task_id as "taskId", ts.member_id as "memberId",
             ts.response_value as "responseValue", ts.proof_url as "proofUrl",
             ts.proof_type as "proofType", ts.status, ts.feedback,
+            ts.feedback_voice_url as "feedbackVoiceUrl",
             ts.day_number as "dayNumber", ts.reviewed_at as "reviewedAt",
             ts.submitted_after_expiry as "submittedAfterExpiry",
             ts.timer_started_at as "timerStartedAt",

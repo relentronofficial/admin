@@ -475,6 +475,8 @@ export interface MemberDayProgress {
   completedTaskIds?: string[] | null;
   taskProofs?: Record<string, string> | null;
   reviewNote?: string | null;
+  /** Voice note the reviewer left with the review. */
+  reviewVoiceUrl?: string | null;
   submittedAt?: string | null;
   completedAt?: string | null;
   reviewedAt?: string | null;

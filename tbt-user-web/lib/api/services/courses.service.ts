@@ -246,6 +246,8 @@ export interface EpisodeTaskSubmission {
   id: string;
   status: TaskSubmissionStatus;
   feedback?: string | null;
+  /** Voice note the reviewer left with the feedback. */
+  feedbackVoiceUrl?: string | null;
   responseValue?: string | null;
   proofUrl?: string | null;
   proofType?: string | null;

@@ -1,5 +1,6 @@
 "use client";
 
+import { mediaLabel } from "@/lib/mediaLabel";
 import { useMemo } from "react";
 import Link from "next/link";
 import { ArrowLeft, FileText, Loader2, MessageSquare, Star, Users } from "lucide-react";
@@ -102,7 +103,7 @@ function DmStarredRow({ message }: { message: DmStarred }) {
     hour: "numeric",
     minute: "2-digit",
   });
-  const fallback = message.mediaType ? `📎 ${message.mediaType}` : "…";
+  const fallback = message.mediaType ? mediaLabel(message.mediaType) : "…";
 
   return (
     <Link
@@ -174,7 +175,7 @@ function StarredRow({ message }: { message: StarredMessage }) {
     minute: "2-digit",
   });
 
-  const fallback = message.mediaType ? `📎 ${message.mediaType}` : "…";
+  const fallback = message.mediaType ? mediaLabel(message.mediaType) : "…";
 
   // Deep link: opens the group page. The group chat page itself handles
   // an optional URL fragment #msg-<id> to auto-scroll and highlight —

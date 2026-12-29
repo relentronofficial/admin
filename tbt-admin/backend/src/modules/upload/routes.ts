@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
-import { getPresignedUrlHandler, createBunnyVideoHandler, deleteBunnyVideoHandler, uploadImageHandler } from './controller.js';
+import { getPresignedUrlHandler, createBunnyVideoHandler, deleteBunnyVideoHandler, uploadImageHandler, uploadAudioPartHandler, completeAudioUploadHandler } from './controller.js';
+import { AUDIO_PART_LIMIT } from '../../lib/audioUpload.js';
 
 const IMAGE_LIMIT = 50 * 1024 * 1024;   // 50 MB (sharp converts to WebP before storage)
 const VIDEO_LIMIT = 500 * 1024 * 1024;  // 500 MB
@@ -20,4 +21,7 @@ export async function uploadRoutes(fastify: FastifyInstance) {
   fastify.post('/bunny-video-create', either, createBunnyVideoHandler);
   fastify.delete('/bunny-video/:videoId', { preHandler: fastify.authenticate }, deleteBunnyVideoHandler);
   fastify.post('/image', { ...either, bodyLimit: VIDEO_LIMIT }, uploadImageHandler);
+  // Long voice notes: parts, then one call that joins them (lib/audioUpload.ts).
+  fastify.put('/audio-part', { ...either, bodyLimit: AUDIO_PART_LIMIT }, uploadAudioPartHandler);
+  fastify.post('/audio-complete', either, completeAudioUploadHandler);
 }

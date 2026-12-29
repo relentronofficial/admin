@@ -825,8 +825,8 @@ export const useUpsertMemberProgress = () => {
 export const useApproveBatchDay = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ batchId, memberId, dayNumber }: { batchId: string; memberId: string; dayNumber: number }) => {
-      const res: any = await apiClient.put(`/api/batches/${batchId}/progress/${memberId}/${dayNumber}/approve`);
+    mutationFn: async ({ batchId, memberId, dayNumber, ...review }: { batchId: string; memberId: string; dayNumber: number; reviewNote?: string; reviewVoiceUrl?: string }) => {
+      const res: any = await apiClient.put(`/api/batches/${batchId}/progress/${memberId}/${dayNumber}/approve`, review);
       return res.data;
     },
     onSuccess: (_: any, vars: any) => {
@@ -840,8 +840,8 @@ export const useApproveBatchDay = () => {
 export const useRejectBatchDay = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ batchId, memberId, dayNumber, reviewNote }: { batchId: string; memberId: string; dayNumber: number; reviewNote: string }) => {
-      const res: any = await apiClient.put(`/api/batches/${batchId}/progress/${memberId}/${dayNumber}/reject`, { reviewNote });
+    mutationFn: async ({ batchId, memberId, dayNumber, ...review }: { batchId: string; memberId: string; dayNumber: number; reviewNote?: string; reviewVoiceUrl?: string }) => {
+      const res: any = await apiClient.put(`/api/batches/${batchId}/progress/${memberId}/${dayNumber}/reject`, review);
       return res.data;
     },
     onSuccess: (_: any, vars: any) => {
@@ -2025,8 +2025,8 @@ export const useListEpisodeTaskSubmissions = (episodeId: string, taskId: string 
 export const useReviewEpisodeTaskSubmission = (episodeId: string, taskId: string | null) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, status, feedback }: { id: string; status: string; feedback?: string }) => {
-      const res: any = await apiClient.put(`/api/courses/episodes/${episodeId}/tasks/${taskId}/submissions/${id}/review`, { status, feedback });
+    mutationFn: async ({ id, ...review }: { id: string; status: string; feedback?: string; feedbackVoiceUrl?: string }) => {
+      const res: any = await apiClient.put(`/api/courses/episodes/${episodeId}/tasks/${taskId}/submissions/${id}/review`, review);
       return res.data;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['episode-task-submissions', episodeId, taskId] }); },
@@ -3698,7 +3698,7 @@ export const useUpdatePlanDuration = () => {
 export type MilestoneMapStatus = 'completed' | 'in_progress' | 'yet_to_start' | 'skipped' | 'not_started';
 export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null; status: MilestoneMapStatus;
   /** Skipped cells only: why, and who marked it when. */
-  skip?: { reason: string | null; by: string | null; at: string | null };
+  skip?: { reason: string | null; voiceUrl?: string | null; by: string | null; at: string | null };
 }
 export interface MilestoneMapMember {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
@@ -3751,8 +3751,8 @@ export const useSetMilestoneCount = (programId: string) => {
 export const useSetMemberMilestoneStatus = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { memberId: string; milestoneId: string; status: MilestoneMapStatus; /** Required for Skipped. */ reason?: string }) =>
-      (await apiClient.put(`/api/weekly-graph/admin/members/${v.memberId}/milestones/${v.milestoneId}/status`, { status: v.status, reason: v.reason }) as any)
+    mutationFn: async (v: { memberId: string; milestoneId: string; status: MilestoneMapStatus; /** Skipped needs a reason: typed, spoken or both. */ reason?: string; reasonVoiceUrl?: string }) =>
+      (await apiClient.put(`/api/weekly-graph/admin/members/${v.memberId}/milestones/${v.milestoneId}/status`, { status: v.status, reason: v.reason, reasonVoiceUrl: v.reasonVoiceUrl }) as any)
         .data as { memberId: string; milestoneId: string; cell: MilestoneMapCell },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['milestone-map'] });

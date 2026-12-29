@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewerFeedback } from "@/components/features/tasks/ReviewerFeedback";
 import { apiBase } from "@/lib/api/base";
 import React, { use, useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { MAX_LIFELINES_HELD, heldLifelines } from '@/lib/lifelines';
@@ -1297,8 +1298,9 @@ function EpisodeTaskItem({
             )}
           </div>
 
-          {(status === "rejected" || status === "resubmission_required") && task.submission?.feedback && (
-            <p className="text-xs mt-2 italic" style={{ color: "var(--color-alert)" }}>"{task.submission.feedback}"</p>
+          {status !== "pending" && (
+            <ReviewerFeedback className="mt-2" approved={status === "approved"}
+              text={task.submission?.feedback} voiceUrl={task.submission?.feedbackVoiceUrl} />
           )}
 
           {hasSubmission && !editing && proofType !== "watch" && (

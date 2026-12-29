@@ -38,6 +38,7 @@ class EpisodeTaskSubmission {
     required this.id,
     required this.status,
     this.feedback,
+    this.feedbackVoiceUrl,
     this.responseValue,
     this.proofUrl,
     this.proofType,
@@ -45,6 +46,8 @@ class EpisodeTaskSubmission {
   final String id;
   final String status; // pending | approved | rejected | resubmission_required
   final String? feedback;
+  /// Voice note the reviewer left with the feedback.
+  final String? feedbackVoiceUrl;
   final String? responseValue;
   final String? proofUrl;
   final String? proofType;
@@ -54,6 +57,7 @@ class EpisodeTaskSubmission {
         id: j['id'] as String,
         status: j['status'] as String? ?? 'pending',
         feedback: j['feedback'] as String?,
+        feedbackVoiceUrl: j['feedbackVoiceUrl'] as String?,
         responseValue: j['responseValue'] as String?,
         proofUrl: j['proofUrl'] as String?,
         proofType: j['proofType'] as String?,

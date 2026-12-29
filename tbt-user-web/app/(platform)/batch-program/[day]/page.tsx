@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewerFeedback } from "@/components/features/tasks/ReviewerFeedback";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
@@ -606,12 +607,17 @@ export default function BatchDayPage() {
               {uiStrings?.batchRevisionLabel ?? "Revision Requested"}
             </p>
           </div>
-          <p className="text-sm mt-2 italic text-foreground">
-            {progress?.reviewNote?.trim()
-              ? progress.reviewNote
-              : "This day was sent back for revision. Please update and resubmit."}
-          </p>
+          {progress?.reviewNote?.trim() || progress?.reviewVoiceUrl ? (
+            <ReviewerFeedback className="mt-2" approved={false} text={progress.reviewNote} voiceUrl={progress.reviewVoiceUrl} />
+          ) : (
+            <p className="text-sm mt-2 italic text-foreground">
+              This day was sent back for revision. Please update and resubmit.
+            </p>
+          )}
         </div>
+      )}
+      {status === "approved" && (
+        <ReviewerFeedback approved text={progress?.reviewNote} voiceUrl={progress?.reviewVoiceUrl} />
       )}
 
       {/* Day header */}
@@ -896,6 +902,7 @@ export default function BatchDayPage() {
             {tasks.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((task) => {
               const done = completedTaskIds.includes(task.id);
               const proof = taskSubmissions[task.id];
+              const review = ((program as any)?.mySubmissions ?? []).find((s: any) => s.taskId === task.id && (s.dayNumber == null || s.dayNumber === dayNumber));
               const isUploading = uploadingTaskIds.has(task.id);
               const proofType = task.proofType ?? "watch";
               const taskTimerDuration = (task as any).timerSeconds ?? timerDuration;
@@ -922,6 +929,10 @@ export default function BatchDayPage() {
                       e.target.value = "";
                     }}
                   />
+
+                  {review && review.status !== "pending" && (
+                    <ReviewerFeedback approved={review.status === "approved"} text={review.feedback} voiceUrl={review.feedbackVoiceUrl} />
+                  )}
 
                   {/* Task row — checkbox + title + meta */}
                   <div

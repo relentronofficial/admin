@@ -1,5 +1,6 @@
 "use client";
 
+import { mediaLabel } from "@/lib/mediaLabel";
 import { useMemo, useState } from "react";
 import { Check, Forward, Loader2, Users, X } from "lucide-react";
 import { useMyChatGroups } from "@/lib/hooks/useChatGroups";
@@ -101,7 +102,7 @@ export function ForwardPickerSheet({
               Message
             </div>
             <div className="text-muted-foreground truncate">
-              {previewText || (previewMediaType ? `📎 ${previewMediaType}` : "…")}
+              {previewText || (previewMediaType ? mediaLabel(previewMediaType) : "…")}
             </div>
           </div>
         )}

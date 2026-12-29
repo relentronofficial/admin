@@ -288,8 +288,8 @@ export const useAdminConversationMessages = (id: string | null) => {
 
 export const useSendAdminChatMessage = () => {
   return useMutation({
-    mutationFn: async ({ conversationId, body }: { conversationId: string; body: string }) => {
-      const res: any = await apiClient.post(`/api/conversations/${conversationId}/messages`, { body });
+    mutationFn: async ({ conversationId, ...message }: { conversationId: string; body: string; mediaUrl?: string; mediaType?: string; replyToId?: string }) => {
+      const res: any = await apiClient.post(`/api/conversations/${conversationId}/messages`, message);
       return res.data || res;
     },
   });

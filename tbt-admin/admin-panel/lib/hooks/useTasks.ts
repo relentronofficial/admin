@@ -219,7 +219,7 @@ export const useReviewTaskSubmission = () => {
       subId: string;
       action: 'approve' | 'reject';
       feedback?: string;
-      /** Public URL of a voice note uploaded to R2 (components/shared/VoiceNoteRecorder). */
+      /** Public URL of an uploaded voice note (lib/api/voiceNotes). */
       feedbackVoiceUrl?: string;
     }) => {
       const res: any = await apiClient.put(`/api/tasks/submissions/${subId}/review`, { action, feedback, feedbackVoiceUrl });

@@ -39,7 +39,7 @@ interface Store {
   submissions: Array<{ taskId: string; memberId: string; dayNumber: number; status: string }>;
   records: Array<{ id: string; memberId: string; milestoneId: string; weekId: string | null; note: string | null; recordedBy: string; recordedAt: Date }>;
   /** member_milestone_progress: Milestone Map marks. */
-  progress: Array<{ memberId: string; milestoneId: string; updatedBy: string; status: string; reason: string | null }>;
+  progress: Array<{ memberId: string; milestoneId: string; updatedBy: string; status: string; reason: string | null; voiceUrl?: string | null }>;
   members: Array<{ id: string; firstName: string; lastName: string; batchId: string | null }>;
   batches: Array<{ id: string; name: string; programId: string | null }>;
   /** member_revenue_reports: the member's own weekly figure ("Your Revenue Stats"), per IST ISO week. */
@@ -212,15 +212,15 @@ async function sql(text: string, ...a: any[]): Promise<any> {
   }
   if (q.startsWith('INSERT INTO member_milestone_progress')) {
     const e = db.progress.find((r) => r.memberId === a[0] && r.milestoneId === a[1]);
-    const v = { memberId: a[0], milestoneId: a[1], updatedBy: a[2], status: a[3], reason: a[4] };
+    const v = { memberId: a[0], milestoneId: a[1], updatedBy: a[2], status: a[3], reason: a[4], voiceUrl: a[5] };
     if (e) Object.assign(e, v); else db.progress.push(v);
     return 1;
   }
   if (q.startsWith('DELETE FROM member_milestone_progress')) {
     db.progress = db.progress.filter((r) => !(r.memberId === a[0] && r.milestoneId === a[1])); return 1;
   }
-  if (q.startsWith('SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId", status, reason, updated_by AS by, updated_at AS at FROM member_milestone_progress')) {
-    return db.progress.filter((r) => (a[0] as string[]).includes(r.memberId)).map((r) => ({ memberId: r.memberId, milestoneId: r.milestoneId, status: r.status, reason: r.reason, by: r.updatedBy, at: null }));
+  if (q.startsWith('SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId", status, reason, reason_voice_url AS "voiceUrl", updated_by AS by, updated_at AS at FROM member_milestone_progress')) {
+    return db.progress.filter((r) => (a[0] as string[]).includes(r.memberId)).map((r) => ({ memberId: r.memberId, milestoneId: r.milestoneId, status: r.status, reason: r.reason, voiceUrl: r.voiceUrl ?? null, by: r.updatedBy, at: null }));
   }
   if (q.startsWith('INSERT INTO member_graph_milestone_records')) {
     const existing = db.records.find((r) => r.memberId === a[0] && r.milestoneId === a[1]);
@@ -1231,6 +1231,18 @@ describe('milestone map (Tasks → Milestone Map)', () => {
       await setStatus(OTHER_MEMBER, web, 'yet_to_start', 'clerk_admin', 'ignored');
       expect(await cellOf(OTHER_MEMBER, 'Website')).toEqual({ reached: false, reachedBy: null, status: 'yet_to_start' });
       expect(db.progress).toEqual([expect.objectContaining({ status: 'yet_to_start', reason: null })]);
+    });
+
+    it('Skipped accepts a voice note instead of a typed reason, and clears it with the status', async () => {
+      await call(graph.initializeHandler, { params: P });
+      const web = msId('Website');
+      const put = (body: object) => call(graph.setMemberMilestoneStatusHandler, { params: { memberId: OTHER_MEMBER, milestoneId: web }, body });
+      const url = 'https://cdn.test/voice.m4a';
+      expect((await put({ status: 'skipped', reasonVoiceUrl: 'javascript:alert(1)' })).status).toBe(400);
+      expect((await put({ status: 'skipped', reasonVoiceUrl: url })).status).toBe(200);
+      expect(await cellOf(OTHER_MEMBER, 'Website')).toMatchObject({ status: 'skipped', skip: { reason: null, voiceUrl: url } });
+      await put({ status: 'in_progress', reasonVoiceUrl: url });
+      expect(db.progress).toEqual([expect.objectContaining({ status: 'in_progress', reason: null, voiceUrl: null })]);
     });
 
     it('Completed keeps an existing record (its week and note)', async () => {

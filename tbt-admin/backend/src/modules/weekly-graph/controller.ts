@@ -3,6 +3,7 @@
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getActingAdmin } from '../../lib/adminRole.js';
+import { parseVoiceNoteUrl } from '../../lib/taskReviewVoiceNote.js';
 import {
   DEFAULT_GRAPH_MILESTONES,
   canEditGraphConfig,
@@ -642,7 +643,7 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   const progressRows = list.length
     ? await prisma.$queryRawUnsafe<Array<{ memberId: string; milestoneId: string } & MilestoneMark>>(
         `SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId",
-                status, reason, updated_by AS by, updated_at AS at
+                status, reason, reason_voice_url AS "voiceUrl", updated_by AS by, updated_at AS at
          FROM member_milestone_progress WHERE member_id = ANY($1::uuid[])`,
         list.map((m) => m.id),
       ).catch(() => [])
@@ -669,7 +670,7 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   return ok(reply, { program, milestones, members: rows, truncated, ...summarizeMap(milestones.length, rows) });
 }
 
-// PUT /api/weekly-graph/admin/members/:memberId/milestones/:milestoneId/status { status, reason? }
+// PUT /api/weekly-graph/admin/members/:memberId/milestones/:milestoneId/status { status, reason?, reasonVoiceUrl? }
 // Milestone Map dropdown. Completed = an admin/mentor record (the member's own
 // graph shows it too); In progress, Yet to start and Skipped (which needs a
 // reason) = a member_milestone_progress mark; Not started = neither. A milestone reached by an approved task or reported
@@ -679,11 +680,13 @@ export async function setMemberMilestoneStatusHandler(
 ) {
   const acting = await requireRecorder(req, reply);
   if (!acting) return;
-  const { status, reason: rawReason } = (req.body ?? {}) as { status?: unknown; reason?: unknown };
+  const { status, reason: rawReason, reasonVoiceUrl } = (req.body ?? {}) as { status?: unknown; reason?: unknown; reasonVoiceUrl?: unknown };
   if (typeof status !== 'string' || !MAP_STATUSES.includes(status as MapStatus)) {
     return fail(reply, 400, `Status must be one of ${MAP_STATUSES.join(', ')}`);
   }
-  const skip = status === 'skipped' ? parseSkipReason(rawReason) : null;
+  const voice = parseVoiceNoteUrl(status === 'skipped' ? reasonVoiceUrl : null);
+  if (!voice.ok) return fail(reply, 400, voice.error);
+  const skip = status === 'skipped' ? parseSkipReason(rawReason, voice.url) : null;
   if (skip && !skip.ok) return fail(reply, 400, skip.error);
   const reason = skip?.ok ? skip.reason : null;
   const milestoneId = req.params.milestoneId;
@@ -720,11 +723,12 @@ export async function setMemberMilestoneStatusHandler(
     }
     if (plan.progress === 'set') {
       await tx.$executeRawUnsafe(
-        `INSERT INTO member_milestone_progress (member_id, milestone_id, updated_by, status, reason)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+        `INSERT INTO member_milestone_progress (member_id, milestone_id, updated_by, status, reason, reason_voice_url)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
          ON CONFLICT (member_id, milestone_id) DO UPDATE
-           SET updated_by = EXCLUDED.updated_by, status = EXCLUDED.status, reason = EXCLUDED.reason, updated_at = NOW()`,
-        member.id, milestoneId, by, status, reason,
+           SET updated_by = EXCLUDED.updated_by, status = EXCLUDED.status, reason = EXCLUDED.reason,
+               reason_voice_url = EXCLUDED.reason_voice_url, updated_at = NOW()`,
+        member.id, milestoneId, by, status, reason, voice.url,
       );
     } else {
       await tx.$executeRawUnsafe(

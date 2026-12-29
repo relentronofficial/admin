@@ -1,5 +1,7 @@
 "use client";
 
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
+import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
 import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { useState, useEffect, useRef, Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
@@ -3622,24 +3624,10 @@ function EpisodeResourcesModal({ episode, onClose }: { episode: any; onClose: ()
 // ── Episode Tasks Modal ────────────────────────────────────────────────
 
 function TaskSubmissionsPanel({ episodeId, taskId }: { episodeId: string; taskId: string }) {
-  const { data, isLoading, refetch } = useListEpisodeTaskSubmissions(episodeId, taskId);
+  const { data, isLoading } = useListEpisodeTaskSubmissions(episodeId, taskId);
   const review = useReviewEpisodeTaskSubmission(episodeId, taskId);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
 
   const submissions: any[] = (data as any)?.data ?? [];
-
-  const handleApprove = async (id: string) => {
-    try { await review.mutateAsync({ id, status: "approved" }); toast.success("Approved"); refetch(); }
-    catch (e: any) { toast.error(e.message || "Failed"); }
-  };
-
-  const handleReject = async (id: string) => {
-    try {
-      await review.mutateAsync({ id, status: "rejected", feedback: feedback.trim() || undefined });
-      toast.success("Rejected"); setRejectingId(null); setFeedback(""); refetch();
-    } catch (e: any) { toast.error(e.message || "Failed"); }
-  };
 
   const statusBadge = (s: string) => ({
     approved: <span className="text-[9px] font-bold uppercase font-rajdhani px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">Approved</span>,
@@ -3674,31 +3662,15 @@ function TaskSubmissionsPanel({ episodeId, taskId }: { episodeId: string; taskId
           {sub.responseValue && <p className="text-[11px] text-[#a0a0a0] bg-[#141414] rounded p-2 italic">"{sub.responseValue}"</p>}
           <TaskProofItems items={proofItemsOf(sub)} compact />
           {sub.feedback && <p className="text-[10px] text-[#777] italic">Note: "{sub.feedback}"</p>}
+          {sub.feedbackVoiceUrl && <VoicePlayer src={sub.feedbackVoiceUrl} label="Reviewer's voice note" />}
           {sub.status === "pending" && (
-            rejectingId === sub.id ? (
-              <div className="space-y-1.5 pt-1.5 border-t border-[#2a2a2a]">
-                <textarea value={feedback} onChange={e => setFeedback(e.target.value)} rows={2} placeholder="Rejection reason (optional)"
-                  className="w-full bg-[#141414] border border-[#333] rounded px-2 py-1.5 text-[11px] text-white outline-none focus:border-red-500 resize-none" />
-                <div className="flex gap-2">
-                  <button onClick={() => handleReject(sub.id)} disabled={review.isPending}
-                    className="text-[10px] bg-red-600 hover:bg-red-700 text-white font-rajdhani font-bold uppercase tracking-widest px-2.5 py-1 rounded disabled:opacity-60">
-                    Confirm Reject
-                  </button>
-                  <button onClick={() => { setRejectingId(null); setFeedback(""); }} className="text-[10px] text-[#666] font-rajdhani font-bold uppercase hover:text-white transition-colors">Cancel</button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex gap-2 pt-1.5 border-t border-[#2a2a2a]">
-                <button onClick={() => handleApprove(sub.id)} disabled={review.isPending}
-                  className="flex items-center gap-1 text-[10px] bg-green-700/30 hover:bg-green-700/50 text-green-400 font-rajdhani font-bold uppercase tracking-widest px-2.5 py-1 rounded border border-green-700/30 disabled:opacity-60">
-                  <CheckCircle2 size={10} /> Approve
-                </button>
-                <button onClick={() => setRejectingId(sub.id)}
-                  className="flex items-center gap-1 text-[10px] bg-red-700/20 hover:bg-red-700/40 text-red-400 font-rajdhani font-bold uppercase tracking-widest px-2.5 py-1 rounded border border-red-700/30">
-                  <X size={10} /> Reject
-                </button>
-              </div>
-            )
+            <div className="pt-1.5 border-t border-[#2a2a2a]">
+              <TaskReviewBox subId={sub.id} compact reasonRequired={false}
+                submit={(r) => review.mutateAsync({
+                  id: sub.id, status: r.action === "approve" ? "approved" : "rejected",
+                  feedback: r.feedback, feedbackVoiceUrl: r.feedbackVoiceUrl,
+                })} />
+            </div>
           )}
         </div>
       ))}

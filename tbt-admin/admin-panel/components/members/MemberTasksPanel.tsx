@@ -1,5 +1,6 @@
 "use client";
 
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
 import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import {
@@ -133,7 +134,7 @@ export function SubmissionItem({ sub, onReviewed, onOpen, detailed = false }: {
         {sub.feedbackVoiceUrl && (
           <li className="flex items-center gap-2 text-[#d0d0d0]" onClick={stop}>
             <Mic size={12} className="shrink-0" />
-            <audio controls preload="none" src={sub.feedbackVoiceUrl} className="h-8 max-w-full" aria-label="Reviewer's voice note" />
+            <VoicePlayer src={sub.feedbackVoiceUrl} label="Reviewer's voice note" />
           </li>
         )}
         {sub.feedbackEditedAt && (sub.feedback || sub.feedbackVoiceUrl) && (

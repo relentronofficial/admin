@@ -4,8 +4,9 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { Loader2, Mic, Send, Trash2 } from "lucide-react";
 import { useUpdateTaskFeedback } from "@/lib/hooks/useTasks";
-import { useGetPresignedUrl } from "@/lib/hooks/useAdmin";
-import { VoiceNoteRecorder, uploadVoiceNote } from "@/components/shared/VoiceNoteRecorder";
+import { uploadReviewVoiceNote, type RecordedVoice } from "@/lib/api/voiceNotes";
+import { VoiceNoteRecorder } from "@/components/shared/VoiceNoteRecorder";
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
 
 // Edit a review comment after it was sent: change the text, keep, replace or
 // remove the voice note, then resend. Status and points are not touched; the
@@ -17,10 +18,10 @@ export function TaskFeedbackEditor({ sub, onDone, onCancel }: {
   onCancel: () => void;
 }) {
   const update = useUpdateTaskFeedback();
-  const presign = useGetPresignedUrl();
   const [text, setText] = useState(sub.feedback ?? "");
   const [keepVoice, setKeepVoice] = useState(!!sub.feedbackVoiceUrl);
-  const [newVoice, setNewVoice] = useState<Blob | null>(null);
+  const [newVoice, setNewVoice] = useState<RecordedVoice | null>(null);
+  const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const sentBack = sub.status === "rejected" || sub.status === "resubmission_required";
   const needReason = sentBack && text.trim().length < 3 && !newVoice && !keepVoice;
@@ -30,7 +31,7 @@ export function TaskFeedbackEditor({ sub, onDone, onCancel }: {
     setSaving(true);
     try {
       const feedbackVoiceUrl = newVoice
-        ? await uploadVoiceNote(presign.mutateAsync, newVoice)
+        ? await uploadReviewVoiceNote(newVoice)
         : keepVoice ? sub.feedbackVoiceUrl ?? null : null;
       await update.mutateAsync({ subId: sub.id, feedback: text.trim(), feedbackVoiceUrl });
       toast.success("Comment updated and sent to the member");
@@ -55,18 +56,18 @@ export function TaskFeedbackEditor({ sub, onDone, onCancel }: {
       {keepVoice && sub.feedbackVoiceUrl && !newVoice ? (
         <div className="flex items-center gap-2">
           <Mic size={12} className="shrink-0 text-[#a0a0a0]" />
-          <audio controls preload="none" src={sub.feedbackVoiceUrl} className="h-9 max-w-full flex-1" aria-label="Current voice note" />
+          <VoicePlayer src={sub.feedbackVoiceUrl} label="Current voice note" />
           <button type="button" disabled={saving} onClick={() => setKeepVoice(false)} aria-label="Remove voice note" title="Remove voice note"
             className="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-[#2a2a2a] text-[#a0a0a0] hover:text-white disabled:opacity-50">
             <Trash2 size={14} />
           </button>
         </div>
       ) : (
-        <VoiceNoteRecorder value={newVoice} onChange={setNewVoice} disabled={saving} />
+        <VoiceNoteRecorder value={newVoice} onChange={setNewVoice} onRecordingChange={setRecording} disabled={saving} />
       )}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={saving || needReason} onClick={save}
+        <button type="button" disabled={saving || needReason || recording} onClick={save}
           className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold text-white bg-[#dc2626] hover:bg-red-700 disabled:opacity-50">
           {saving ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Save &amp; resend
         </button>

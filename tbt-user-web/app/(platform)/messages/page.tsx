@@ -1,5 +1,10 @@
 'use client';
 
+import { chatGroupsService } from "@/lib/api/services/chatGroups.service";
+import { VoiceRecorder } from '@/components/features/chat/VoiceRecorder';
+import { VoicePlayer } from '@/components/features/chat/VoicePlayer';
+import { uploadChatVoiceNote } from '@/lib/api/services/voiceNotes.service';
+import { mediaLabel } from "@/lib/mediaLabel";
 import { LinkifiedText } from "@/components/features/chat/LinkifiedText";
 import { handleFormatShortcut, stripFormatting } from "@/components/features/chat/chatFormatting";
 import Link from 'next/link';
@@ -665,6 +670,21 @@ export default function MessagesPage() {
     });
   }
 
+  // Voice notes. Both are bound to the chat they were recorded in, so a long
+  // upload still lands there if the member opens another chat meanwhile.
+  async function sendGroupVoiceNote(groupId: string, mediaUrl: string) {
+    await chatGroupsService.sendMessage(groupId, { mediaUrl, mediaType: 'audio', replyToId: groupReplyTo?.id });
+    setGroupReplyTo(null);
+    void queryClient.invalidateQueries({ queryKey: chatGroupKeys.messages(groupId) });
+    void queryClient.invalidateQueries({ queryKey: chatGroupKeys.mine });
+  }
+  async function sendDmVoiceNote(conversationId: string, mediaUrl: string) {
+    await sendMessage.mutateAsync({ conversationId, body: '', mediaUrl, mediaType: 'audio', replyToId: replyingTo?.id });
+    setReplyingTo(null);
+    void queryClient.invalidateQueries({ queryKey: ['user', 'conversations', conversationId, 'messages'] });
+    void queryClient.invalidateQueries({ queryKey: ['user', 'conversations'] });
+  }
+
   // Attachment picked but not sent yet — shown above the open composer.
   const pendingMediaChip = pendingMedia && (
     <div
@@ -1112,7 +1132,7 @@ export default function MessagesPage() {
                           Replying to {[groupReplyTo.sender?.firstName, groupReplyTo.sender?.lastName].filter(Boolean).join(' ') || 'Member'}
                         </span>
                         {': '}
-                        {stripFormatting(groupReplyTo.body) || (groupReplyTo.mediaType ? `📎 ${groupReplyTo.mediaType}` : '…')}
+                        {stripFormatting(groupReplyTo.body) || (groupReplyTo.mediaType ? mediaLabel(groupReplyTo.mediaType) : '…')}
                       </>
                     )}
                   </span>
@@ -1127,7 +1147,7 @@ export default function MessagesPage() {
               )}
               {pendingMediaChip && <div className="-mx-4 -mt-3 mb-2">{pendingMediaChip}</div>}
               <div
-                className="flex items-end gap-2 rounded-xl px-3 py-2"
+                className="relative flex items-end gap-2 rounded-xl px-3 py-2"
                 style={{ background: 'var(--color-bg-primary)', border: '1px solid color-mix(in srgb, var(--color-accent) 20%, transparent)' }}
               >
                 <AttachMenu
@@ -1135,6 +1155,12 @@ export default function MessagesPage() {
                   onFile={(file) => void onPickFile(file)}
                   onPoll={() => setGroupPollOpen(true)}
                   onLocation={() => setLocationOpen(true)}
+                />
+                <VoiceRecorder
+                  key={activeGroupId}
+                  disabled={!!pendingMedia || !!groupEditing}
+                  upload={uploadChatVoiceNote}
+                  onSend={(url) => sendGroupVoiceNote(activeGroupId, url)}
                 />
                 <textarea
                   ref={groupTextareaRef}
@@ -1227,7 +1253,7 @@ export default function MessagesPage() {
               >
                 <MapPin size={12} style={{ color: 'var(--color-accent)', flexShrink: 0 }} />
                 <span className="flex-1 truncate text-muted-foreground">
-                  {stripFormatting(dmPinnedMsg.body) || (dmPinnedMsg.mediaType ? `📎 ${dmPinnedMsg.mediaType}` : 'Pinned message')}
+                  {stripFormatting(dmPinnedMsg.body) || (dmPinnedMsg.mediaType ? mediaLabel(dmPinnedMsg.mediaType) : 'Pinned message')}
                 </span>
                 <button
                   onClick={(e) => {
@@ -1315,7 +1341,7 @@ export default function MessagesPage() {
                       {replyingTo.body
                         ? replyingTo.body.slice(0, 100)
                         : replyingTo.mediaType
-                          ? `📎 ${replyingTo.mediaType}`
+                          ? mediaLabel(replyingTo.mediaType)
                           : '…'}
                     </div>
                   </div>
@@ -1330,11 +1356,17 @@ export default function MessagesPage() {
 
               {pendingMediaChip}
 
-              <div className="px-4 py-3 flex items-end gap-2">
+              <div className="relative px-4 py-3 flex items-end gap-2">
                 <AttachMenu
                   disabled={sendMessage.isPending || !!pendingMedia}
                   onFile={(file) => void onPickFile(file)}
                   onLocation={() => setLocationOpen(true)}
+                />
+                <VoiceRecorder
+                  key={activeId}
+                  disabled={!!pendingMedia}
+                  upload={uploadChatVoiceNote}
+                  onSend={(url) => sendDmVoiceNote(activeId, url)}
                 />
                 <textarea
                   ref={textareaRef}
@@ -1681,7 +1713,7 @@ function DmBubble({
                 {message.replyTo.senderName ?? 'Member'}
               </div>
               <div className="text-muted-foreground truncate">
-                {stripFormatting(message.replyTo.body) || (message.replyTo.mediaType ? `📎 ${message.replyTo.mediaType}` : '…')}
+                {stripFormatting(message.replyTo.body) || (message.replyTo.mediaType ? mediaLabel(message.replyTo.mediaType) : '…')}
               </div>
             </div>
           )}
@@ -2001,7 +2033,7 @@ function DmBubble({
               </button>
             </div>
             <p className="text-xs text-muted-foreground truncate">
-              {stripFormatting(message.body) || (message.mediaType ? `📎 ${message.mediaType}` : '')}
+              {stripFormatting(message.body) || (message.mediaType ? mediaLabel(message.mediaType) : '')}
             </p>
             {forwardTargets.length === 0 && chatGroups.length === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -2168,7 +2200,7 @@ function DmMediaBlock({
     );
   }
   if (type === 'audio') {
-    return <audio src={url} controls preload="metadata" className="w-full max-w-[300px]" />;
+    return <div className="p-1.5 w-[280px] max-w-full"><VoicePlayer src={url} /></div>;
   }
   return (
     <a
@@ -2221,7 +2253,7 @@ function DmRow({
 
   const unread = convo.memberUnreadCount > 0;
   const preview = lastMsg
-    ? `${lastMine ? 'You: ' : ''}${stripFormatting(lastMsg.body) ?? (lastMsg.mediaType ? `📎 ${lastMsg.mediaType}` : '')}`
+    ? `${lastMine ? 'You: ' : ''}${stripFormatting(lastMsg.body) ?? (lastMsg.mediaType ? mediaLabel(lastMsg.mediaType) : '')}`
     : '';
   const initial = (convo.subject ?? '').trim().charAt(0).toUpperCase() || '?';
 
@@ -2508,7 +2540,7 @@ function InlineGroupBubble({
                   {message.replyTo.deletedForEveryone
                     ? 'message deleted'
                     : stripFormatting(message.replyTo.body) ||
-                      (message.replyTo.mediaType ? `📎 ${message.replyTo.mediaType}` : '…')}
+                      (message.replyTo.mediaType ? mediaLabel(message.replyTo.mediaType) : '…')}
                 </div>
               </div>
             )}

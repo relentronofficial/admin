@@ -57,3 +57,9 @@ export function editedFeedbackNotificationBody(feedback: string | null, hasVoice
   if (hasVoiceNote) parts.push('Your reviewer left you a voice note.');
   return parts.join(' ');
 }
+
+/** The page where the member sees this review: the lesson, that batch day, or the batch program. */
+export function reviewedTaskUrl(s: { lessonId?: string | null; courseId?: string | null; batch_id?: string | null; day_number?: number | null }): string {
+  if (s.lessonId && s.courseId) return `/learning/${s.courseId}?lesson=${s.lessonId}`;
+  return s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program';
+}

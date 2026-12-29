@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../../shared/audio/voice_note_player.dart';
 import '../../../core/constants/storage_keys.dart';
 import '../../../shared/media/interruptible_media.dart';
 import '../../../shared/media/media_interruption_coordinator.dart';
@@ -1328,14 +1329,20 @@ class _EpisodeTaskItemState extends ConsumerState<_EpisodeTaskItem> {
                         ),
                       ),
                     ],
-                    // Feedback on rejection
-                    if ((_status == 'rejected' || _status == 'resubmission_required') &&
-                        task.submission?.feedback != null) ...[
+                    // The reviewer's message: typed, spoken or both.
+                    if (_status != 'pending' && (task.submission?.feedback?.trim().isNotEmpty ?? false)) ...[
                       const SizedBox(height: 6),
                       Text(
                         '"${task.submission!.feedback}"',
-                        style: const TextStyle(color: Color(0xFFef4444), fontSize: 11, fontStyle: FontStyle.italic),
+                        style: TextStyle(
+                            color: _status == 'approved' ? const Color(0xFF22c55e) : const Color(0xFFef4444),
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic),
                       ),
+                    ],
+                    if (_status != 'pending' && task.submission?.feedbackVoiceUrl != null) ...[
+                      const SizedBox(height: 6),
+                      VoiceNotePlayer(source: task.submission!.feedbackVoiceUrl!),
                     ],
                     // Chips row
                     const SizedBox(height: 8),

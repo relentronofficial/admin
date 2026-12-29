@@ -5249,6 +5249,7 @@ export async function getUserEpisodeTasksHandler(request: FastifyRequest, reply:
             ts.id AS "submissionId",
             ts.status AS "submissionStatus",
             ts.feedback AS "submissionFeedback",
+            ts.feedback_voice_url AS "submissionFeedbackVoiceUrl",
             ts.response_value AS "submissionResponseValue",
             ts.proof_url AS "submissionProofUrl",
             ts.proof_type AS "submissionProofType",
@@ -5276,6 +5277,7 @@ export async function getUserEpisodeTasksHandler(request: FastifyRequest, reply:
       id: t.submissionId,
       status: t.submissionStatus,
       feedback: t.submissionFeedback,
+      feedbackVoiceUrl: t.submissionFeedbackVoiceUrl ?? null,
       responseValue: t.submissionResponseValue,
       proofUrl: t.submissionProofUrl,
       proofType: t.submissionProofType,
@@ -5367,7 +5369,9 @@ export async function submitUserEpisodeTaskHandler(request: FastifyRequest, repl
   // proof_items is a raw-SQL column (not in the Prisma model). A submission with a
   // single legacy proofUrl clears it, so an older list never outlives a new proof.
   await request.server.prisma.$executeRawUnsafe(
-    `UPDATE task_submissions SET proof_items = $2::jsonb WHERE id = $1::uuid`,
+    `UPDATE task_submissions
+        SET proof_items = $2::jsonb, feedback_voice_url = NULL, feedback_edited_at = NULL
+      WHERE id = $1::uuid`,
     submission.id, proofItems.length ? JSON.stringify(proofItems) : null,
   );
 
