@@ -44,6 +44,7 @@ const selectCls =
   "bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer";
 const inputCls =
   "bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 px-3 text-sm text-white outline-none focus:border-[#dc2626] [color-scheme:dark]";
+const dateCls = cn(inputCls, "w-full min-w-0 px-2 sm:px-3 lg:w-auto");
 const labelCls = "block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1";
 
 export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: any[]; variant?: "grouped" | "recent" }) {
@@ -147,11 +148,11 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
     <>
       {/* ── Status summary (click to filter) — Submissions tab only ──────── */}
       {!isRecent && (
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <button
           onClick={() => setStatus("")}
           className={cn(
-            "text-left rounded-xl border bg-[#181818] px-4 py-3 transition-colors",
+            "col-span-2 lg:col-span-1 text-left rounded-xl border bg-[#181818] px-4 py-3 transition-colors",
             status === "" ? "border-[#dc2626]" : "border-[#2a2a2a] hover:border-[#444]",
           )}
         >
@@ -176,11 +177,11 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
 
       {/* ── Filters ───────────────────────────────────────────────────────── */}
       <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap gap-3 items-end">
+        <div className="grid grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
           <div>
             <label className={labelCls}>Batch</label>
             <div className="relative">
-              <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={cn(selectCls, "min-w-[200px]")}>
+              <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={cn(selectCls, "w-full lg:w-auto lg:min-w-[200px]")}>
                 <option value="">All batches</option>
                 {batches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 <option value={NO_BATCH}>No batch assigned</option>
@@ -191,7 +192,7 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
           <div>
             <label className={labelCls}>Status</label>
             <div className="relative">
-              <select value={status} onChange={(e) => setStatus(e.target.value)} className={cn(selectCls, "min-w-[160px]")}>
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className={cn(selectCls, "w-full lg:w-auto lg:min-w-[160px]")}>
                 <option value="">All statuses</option>
                 {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
@@ -200,23 +201,23 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
           </div>
           <div>
             <label className={labelCls}>Submitted from</label>
-            <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputCls} />
+            <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={dateCls} />
           </div>
           <div>
             <label className={labelCls}>Submitted to</label>
-            <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={inputCls} />
+            <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={dateCls} />
           </div>
-          <div>
+          <div className="col-span-2 sm:col-span-1">
             <label className={labelCls}>Day</label>
             <div className="relative">
               <Filter size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666]" />
               <input
                 type="number" min={1} value={day} onChange={(e) => setDay(e.target.value)} placeholder="Day #"
-                className={cn(inputCls, "pl-8 w-24")}
+                className={cn(inputCls, "pl-8 w-full lg:w-24")}
               />
             </div>
           </div>
-          <div className="flex-1 min-w-[200px]">
+          <div className="col-span-2 sm:col-span-1 lg:flex-1 lg:min-w-[200px]">
             <label className={labelCls}>Search</label>
             <div className="relative">
               <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666]" />
@@ -290,7 +291,7 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
         </div>
       ) : isRecent ? (
         <section className="bg-[#181818] border border-[#2a2a2a] rounded-xl overflow-hidden">
-          <div className="hidden lg:grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)] gap-4 px-5 pl-[90px] py-2.5 bg-[#1a1a1a] border-b border-[#2a2a2a] text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">
+          <div className="hidden lg:grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.7fr)] gap-3 px-5 pl-[90px] py-2.5 bg-[#1a1a1a] border-b border-[#2a2a2a] text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">
             <span>Student</span><span>Business coach</span><span>Batch</span><span>Task</span><span>Submitted</span><span>Status</span>
           </div>
           <div className="divide-y divide-[#1e1e1e]">
@@ -319,7 +320,7 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
               <section key={g.key} className="bg-[#181818] border border-[#2a2a2a] rounded-xl overflow-hidden">
                 <button
                   onClick={() => toggleGroup(g.key)}
-                  className="w-full flex items-center gap-3 px-5 py-3.5 bg-[#1a1a1a] border-b border-[#2a2a2a] text-left hover:bg-[#1f1f1f] transition-colors"
+                  className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-5 py-3.5 bg-[#1a1a1a] border-b border-[#2a2a2a] text-left hover:bg-[#1f1f1f] transition-colors"
                 >
                   <ChevronRight size={14} className={cn("text-[#666] transition-transform", !isCollapsed && "rotate-90")} />
                   <GraduationCap size={15} className="text-[#dc2626]" />
@@ -336,7 +337,7 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
 
                 {!isCollapsed && (
                   <>
-                    <div className="hidden lg:grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)] gap-4 px-5 pl-[90px] py-2 border-b border-[#1e1e1e] text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">
+                    <div className="hidden lg:grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.7fr)] gap-3 px-5 pl-[90px] py-2 border-b border-[#1e1e1e] text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">
                       <span>Student</span><span>Business coach</span><span>Batch</span><span>Task</span><span>Submitted</span><span>Status</span>
                     </div>
                     <div className="divide-y divide-[#1e1e1e]">
@@ -364,14 +365,14 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
       {rejectModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[300] flex items-center justify-center p-4">
           <div className="bg-[#141414] border border-[#2a2a2a] w-full max-w-md rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-7 py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
               <div>
                 <h3 className="font-rajdhani text-lg font-bold uppercase tracking-widest text-red-400">Reject Submission</h3>
                 <p className="text-[12px] text-[#888]">{rejectModal.name}</p>
               </div>
               <button onClick={() => setRejectModal(null)} className="text-[#888] hover:text-white transition-colors"><X size={20} /></button>
             </div>
-            <div className="p-7">
+            <div className="p-4 sm:p-7">
               <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Feedback for the member (optional)</label>
               <textarea
                 value={rejectModal.feedback}
@@ -381,7 +382,7 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
                 className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-white outline-none focus:border-[#dc2626] text-sm resize-none"
               />
             </div>
-            <div className="px-7 py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
               <button onClick={() => setRejectModal(null)} className="px-5 py-2 rounded-lg border border-[#333] text-[#888] hover:text-white hover:border-[#555] text-[13px] font-bold font-rajdhani uppercase tracking-wider transition-all">Cancel</button>
               <button onClick={submitReject} disabled={review.isPending} className="flex items-center gap-2 bg-red-600 text-white px-6 py-2 rounded-lg font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all disabled:opacity-50">
                 {review.isPending && <Loader2 size={14} className="animate-spin" />}
@@ -406,7 +407,7 @@ function SubmissionRow({
 
   return (
     <div>
-      <button onClick={onToggle} className="w-full px-5 py-3.5 hover:bg-[#1f1f1f] transition-colors text-left flex items-start gap-3">
+      <button onClick={onToggle} className="w-full px-3 sm:px-5 py-3.5 hover:bg-[#1f1f1f] transition-colors text-left flex items-start gap-2 sm:gap-3">
         <ChevronRight size={14} className={cn("text-[#555] mt-1 shrink-0 transition-transform", expanded && "rotate-90")} />
         {sub.profilePhotoUrl ? (
           <img src={sub.profilePhotoUrl} alt="" className="w-8 h-8 rounded-full object-cover shrink-0" />
@@ -415,12 +416,13 @@ function SubmissionRow({
             {memberName(sub).charAt(0).toUpperCase()}
           </div>
         )}
-        <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.2fr)] gap-x-4 gap-y-2 items-center">
-          <div className="min-w-0">
+        <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.7fr)] gap-x-4 lg:gap-x-3 gap-y-2 items-start lg:items-center">
+          {/* Below lg: name, then the full task title, then two columns of details */}
+          <div className="min-w-0 order-1 col-span-2 lg:order-none lg:col-span-1">
             <p className="text-[13px] text-[#f0f0f0] font-medium truncate">{memberName(sub)}</p>
             <p className="text-[11px] text-[#666] truncate">{[sub.memberCode, sub.memberPhone].filter(Boolean).join(" · ")}</p>
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 order-4 lg:order-none">
             {/* Column header is hidden below lg, so label the value there */}
             <p className="lg:hidden text-[10px] text-[#666] uppercase font-rajdhani font-bold">Business coach</p>
             <p
@@ -430,19 +432,19 @@ function SubmissionRow({
               {sub.accountManagerName ?? "Unassigned"}
             </p>
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 order-3 lg:order-none">
             <p className="text-[12px] text-[#a0a0a0] truncate">{sub.batchName ?? "No batch"}</p>
             {sub.dayNumber != null && <p className="text-[10px] text-[#666] uppercase font-rajdhani font-bold">Day {sub.dayNumber}</p>}
           </div>
-          <div className="min-w-0">
-            <p className="text-[12px] text-[#d0d0d0] truncate">{sub.taskTitle || "—"}</p>
+          <div className="min-w-0 order-2 col-span-2 lg:order-none lg:col-span-1">
+            <p className="text-[12px] text-[#d0d0d0] break-words lg:truncate">{sub.taskTitle || "—"}</p>
             <p className="text-[10px] text-[#555] uppercase font-rajdhani font-bold">{sub.proofType || sub.taskProofType || ""}</p>
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 order-5 lg:order-none">
             <p className="text-[12px] text-[#d0d0d0]">{fmtDate(sub.submittedAt)}</p>
             <p className="text-[11px] text-[#666] flex items-center gap-1"><Clock size={10} />{fmtTime(sub.submittedAt)} IST</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="order-6 lg:order-none flex flex-wrap items-center gap-1.5">
             <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold font-rajdhani uppercase tracking-wider", st.cls)}>{st.label}</span>
             {sub.submittedAfterExpiry && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-rajdhani uppercase tracking-wider bg-orange-500/15 text-orange-400">⚠ Late</span>
@@ -452,8 +454,8 @@ function SubmissionRow({
       </button>
 
       {expanded && (
-        <div className="px-6 lg:pl-16 pb-5 pt-3 bg-[#141414] border-t border-[#1e1e1e] space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-[12px]">
+        <div className="px-3 sm:px-6 lg:pl-16 pb-5 pt-3 bg-[#141414] border-t border-[#1e1e1e] space-y-4">
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 text-[12px]">
             <Detail label="Business coach" value={sub.accountManagerName ?? "Unassigned"} />
             <Detail label="Submitted" value={`${fmtDate(sub.submittedAt)}, ${fmtTime(sub.submittedAt)} IST`} />
             <Detail label="Batch" value={sub.batchName ?? "No batch assigned"} />
@@ -577,7 +579,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 min-w-0">
       <p className="text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani">{label}</p>
-      <p className="text-[#d0d0d0] truncate" title={value}>{value}</p>
+      <p className="text-[#d0d0d0] break-words" title={value}>{value}</p>
     </div>
   );
 }
