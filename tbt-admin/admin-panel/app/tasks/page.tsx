@@ -458,7 +458,7 @@ export default function TasksPage() {
           {activeTab === "tasks" && (
             <button
               onClick={openCreateTask}
-              className="flex items-center gap-2 bg-[#dc2626] text-white px-6 py-2.5 rounded-md font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.2)] active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 bg-[#dc2626] text-white px-6 py-2.5 rounded-md font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.2)] active:scale-95 shrink-0"
             >
               <Plus size={16} strokeWidth={3} />
               Add Task
@@ -467,7 +467,7 @@ export default function TasksPage() {
           {activeTab === "programs" && (
             <button
               onClick={openCreateProgram}
-              className="flex items-center gap-2 bg-[#dc2626] text-white px-6 py-2.5 rounded-md font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.2)] active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 bg-[#dc2626] text-white px-6 py-2.5 rounded-md font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.2)] active:scale-95 shrink-0"
             >
               <Plus size={16} strokeWidth={3} />
               Add Program
@@ -475,14 +475,17 @@ export default function TasksPage() {
           )}
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-[#2a2a2a] overflow-x-auto [&>*]:shrink-0">
+        {/* Tabs — swipe sideways on phones, wrap onto a second row when they don't fit above that */}
+        <div className="flex gap-x-1 border-b border-[#2a2a2a] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible [&>*]:shrink-0">
           {(["overview", "submissions", "tasks", "milestone-map", "programs", "batch-checklist"] as Tab[]).map((tab) => (
             <button
               key={tab}
-              onClick={() => setActiveTab(tab)}
+              onClick={(ev) => {
+                setActiveTab(tab);
+                ev.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+              }}
               className={cn(
-                "flex items-center gap-2 px-5 py-2.5 text-[12px] font-bold font-rajdhani uppercase tracking-widest border-b-2 -mb-px transition-all",
+                "flex items-center gap-2 px-3 xl:px-5 py-2.5 text-[12px] font-bold font-rajdhani uppercase tracking-widest border-b-2 md:-mb-px transition-all",
                 activeTab === tab
                   ? "text-[#dc2626] border-[#dc2626]"
                   : "text-[#666] border-transparent hover:text-[#a0a0a0]"
@@ -508,7 +511,7 @@ export default function TasksPage() {
         {activeTab === "tasks" && (
           <>
             <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1 max-w-xs">
+              <div className="relative sm:flex-1 sm:max-w-xs">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666]" />
                 <input
                   value={search}
@@ -521,7 +524,7 @@ export default function TasksPage() {
                 <select
                   value={programFilter}
                   onChange={e => setProgramFilter(e.target.value)}
-                  className="bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer"
+                  className="w-full sm:w-auto bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer"
                 >
                   <option value="">All Programs</option>
                   {programs.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -531,24 +534,24 @@ export default function TasksPage() {
             </div>
 
             {/* Pivot-style filters + group by */}
-            <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-3 flex flex-wrap items-end gap-3">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani self-center">
+            <div className="bg-[#181818] border border-[#2a2a2a] rounded-xl p-3 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+              <div className="col-span-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani self-center">
                 <Filter size={12} /> Filters{activeFilterCount > 0 && <span className="text-[#dc2626]">({activeFilterCount})</span>}
               </div>
-              <div>
+              <div className="col-span-2">
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Day</label>
                 <div className="flex items-center gap-1">
                   <input type="number" min={1} value={taskFilters.dayFrom} onChange={e => setTaskFilter("dayFrom", e.target.value)} placeholder="From"
-                    className="w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
+                    className="flex-1 min-w-0 sm:flex-none sm:w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
                   <span className="text-[#555]">–</span>
                   <input type="number" min={1} value={taskFilters.dayTo} onChange={e => setTaskFilter("dayTo", e.target.value)} placeholder="To"
-                    className="w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
+                    className="flex-1 min-w-0 sm:flex-none sm:w-20 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]" />
                 </div>
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Proof</label>
                 <select value={taskFilters.proof} onChange={e => setTaskFilter("proof", e.target.value)}
-                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  className="w-full sm:w-auto bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
                   <option value="">All</option>
                   {proofOptions.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
@@ -556,7 +559,7 @@ export default function TasksPage() {
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Milestone</label>
                 <select value={taskFilters.milestone} onChange={e => setTaskFilter("milestone", e.target.value)}
-                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626] max-w-[180px]">
+                  className="w-full sm:w-auto sm:max-w-[180px] bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
                   <option value="">All</option>
                   <option value="__any">Any milestone</option>
                   <option value="__none">No milestone</option>
@@ -566,7 +569,7 @@ export default function TasksPage() {
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Assigned to</label>
                 <select value={taskFilters.assigned} onChange={e => setTaskFilter("assigned", e.target.value as TaskFilters["assigned"])}
-                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  className="w-full sm:w-auto bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
                   <option value="">Everyone</option>
                   <option value="global">All members (global)</option>
                   <option value="member">One member only</option>
@@ -575,11 +578,11 @@ export default function TasksPage() {
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Group by</label>
                 <select value={groupBy} onChange={e => { setGroupBy(e.target.value as TaskGroupBy); setCollapsedGroups(new Set()); }}
-                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  className="w-full sm:w-auto bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
                   {TASK_GROUP_BY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
-              <div className="ml-auto flex items-center gap-3 self-center">
+              <div className="col-span-2 sm:ml-auto flex items-center justify-between gap-3 self-center">
                 <span className="text-[12px] text-[#888]">{filteredTasks.length} of {tasks.length} tasks</span>
                 {(activeFilterCount > 0 || groupBy || search) && (
                   <button onClick={() => { setTaskFilters(EMPTY_TASK_FILTERS); setGroupBy(""); setSearch(""); setCollapsedGroups(new Set()); }}
@@ -609,11 +612,18 @@ export default function TasksPage() {
                   <button onClick={openCreateTask} className="text-[#dc2626] text-[12px] font-bold font-rajdhani uppercase tracking-widest hover:underline">+ Add your first task</button>
                 </div>
               ) : (
-                <table className="w-full">
+                // Below xl there is no room for eight columns: Program … Milestone move
+                // under the title, so Edit / Delete are always reachable.
+                <table className="w-full table-fixed">
                   <thead>
                     <tr className="border-b border-[#222]">
-                      {["Day", "Title", "Program", "Proof", "Points", "Est.", "Milestone", ""].map(h => (
-                        <th key={h} className="px-5 py-4 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">{h}</th>
+                      {([
+                        ["Day", "w-14 xl:w-20"], ["Title", ""],
+                        ["Program", "hidden xl:table-cell xl:w-[14%]"], ["Proof", "hidden xl:table-cell xl:w-24"],
+                        ["Points", "hidden xl:table-cell xl:w-24"], ["Est.", "hidden xl:table-cell xl:w-20"],
+                        ["Milestone", "hidden xl:table-cell xl:w-[14%]"], ["", "w-20 xl:w-24"],
+                      ] as const).map(([h, w]) => (
+                        <th key={h} className={cn(w, "px-3 xl:px-4 py-4 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani")}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -622,43 +632,55 @@ export default function TasksPage() {
                       <Fragment key={group.key}>
                       {groupBy && (
                         <tr className="bg-[#141414] border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a]" onClick={() => toggleGroup(group.key)}>
-                          <td colSpan={8} className="px-5 py-2.5">
+                          {/* Two cells because the column count changes at xl */}
+                          {([[3, "xl:hidden"], [8, "hidden xl:table-cell"]] as const).map(([span, show]) => (
+                          <td key={span} colSpan={span} className={cn(show, "px-3 xl:px-4 py-2.5")}>
                             <div className="flex items-center gap-2">
-                              {collapsedGroups.has(group.key) ? <ChevronRight size={14} className="text-[#666]" /> : <ChevronDown size={14} className="text-[#666]" />}
-                              <span className="text-[12px] font-bold font-rajdhani uppercase tracking-widest text-[#f0f0f0]">{group.label}</span>
-                              <span className="text-[11px] text-[#666]">· {group.tasks.length} task{group.tasks.length === 1 ? "" : "s"} · {group.points} pts</span>
+                              {collapsedGroups.has(group.key) ? <ChevronRight size={14} className="text-[#666] shrink-0" /> : <ChevronDown size={14} className="text-[#666] shrink-0" />}
+                              <span className="text-[12px] font-bold font-rajdhani uppercase tracking-widest text-[#f0f0f0] min-w-0 break-words">{group.label}</span>
+                              <span className="text-[11px] text-[#666] shrink-0">· {group.tasks.length} task{group.tasks.length === 1 ? "" : "s"} · {group.points} pts</span>
                             </div>
                           </td>
+                          ))}
                         </tr>
                       )}
                       {!collapsedGroups.has(group.key) && group.tasks.map((task: any) => (
                       <tr key={task.id} className="border-b border-[#1e1e1e] hover:bg-[#1f1f1f] transition-colors">
-                        <td className="px-5 py-3.5">
+                        <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
                           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#dc2626]/10 text-[#dc2626] text-[12px] font-bold font-rajdhani">{task.dayNumber}</span>
                         </td>
-                        <td className="px-5 py-3.5">
-                          <p className="text-[13px] text-[#f0f0f0] font-medium">{task.title}</p>
-                          {task.description && <p className="text-[11px] text-[#666] mt-0.5 line-clamp-1">{task.description}</p>}
+                        <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
+                          <p className="text-[13px] text-[#f0f0f0] font-medium break-words">{task.title}</p>
+                          {task.description && <p className="text-[11px] text-[#666] mt-0.5 line-clamp-1 break-all">{task.description}</p>}
+                          <div className="xl:hidden mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#888]">
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#1a1a1a] border border-[#2a2a2a] text-[10px] uppercase tracking-wider font-rajdhani font-bold">{task.proofType}</span>
+                            <span className="flex items-center gap-1"><Zap size={11} className="text-yellow-500" />{task.basePoints}{task.bonusPoints > 0 && <span className="text-green-400">+{task.bonusPoints}</span>}</span>
+                            <span className="flex items-center gap-1"><Clock size={11} />{task.estimatedMinutes}m</span>
+                            {taskMilestoneName(task) && (
+                              <span className="flex items-center gap-1 text-yellow-400 font-bold font-rajdhani uppercase"><Star size={11} className="fill-yellow-400 shrink-0" />{taskMilestoneName(task)}</span>
+                            )}
+                            {task.program?.name && <span>{task.program.name}</span>}
+                          </div>
                         </td>
-                        <td className="px-5 py-3.5"><span className="text-[12px] text-[#a0a0a0]">{task.program?.name || "—"}</span></td>
-                        <td className="px-5 py-3.5">
+                        <td className="hidden xl:table-cell px-4 py-3.5 break-words"><span className="text-[12px] text-[#a0a0a0]">{task.program?.name || "—"}</span></td>
+                        <td className="hidden xl:table-cell px-4 py-3.5 break-words">
                           <span className="px-2 py-0.5 rounded-md bg-[#1a1a1a] border border-[#2a2a2a] text-[11px] text-[#a0a0a0] uppercase tracking-wider font-rajdhani font-bold">{task.proofType}</span>
                         </td>
-                        <td className="px-5 py-3.5">
+                        <td className="hidden xl:table-cell px-4 py-3.5 break-words">
                           <div className="flex items-center gap-1">
                             <Zap size={12} className="text-yellow-500" />
                             <span className="text-[13px] text-[#f0f0f0] font-medium">{task.basePoints}</span>
                             {task.bonusPoints > 0 && <span className="text-[11px] text-green-400">+{task.bonusPoints}</span>}
                           </div>
                         </td>
-                        <td className="px-5 py-3.5"><div className="flex items-center gap-1 text-[12px] text-[#888]"><Clock size={11} />{task.estimatedMinutes}m</div></td>
-                        <td className="px-5 py-3.5">
+                        <td className="hidden xl:table-cell px-4 py-3.5 break-words"><div className="flex items-center gap-1 text-[12px] text-[#888]"><Clock size={11} />{task.estimatedMinutes}m</div></td>
+                        <td className="hidden xl:table-cell px-4 py-3.5 break-words">
                           {taskMilestoneName(task) ? (
                             <div className="flex items-center gap-1"><Star size={13} className="text-yellow-400 fill-yellow-400" /><span className="text-[11px] text-yellow-400 font-bold font-rajdhani uppercase">{taskMilestoneName(task)}</span></div>
                           ) : <span className="text-[#444] text-[12px]">—</span>}
                         </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-2 justify-end">
+                        <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
+                          <div className="flex items-center gap-1 xl:gap-2 justify-end">
                             <button onClick={() => openEditTask(task)} className="p-1.5 rounded-lg text-[#666] hover:text-[#f0f0f0] hover:bg-[#2a2a2a] transition-all"><Pencil size={13} /></button>
                             <button onClick={() => setDeletingTaskId(task.id)} className="p-1.5 rounded-lg text-[#666] hover:text-red-400 hover:bg-red-900/20 transition-all"><Trash2 size={13} /></button>
                           </div>
@@ -689,32 +711,39 @@ export default function TasksPage() {
                 <button onClick={openCreateProgram} className="text-[#dc2626] text-[12px] font-bold font-rajdhani uppercase tracking-widest hover:underline">+ Create your first program</button>
               </div>
             ) : (
-              <table className="w-full">
+              <table className="w-full table-fixed">
                 <thead>
                   <tr className="border-b border-[#222]">
-                    {["Program", "Duration", "Tasks", ""].map(h => (
-                      <th key={h} className="px-5 py-4 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">{h}</th>
+                    {([["Program", ""], ["Duration", "hidden md:table-cell w-32"], ["Tasks", "hidden md:table-cell w-32"], ["", "w-20 md:w-28"]] as const).map(([h, w]) => (
+                      <th key={h} className={cn(w, "px-3 md:px-5 py-4 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani")}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {programs.map((prog, i) => {
                     const taskCount: number = (prog as any)._count?.tasks ?? 0;
+                    const tasksLink = (
+                      <button onClick={() => { setActiveTab("tasks"); setProgramFilter(prog.id); }} className="text-[12px] text-[#dc2626] font-bold font-rajdhani uppercase tracking-widest hover:underline">
+                        {taskCount} task{taskCount !== 1 ? "s" : ""}
+                      </button>
+                    );
                     return (
                       <tr key={prog.id} className={cn("border-b border-[#1e1e1e] hover:bg-[#1f1f1f] transition-colors", i === programs.length - 1 && "border-b-0")}>
-                        <td className="px-5 py-4">
+                        <td className="px-3 md:px-5 py-4">
                           <p className="text-[14px] text-[#f0f0f0] font-semibold">{prog.name}</p>
                           {prog.description && <p className="text-[12px] text-[#666] mt-0.5 line-clamp-2">{prog.description}</p>}
+                          <div className="md:hidden mt-1.5 flex items-center gap-4">
+                            <span className="flex items-center gap-1.5 text-[12px] text-[#a0a0a0]"><Calendar size={12} className="text-[#666]" />{prog.durationDays ?? 90} days</span>
+                            {tasksLink}
+                          </div>
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="hidden md:table-cell px-5 py-4">
                           <div className="flex items-center gap-1.5 text-[13px] text-[#a0a0a0]"><Calendar size={13} className="text-[#666]" />{prog.durationDays ?? 90} days</div>
                         </td>
-                        <td className="px-5 py-4">
-                          <button onClick={() => { setActiveTab("tasks"); setProgramFilter(prog.id); }} className="text-[12px] text-[#dc2626] font-bold font-rajdhani uppercase tracking-widest hover:underline">
-                            {taskCount} task{taskCount !== 1 ? "s" : ""}
-                          </button>
+                        <td className="hidden md:table-cell px-5 py-4">
+                          {tasksLink}
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="px-3 md:px-5 py-4 align-top md:align-middle">
                           <div className="flex items-center gap-2 justify-end">
                             <button onClick={() => openEditProgram(prog)} className="p-1.5 rounded-lg text-[#666] hover:text-[#f0f0f0] hover:bg-[#2a2a2a] transition-all"><Pencil size={13} /></button>
                             <button onClick={() => setDeletingProgramId(prog.id)} className="p-1.5 rounded-lg text-[#666] hover:text-red-400 hover:bg-red-900/20 transition-all"><Trash2 size={13} /></button>
@@ -732,12 +761,12 @@ export default function TasksPage() {
         {/* ── BATCH CHECKLIST TAB ───────────────────────────────────────────────── */}
         {activeTab === "batch-checklist" && (
           <>
-            <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+            <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
               <div className="relative">
                 <select
                   value={selectedBatchId}
                   onChange={e => setSelectedBatchId(e.target.value)}
-                  className="bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer min-w-[220px]"
+                  className="bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer w-full sm:w-auto sm:min-w-[220px]"
                 >
                   <option value="">Select a batch…</option>
                   {batches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -753,7 +782,7 @@ export default function TasksPage() {
                 <button
                   onClick={handleMigrateJson}
                   disabled={migrateJson.isPending}
-                  className="ml-auto flex items-center gap-2 px-4 py-2 rounded-lg border border-[#2a2a2a] bg-[#181818] text-[#888] hover:text-white hover:border-[#444] text-[12px] font-bold font-rajdhani uppercase tracking-wider transition-all disabled:opacity-50"
+                  className="sm:ml-auto flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[#2a2a2a] bg-[#181818] text-[#888] hover:text-white hover:border-[#444] text-[12px] font-bold font-rajdhani uppercase tracking-wider transition-all disabled:opacity-50"
                   title="Convert legacy JSON tasks in batch days to structured task rows"
                 >
                   {migrateJson.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
@@ -791,7 +820,7 @@ export default function TasksPage() {
                     <div key={dayNum}>
                       <button
                         onClick={() => toggleDayExpand(dayNum)}
-                        className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-[#1f1f1f] transition-colors text-left"
+                        className="w-full flex items-center gap-2 sm:gap-3 px-3 sm:px-5 py-3.5 hover:bg-[#1f1f1f] transition-colors text-left"
                       >
                         <span className={cn("transition-transform duration-150", isExpanded ? "rotate-90" : "rotate-0")}>
                           <ChevronRight size={15} className="text-[#555]" />
@@ -799,8 +828,8 @@ export default function TasksPage() {
                         <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#dc2626]/10 text-[#dc2626] text-[12px] font-bold font-rajdhani shrink-0">
                           {dayNum}
                         </span>
-                        <span className="flex-1 text-[13px] text-[#f0f0f0] font-medium">{batchDayRecord?.title || `Day ${dayNum}`}</span>
-                        <div className="flex items-center gap-3 shrink-0">
+                        <span className="flex-1 min-w-0 break-words text-[13px] text-[#f0f0f0] font-medium">{batchDayRecord?.title || `Day ${dayNum}`}</span>
+                        <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-3 shrink-0">
                           {isDirty && <span className="w-2 h-2 rounded-full bg-yellow-500" title="Unsaved order" />}
                           {progTasks.length > 0 && (
                             <span className="text-[10px] text-blue-400 font-bold font-rajdhani uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-950/30">
@@ -814,7 +843,7 @@ export default function TasksPage() {
                       </button>
 
                       {isExpanded && (
-                        <div className="px-5 pb-5 pt-2 bg-[#141414] border-t border-[#1e1e1e]">
+                        <div className="px-3 sm:px-5 pb-5 pt-2 bg-[#141414] border-t border-[#1e1e1e]">
                           {/* Program tasks — inherited, read-only */}
                           {progTasks.length > 0 && (
                             <div className="mb-3">
@@ -832,8 +861,8 @@ export default function TasksPage() {
                                       {idx + 1}
                                     </span>
                                     <div className="flex-1 min-w-0">
-                                      <p className="text-[13px] text-[#c0c0c0] font-medium truncate">{task.title}</p>
-                                      <div className="flex items-center gap-2 mt-0.5">
+                                      <p className="text-[13px] text-[#c0c0c0] font-medium break-words sm:truncate">{task.title}</p>
+                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                                         <span className="text-[10px] text-[#555] uppercase font-rajdhani font-bold">{task.proofType}</span>
                                         <span className="text-[10px] text-yellow-600 font-bold">{task.basePoints}pts</span>
                                         {task.isMilestone && <Star size={10} className="text-yellow-400/60 fill-yellow-400/60" />}
@@ -874,8 +903,8 @@ export default function TasksPage() {
                                     {idx + 1}
                                   </span>
                                   <div className={cn("flex-1 min-w-0", task.isActive === false && "opacity-50")}>
-                                    <p className="text-[13px] text-[#f0f0f0] font-medium truncate">{task.title}</p>
-                                    <div className="flex items-center gap-2 mt-0.5">
+                                    <p className="text-[13px] text-[#f0f0f0] font-medium break-words sm:truncate">{task.title}</p>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                                       <span className="text-[10px] text-[#666] uppercase font-rajdhani font-bold">{task.proofType}</span>
                                       <span className="text-[10px] text-yellow-500 font-bold">{task.basePoints}pts</span>
                                       {task.isMilestone && <Star size={10} className="text-yellow-400 fill-yellow-400" />}
@@ -892,23 +921,24 @@ export default function TasksPage() {
                                       )}
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                  {/* Hidden until hover only where the device can hover — always shown on touch */}
+                                  <div className="flex items-center gap-1 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                                     <button
                                       onClick={() => handleToggleInlineTaskActive(task)}
                                       title={task.isActive === false ? "Activate" : "Deactivate"}
-                                      className="p-1 rounded text-[#666] hover:text-white hover:bg-[#2a2a2a] transition-all"
+                                      className="p-2 sm:p-1 rounded text-[#666] hover:text-white hover:bg-[#2a2a2a] transition-all"
                                     >
                                       <CheckSquare size={12} />
                                     </button>
                                     <button
                                       onClick={() => openEditInlineTask(dayNum, task)}
-                                      className="p-1 rounded text-[#666] hover:text-white hover:bg-[#2a2a2a] transition-all"
+                                      className="p-2 sm:p-1 rounded text-[#666] hover:text-white hover:bg-[#2a2a2a] transition-all"
                                     >
                                       <Pencil size={12} />
                                     </button>
                                     <button
                                       onClick={() => setDeletingInlineTask({ batchId: selectedBatchId, taskId: task.id })}
-                                      className="p-1 rounded text-[#666] hover:text-red-400 hover:bg-red-900/20 transition-all"
+                                      className="p-2 sm:p-1 rounded text-[#666] hover:text-red-400 hover:bg-red-900/20 transition-all"
                                     >
                                       <Trash2 size={12} />
                                     </button>
@@ -958,14 +988,14 @@ export default function TasksPage() {
       {taskModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
           <div className="bg-[#141414] border border-[#2a2a2a] w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-7 py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
               <div className="flex items-center gap-3">
                 <CheckSquare size={18} className="text-[#dc2626]" />
                 <h3 className="font-rajdhani text-lg font-bold uppercase tracking-widest">{editingTask ? "Edit Task" : "New Task"}</h3>
               </div>
               <button onClick={() => setTaskModalOpen(false)} className="text-[#888] hover:text-white transition-colors"><X size={20} /></button>
             </div>
-            <div className="p-7 space-y-5 max-h-[75vh] overflow-y-auto">
+            <div className="p-4 sm:p-7 space-y-5 max-h-[calc(100dvh-11rem)] sm:max-h-[min(75vh,calc(100dvh-11rem))] overflow-y-auto">
               <div>
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Program *</label>
                 <select
@@ -1030,7 +1060,7 @@ export default function TasksPage() {
                   </div>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 items-end gap-4">
                 <div>
                   <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Day Number *</label>
                   <input type="number" min={1} value={taskForm.dayNumber ?? ""} onChange={e => setTaskField("dayNumber", parseInt(e.target.value) || 1)} className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
@@ -1056,7 +1086,7 @@ export default function TasksPage() {
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Content URL</label>
                 <input value={taskForm.contentUrl ?? ""} onChange={e => setTaskField("contentUrl", e.target.value)} placeholder="https://…" className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 items-end gap-4">
                 <div>
                   <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Base Points</label>
                   <input type="number" min={0} value={taskForm.basePoints ?? 100} onChange={e => setTaskField("basePoints", parseInt(e.target.value) || 0)} className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
@@ -1109,7 +1139,7 @@ export default function TasksPage() {
                 </div>
               </div>
             </div>
-            <div className="px-7 py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
               <button onClick={() => setTaskModalOpen(false)} className="px-5 py-2 rounded-lg border border-[#333] text-[#888] hover:text-white hover:border-[#555] text-[13px] font-bold font-rajdhani uppercase tracking-wider transition-all">Cancel</button>
               <button onClick={handleTaskSubmit} disabled={isSavingTask} className="flex items-center gap-2 bg-[#dc2626] text-white px-6 py-2 rounded-lg font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all disabled:opacity-50">
                 {isSavingTask && <Loader2 size={14} className="animate-spin" />}
@@ -1124,7 +1154,7 @@ export default function TasksPage() {
       {inlineModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
           <div className="bg-[#141414] border border-[#2a2a2a] w-full max-w-xl rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-7 py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
               <div className="flex items-center gap-3">
                 <ListChecks size={18} className="text-[#dc2626]" />
                 <h3 className="font-rajdhani text-lg font-bold uppercase tracking-widest">
@@ -1133,7 +1163,7 @@ export default function TasksPage() {
               </div>
               <button onClick={() => setInlineModal(null)} className="text-[#888] hover:text-white transition-colors"><X size={20} /></button>
             </div>
-            <div className="p-7 space-y-4 max-h-[70vh] overflow-y-auto">
+            <div className="p-4 sm:p-7 space-y-4 max-h-[calc(100dvh-11rem)] sm:max-h-[min(70vh,calc(100dvh-11rem))] overflow-y-auto">
               <div>
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Title *</label>
                 <input value={inlineForm.title} onChange={e => setInlineForm(f => ({ ...f, title: e.target.value }))} placeholder="Task title…" className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
@@ -1150,7 +1180,7 @@ export default function TasksPage() {
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Content URL</label>
                 <input value={inlineForm.contentUrl} onChange={e => setInlineForm(f => ({ ...f, contentUrl: e.target.value }))} placeholder="https://…" className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 items-end gap-4">
                 <div>
                   <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Base Points</label>
                   <input type="number" min={0} value={inlineForm.basePoints} onChange={e => setInlineForm(f => ({ ...f, basePoints: parseInt(e.target.value) || 0 }))} className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
@@ -1227,7 +1257,7 @@ export default function TasksPage() {
                 </button>
               </div>
             </div>
-            <div className="px-7 py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
               <button onClick={() => setInlineModal(null)} className="px-5 py-2 rounded-lg border border-[#333] text-[#888] hover:text-white hover:border-[#555] text-[13px] font-bold font-rajdhani uppercase tracking-wider transition-all">Cancel</button>
               <button onClick={handleInlineTaskSubmit} disabled={isSavingInline} className="flex items-center gap-2 bg-[#dc2626] text-white px-6 py-2 rounded-lg font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all disabled:opacity-50">
                 {isSavingInline && <Loader2 size={14} className="animate-spin" />}
@@ -1242,14 +1272,14 @@ export default function TasksPage() {
       {programModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
           <div className="bg-[#141414] border border-[#2a2a2a] w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-7 py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
               <div className="flex items-center gap-3">
                 <BookOpen size={18} className="text-[#dc2626]" />
                 <h3 className="font-rajdhani text-lg font-bold uppercase tracking-widest">{editingProgram ? "Edit Program" : "New Program"}</h3>
               </div>
               <button onClick={() => setProgramModalOpen(false)} className="text-[#888] hover:text-white transition-colors"><X size={20} /></button>
             </div>
-            <div className="p-7 space-y-5">
+            <div className="p-4 sm:p-7 space-y-5 max-h-[calc(100dvh-11rem)] overflow-y-auto">
               <div>
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Program Name *</label>
                 <input value={programForm.name} onChange={e => setProgramField("name", e.target.value)} placeholder="e.g. 90-Day Business Challenge" className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-11 px-4 text-white outline-none focus:border-[#dc2626] text-sm" />
@@ -1264,7 +1294,7 @@ export default function TasksPage() {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Course Modules Included</label>
-                <div className="flex gap-5 mt-1">
+                <div className="flex flex-wrap gap-x-5 gap-y-2 mt-1">
                   {(['Product', 'Service', 'Coach'] as const).map(mod => (
                     <label key={mod} className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -1285,7 +1315,7 @@ export default function TasksPage() {
                 <p className="text-[11px] text-[#555] mt-1.5">Leave all unchecked to include all modules.</p>
               </div>
             </div>
-            <div className="px-7 py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
+            <div className="px-4 sm:px-7 py-4 sm:py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
               <button onClick={() => setProgramModalOpen(false)} className="px-5 py-2 rounded-lg border border-[#333] text-[#888] hover:text-white hover:border-[#555] text-[13px] font-bold font-rajdhani uppercase tracking-wider transition-all">Cancel</button>
               <button onClick={handleProgramSubmit} disabled={isSavingProgram} className="flex items-center gap-2 bg-[#dc2626] text-white px-6 py-2 rounded-lg font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all disabled:opacity-50">
                 {isSavingProgram && <Loader2 size={14} className="animate-spin" />}

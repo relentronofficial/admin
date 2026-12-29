@@ -179,7 +179,7 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
         </div>
       </div>
       <div className="flex flex-col lg:flex-row lg:items-end gap-3 flex-wrap">
-        <div className="relative flex-1 max-w-xs">
+        <div className="relative lg:flex-1 sm:max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666]" />
           <input
             value={search}
@@ -268,7 +268,7 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
               <table className="w-full min-w-max">
                 <thead>
                   <tr className="border-b border-[#222]">
-                    <th className="sticky left-0 bg-[#181818] px-4 py-3 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">Member</th>
+                    <th className="sticky left-0 z-10 bg-[#181818] px-4 py-3 text-left text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">Member</th>
                     <th className="px-3 py-3 text-center text-[10px] uppercase tracking-[2px] text-[#666] font-bold font-rajdhani">Level</th>
                     {milestones.map((m, i) => (
                       <th key={m.id ?? m.label} className="px-2 py-3 text-center align-bottom min-w-[140px]">
@@ -285,9 +285,11 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
                 <tbody>
                   {rows.map((m) => (
                     <tr key={m.memberId} className="border-b border-[#1e1e1e] last:border-b-0 hover:bg-[#1f1f1f]">
-                      <td className="sticky left-0 bg-[#181818] px-4 py-2.5">
+                      <td className="sticky left-0 z-10 bg-[#181818] px-3 sm:px-4 py-2.5">
+                        <div className="w-[112px] sm:w-auto whitespace-normal break-words">
                         <Link href={`/members/${m.memberId}`} className="text-[13px] text-[#f0f0f0] font-medium hover:text-[#dc2626]">{m.name}</Link>
                         <div className="text-[11px] text-[#666]">{[m.memberCode, m.batchName].filter(Boolean).join(" · ")}</div>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         <span className={cn(
