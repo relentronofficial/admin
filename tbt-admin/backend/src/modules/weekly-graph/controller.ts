@@ -27,9 +27,13 @@ import {
   mapWithConcurrency,
   memberCells,
   milestoneLevel,
+  markedCell,
+  parseSkipReason,
   planCellStatus,
   planMilestoneCount,
   type MapStatus,
+  type MarkStatus,
+  type MilestoneMark,
   summarizeMap,
   type MapMemberRow,
   type MapMilestone,
@@ -634,23 +638,24 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   const truncated = members.length > MAX_MAP_MEMBERS;
   const list = members.slice(0, MAX_MAP_MEMBERS);
 
-  // Admin/mentor "In progress" marks for these members (one read).
+  // Admin/mentor marks (In progress / Yet to start / Skipped) for these members (one read).
   const progressRows = list.length
-    ? await prisma.$queryRawUnsafe<Array<{ memberId: string; milestoneId: string }>>(
-        `SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId"
+    ? await prisma.$queryRawUnsafe<Array<{ memberId: string; milestoneId: string } & MilestoneMark>>(
+        `SELECT member_id::text AS "memberId", milestone_id::text AS "milestoneId",
+                status, reason, updated_by AS by, updated_at AS at
          FROM member_milestone_progress WHERE member_id = ANY($1::uuid[])`,
         list.map((m) => m.id),
       ).catch(() => [])
     : [];
-  const inProgress = new Map<string, Set<string>>();
+  const marks = new Map<string, Map<string, MilestoneMark>>();
   for (const r of progressRows) {
-    if (!inProgress.has(r.memberId)) inProgress.set(r.memberId, new Set());
-    inProgress.get(r.memberId)!.add(r.milestoneId);
+    if (!marks.has(r.memberId)) marks.set(r.memberId, new Map());
+    marks.get(r.memberId)!.set(r.milestoneId, r);
   }
 
   const rows: MapMemberRow[] = await mapWithConcurrency(list, 6, async (m) => {
     const graph = await loadMemberWeeklyGraph(prisma, m.id).catch(() => null);
-    const cells = memberCells(milestones, graph?.config.milestones, inProgress.get(m.id));
+    const cells = memberCells(milestones, graph?.config.milestones, marks.get(m.id));
     return {
       memberId: m.id,
       name: [m.firstName, m.lastName].filter(Boolean).join(' ').trim() || m.memberCode || 'Member',
@@ -664,20 +669,23 @@ export async function milestoneMapHandler(req: FastifyRequest<{ Params: P; Query
   return ok(reply, { program, milestones, members: rows, truncated, ...summarizeMap(milestones.length, rows) });
 }
 
-// PUT /api/weekly-graph/admin/members/:memberId/milestones/:milestoneId/status { status }
+// PUT /api/weekly-graph/admin/members/:memberId/milestones/:milestoneId/status { status, reason? }
 // Milestone Map dropdown. Completed = an admin/mentor record (the member's own
-// graph shows it too); In progress = a member_milestone_progress mark; Not
-// started = neither. A milestone reached by an approved task or reported
+// graph shows it too); In progress, Yet to start and Skipped (which needs a
+// reason) = a member_milestone_progress mark; Not started = neither. A milestone reached by an approved task or reported
 // revenue stays Completed (409). Returns the cell as the map shows it.
 export async function setMemberMilestoneStatusHandler(
   req: FastifyRequest<{ Params: M & { milestoneId: string } }>, reply: FastifyReply,
 ) {
   const acting = await requireRecorder(req, reply);
   if (!acting) return;
-  const status = (req.body as { status?: unknown } | undefined)?.status;
+  const { status, reason: rawReason } = (req.body ?? {}) as { status?: unknown; reason?: unknown };
   if (typeof status !== 'string' || !MAP_STATUSES.includes(status as MapStatus)) {
-    return fail(reply, 400, 'Status must be completed, in_progress or not_started');
+    return fail(reply, 400, `Status must be one of ${MAP_STATUSES.join(', ')}`);
   }
+  const skip = status === 'skipped' ? parseSkipReason(rawReason) : null;
+  if (skip && !skip.ok) return fail(reply, 400, skip.error);
+  const reason = skip?.ok ? skip.reason : null;
   const milestoneId = req.params.milestoneId;
   if (!UUID.test(milestoneId)) return fail(reply, 400, 'Invalid milestone id');
   const member = await memberProgram(req, reply);
@@ -712,10 +720,11 @@ export async function setMemberMilestoneStatusHandler(
     }
     if (plan.progress === 'set') {
       await tx.$executeRawUnsafe(
-        `INSERT INTO member_milestone_progress (member_id, milestone_id, updated_by)
-         VALUES ($1::uuid, $2::uuid, $3)
-         ON CONFLICT (member_id, milestone_id) DO UPDATE SET updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-        member.id, milestoneId, by,
+        `INSERT INTO member_milestone_progress (member_id, milestone_id, updated_by, status, reason)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+         ON CONFLICT (member_id, milestone_id) DO UPDATE
+           SET updated_by = EXCLUDED.updated_by, status = EXCLUDED.status, reason = EXCLUDED.reason, updated_at = NOW()`,
+        member.id, milestoneId, by, status, reason,
       );
     } else {
       await tx.$executeRawUnsafe(
@@ -731,6 +740,7 @@ export async function setMemberMilestoneStatusHandler(
   const reached = !!ms?.reached;
   return ok(reply, {
     memberId: member.id, milestoneId,
-    cell: { reached, reachedBy: reached ? ms!.reachedBy : null, status: reached ? 'completed' : plan.progress === 'set' ? 'in_progress' : 'not_started' },
+    cell: markedCell(reached, reached ? ms!.reachedBy : null,
+      plan.progress === 'set' ? { status: status as MarkStatus, reason, by, at: new Date() } : null),
   });
 }

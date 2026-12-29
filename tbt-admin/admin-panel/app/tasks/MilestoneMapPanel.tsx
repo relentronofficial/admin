@@ -1,8 +1,9 @@
 "use client";
 
 // Tasks → Milestone Map: one row per member, one column per Weekly Graph
-// milestone of the program. Each cell is a status — Completed, In progress or
-// Not started — that Admin / Super Admin / Mentor change from a dropdown.
+// milestone of the program. Each cell is a status — Completed, In progress, Yet
+// to start, Skipped or Not started — that Admin / Super Admin / Mentor change
+// from a dropdown. Skipped needs a reason; clicking a Skipped cell shows it.
 // Completed means the member reached it exactly as their own graph shows it
 // (approved linked task, reported revenue, or an admin/mentor record — choosing
 // Completed saves such a record). A milestone reached by a task or revenue is
@@ -12,14 +13,16 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, Loader2, Search, Map as MapIcon, Save, Trophy, CheckCircle2, Clock, Circle, Lock } from "lucide-react";
+import { ChevronDown, Loader2, Search, Map as MapIcon, Save, Trophy, CheckCircle2, Clock, Circle, CircleDashed, SkipForward, MessageSquareText, Lock } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
+import { SkipMilestoneDialog } from "./SkipMilestoneDialog";
 import {
   useMilestoneMap, useSetMilestoneCount, useSetMemberMilestoneStatus,
   type MilestoneMapCell, type MilestoneMapStatus,
 } from "@/lib/hooks/useTbt";
 
+const NEEDS_GRAPH = "Save this program's Weekly Graph first, then set statuses.";
 const DEFAULT_SCOPE = "default";
 const MAX_COUNT = 20;
 const errMsg = (e: any, fallback: string) => e?.response?.data?.error || e?.error || e?.message || fallback;
@@ -33,9 +36,11 @@ const REACHED_BY: Record<string, string> = {
 const STATUS: Record<MilestoneMapStatus, { label: string; Icon: typeof Circle; cls: string }> = {
   completed: { label: "Completed", Icon: CheckCircle2, cls: "bg-[#16a34a]/15 border-[#16a34a]/50 text-[#22c55e]" },
   in_progress: { label: "In progress", Icon: Clock, cls: "bg-[#f59e0b]/10 border-[#f59e0b]/50 text-[#fbbf24]" },
+  yet_to_start: { label: "Yet to start", Icon: CircleDashed, cls: "bg-[#3b82f6]/10 border-[#3b82f6]/50 text-[#60a5fa]" },
+  skipped: { label: "Skipped", Icon: SkipForward, cls: "bg-[#a855f7]/10 border-[#a855f7]/50 text-[#c084fc]" },
   not_started: { label: "Not started", Icon: Circle, cls: "bg-[#141414] border-[#2a2a2a] text-[#777]" },
 };
-const STATUS_ORDER: MilestoneMapStatus[] = ["completed", "in_progress", "not_started"];
+const STATUS_ORDER: MilestoneMapStatus[] = ["completed", "in_progress", "yet_to_start", "skipped", "not_started"];
 
 /** A selectable filter badge (program / batch). */
 function Badge({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
@@ -56,8 +61,8 @@ function Badge({ active, onClick, children }: { active: boolean; onClick: () => 
 
 /** One member × milestone status: a coloured dropdown, or a locked pill when reached by a task / revenue. */
 function StatusCell({
-  cell, label, saving, onChange,
-}: { cell: MilestoneMapCell; label: string; saving: boolean; onChange: (s: MilestoneMapStatus) => void }) {
+  cell, label, saving, onChange, onOpenSkip,
+}: { cell: MilestoneMapCell; label: string; saving: boolean; onChange: (s: MilestoneMapStatus) => void; onOpenSkip: () => void }) {
   const st = STATUS[cell.status];
   const locked = cell.reached && cell.reachedBy !== "record";
   if (locked) {
@@ -68,6 +73,21 @@ function StatusCell({
       >
         <st.Icon size={13} /> {st.label} <Lock size={10} className="opacity-60" />
       </div>
+    );
+  }
+  if (cell.status === "skipped") {
+    return (
+      <button
+        type="button"
+        onClick={onOpenSkip}
+        disabled={saving}
+        aria-label={`${label}: Skipped. Show reason`}
+        title={cell.skip?.reason ? `Skipped: ${cell.skip.reason}` : "Skipped"}
+        className={cn("mx-auto w-[124px] h-8 rounded-full border flex items-center gap-1.5 px-2.5 text-[11px] font-bold hover:brightness-125 disabled:cursor-wait", st.cls, saving && "opacity-60")}
+      >
+        {saving ? <Loader2 size={13} className="animate-spin" /> : <st.Icon size={13} />} {st.label}
+        <MessageSquareText size={12} className="ml-auto" />
+      </button>
     );
   }
   return (
@@ -108,14 +128,16 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
   const setCount = useSetMilestoneCount(programId);
   const setStatus = useSetMemberMilestoneStatus();
   const [savingCell, setSavingCell] = useState<string | null>(null);
+  const [skipDialog, setSkipDialog] = useState<{ memberId: string; memberName: string; milestoneId: string; label: string; cell: MilestoneMapCell } | null>(null);
 
-  async function changeStatus(memberId: string, milestoneId: string | null, label: string, status: MilestoneMapStatus) {
-    if (!milestoneId) { toast.error("Save this program's Weekly Graph first, then set statuses."); return; }
+  async function changeStatus(memberId: string, milestoneId: string | null, label: string, status: MilestoneMapStatus, reason?: string) {
+    if (!milestoneId) { toast.error(NEEDS_GRAPH); return; }
     const key = `${memberId}:${milestoneId}`;
     setSavingCell(key);
     try {
-      await setStatus.mutateAsync({ memberId, milestoneId, status });
+      await setStatus.mutateAsync({ memberId, milestoneId, status, reason });
       toast.success(`${label}: ${STATUS[status].label}`);
+      setSkipDialog(null);
     } catch (e) {
       toast.error(errMsg(e, "Could not update the status"));
     } finally {
@@ -278,6 +300,9 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
                         {(data.inProgressPerMilestone?.[i] ?? 0) > 0 && (
                           <div className="text-[10px] text-[#fbbf24]" title="In progress">{data.inProgressPerMilestone[i]} in progress</div>
                         )}
+                        {(data.skippedPerMilestone?.[i] ?? 0) > 0 && (
+                          <div className="text-[10px] text-[#c084fc]" title="Skipped">{data.skippedPerMilestone[i]} skipped</div>
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -301,13 +326,17 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
                       </td>
                       {m.cells.map((c, i) => {
                         const ms = milestones[i];
+                        const openSkip = () => ms?.id
+                          ? setSkipDialog({ memberId: m.memberId, memberName: m.name, milestoneId: ms.id, label: ms.label, cell: c })
+                          : toast.error(NEEDS_GRAPH);
                         return (
                           <td key={i} className="px-2 py-2.5">
                             <StatusCell
                               cell={c}
                               label={ms?.label ?? ""}
                               saving={savingCell === `${m.memberId}:${ms?.id}`}
-                              onChange={(s) => changeStatus(m.memberId, ms?.id ?? null, ms?.label ?? "", s)}
+                              onChange={(s) => (s === "skipped" ? openSkip() : changeStatus(m.memberId, ms?.id ?? null, ms?.label ?? "", s))}
+                              onOpenSkip={openSkip}
                             />
                           </td>
                         );
@@ -322,6 +351,19 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
             )}
           </div>
         </>
+      )}
+
+      {skipDialog && (
+        <SkipMilestoneDialog
+          label={skipDialog.label}
+          memberName={skipDialog.memberName}
+          skip={skipDialog.cell.status === "skipped" ? skipDialog.cell.skip ?? { reason: null, by: null, at: null } : null}
+          statuses={STATUS_ORDER.filter((s) => s !== "skipped").map((s) => ({ value: s, label: STATUS[s].label }))}
+          saving={savingCell !== null}
+          onClose={() => setSkipDialog(null)}
+          onSkip={(reason) => changeStatus(skipDialog.memberId, skipDialog.milestoneId, skipDialog.label, "skipped", reason)}
+          onChangeStatus={(s) => changeStatus(skipDialog.memberId, skipDialog.milestoneId, skipDialog.label, s)}
+        />
       )}
     </div>
   );
