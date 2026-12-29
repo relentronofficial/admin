@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/apiClient';
+import { fetchAllPages } from '../api/fetchAllPages';
 
 export interface TaskInitiativeInput {
   programId: string;
@@ -38,10 +39,10 @@ export const useCreateTaskInitiative = () => {
 export const useListTasks = (params?: { programId?: string; stepId?: string }) => {
   return useQuery({
     queryKey: ['tasks', params],
-    queryFn: async () => {
-      const res: any = await apiClient.get('/api/tasks', { params });
-      return res.data || res;
-    },
+    // The Tasks tab searches, filters and counts on the client, so it needs every
+    // task, not just the API's first page of 500.
+    queryFn: () =>
+      fetchAllPages<any>((page, limit) => apiClient.get('/api/tasks', { params: { ...params, page, limit } }) as any),
   });
 };
 
