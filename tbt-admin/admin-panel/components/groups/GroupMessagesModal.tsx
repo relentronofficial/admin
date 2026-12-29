@@ -7,6 +7,10 @@
 // member's message (live socket event, unread count, push notification)
 // and show under the admin's name.
 
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
+import { VoiceRecorder } from "@/components/shared/VoiceRecorder";
+import { uploadChatVoiceNote } from "@/lib/api/voiceNotes";
+import { mediaLabel } from "@/lib/mediaLabel";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -75,7 +79,7 @@ function senderNameOf(m: AdminChatGroupMessage): string {
 
 function previewText(m: { body: string | null; mediaType: string | null; deletedForEveryone: boolean }): string {
   if (m.deletedForEveryone) return "message deleted";
-  return stripFormatting(m.body) ?? (m.mediaType ? `[${m.mediaType}]` : "");
+  return stripFormatting(m.body) ?? (m.mediaType ? mediaLabel(m.mediaType) : "");
 }
 
 const EDIT_WINDOW_MS = 5 * 60 * 1000;
@@ -289,7 +293,7 @@ export function GroupMessagesModal({ group, onClose }: Props) {
                       ) : m.mediaType === "video" ? (
                         <video src={m.mediaUrl} controls preload="metadata" className="mt-2 max-h-64 max-w-full rounded-md border border-[#2a2a2a]" />
                       ) : m.mediaType === "audio" ? (
-                        <audio src={m.mediaUrl} controls preload="metadata" className="mt-2 max-w-full" />
+                        <VoicePlayer src={m.mediaUrl} className="mt-2" />
                       ) : (
                         <a
                           href={m.mediaUrl}
@@ -391,8 +395,16 @@ export function GroupMessagesModal({ group, onClose }: Props) {
               </button>
             </div>
           )}
-          <div className="flex items-end gap-2">
+          <div className="relative flex items-end gap-2">
             <AttachMenu disabled={busy || !!editing} onFile={setFile} onPoll={() => setCreatingPoll(true)} onLocation={() => setSharingLocation(true)} />
+            <VoiceRecorder
+              disabled={busy || !!editing}
+              upload={uploadChatVoiceNote}
+              onSend={async (mediaUrl) => {
+                await sendMessage.mutateAsync({ groupId: group.id, mediaUrl, mediaType: "audio", replyToId: replyTo?.id });
+                setReplyTo(null);
+              }}
+            />
             <EpisodeLinkButton value={text} onChange={setText} textareaRef={textInput} />
             <textarea
               ref={textInput}

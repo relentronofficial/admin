@@ -1,256 +1,182 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Mic, Trash2 } from "lucide-react";
+import { Loader2, Mic, Send, Square, Trash2 } from "lucide-react";
+import toast from "react-hot-toast";
+import { VoicePlayer } from "./VoicePlayer";
+import { formatDuration, microphoneProblem, startVoiceRecording, type VoiceRecording } from "@/lib/voiceNotes";
 
-interface VoiceRecorderProps {
-  disabled?: boolean;
-  /**
-   * Called with the recorded audio blob when the user releases the button.
-   * The recorder handles the entire lifecycle (permission prompt → record
-   * → stop) internally.
-   */
-  onRecorded: (blob: Blob, durationSeconds: number) => void;
-  /**
-   * Show a spinner instead of the mic when a previous recording is
-   * still uploading. Prevents double-tap during upload.
-   */
-  uploading?: boolean;
-}
+const C = { accent: "var(--color-accent)", text: "var(--color-text-normal)", muted: "var(--color-text-secondary)", border: "var(--color-border-subtle)", panel: "var(--color-bg-surface)" };
+/** Pressing longer than this means "hold to talk": letting go sends. */
+const HOLD_MS = 500;
 
 /**
- * WhatsApp-style hold-to-record voice note button.
- *
- * Interaction:
- *   pointerdown → request mic permission → start MediaRecorder
- *   during hold → show floating "0:03 ● Recording" bar with slide-left-to-cancel
- *   pointerup   → stop recording and pass blob to onRecorded
- *   pointerleave/cancel-drag → discard recording
- *
- * We use `pointer` events (not touch/mouse separately) so a single
- * handler covers desktop + mobile. The MediaRecorder mime type is
- * negotiated at runtime — Chromium picks `audio/webm;codecs=opus`,
- * Safari picks `audio/mp4`. Either is acceptable to R2/Bunny.
+ * Voice note button for a chat composer. There is no time limit.
+ *   Tap: records hands-free until you send, stop (to listen first) or delete.
+ *   Hold: records while held; let go to send, slide left to delete.
+ * While in use it covers the composer, so its parent must be position: relative.
+ * Give it key={chat id}: a recording must never end up in another chat.
+ * If sending fails the recording stays here, ready to send again.
  */
-export function VoiceRecorder({ disabled, onRecorded, uploading }: VoiceRecorderProps) {
-  const [recording, setRecording] = useState(false);
+export function VoiceRecorder({ disabled, upload, onSend }: {
+  disabled?: boolean;
+  /** Stores the recording and returns its URL. */
+  upload: (blob: Blob, seconds: number, onProgress: (percent: number) => void) => Promise<string>;
+  /** Sends the message. */
+  onSend: (url: string) => Promise<unknown>;
+}) {
+  const [state, setState] = useState<"idle" | "starting" | "recording" | "ready" | "sending">("idle");
   const [seconds, setSeconds] = useState(0);
+  const [percent, setPercent] = useState(0);
   const [cancelling, setCancelling] = useState(false);
-  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [note, setNote] = useState<{ blob: Blob; seconds: number; src: string } | null>(null);
 
-  const streamRef = useRef<MediaStream | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const startAtRef = useRef<number>(0);
-  const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pointerDownXRef = useRef<number>(0);
-  // Track whether the caller's onRecorded should fire on stop. Because
-  // we use pointerleave to signal cancel, and MediaRecorder.onstop fires
-  // asynchronously, we need a ref (not state) to read at the moment of
-  // the actual stop event.
-  const shouldEmitRef = useRef<boolean>(true);
-
-  const cleanupStream = useCallback(() => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-  }, []);
-
-  const clearTick = useCallback(() => {
-    if (tickRef.current) clearInterval(tickRef.current);
-    tickRef.current = null;
-  }, []);
-
-  const stopRecording = useCallback(
-    (emit: boolean) => {
-      shouldEmitRef.current = emit;
-      const r = recorderRef.current;
-      if (!r) {
-        setRecording(false);
-        cleanupStream();
-        return;
-      }
-      if (r.state !== "inactive") {
-        try {
-          r.stop();
-        } catch {
-          /* already stopped */
-        }
-      }
-      // The rest is finalised in the MediaRecorder.onstop handler set at
-      // start time.
-    },
-    [cleanupStream],
-  );
-
-  const startRecording = useCallback(async () => {
-    if (recording || uploading) return;
-    setPermissionDenied(false);
-    chunksRef.current = [];
-    shouldEmitRef.current = true;
-
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      setPermissionDenied(true);
-      // Reset the visual state after 2s so users see the reason briefly
-      // before the button becomes tappable again.
-      setTimeout(() => setPermissionDenied(false), 2000);
-      return;
-    }
-
-    streamRef.current = stream;
-
-    // Prefer opus/webm; fall back to whatever the browser will accept.
-    const preferred = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/mp4",
-      "audio/mpeg",
-    ];
-    let mimeType: string | undefined;
-    for (const mt of preferred) {
-      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(mt)) {
-        mimeType = mt;
-        break;
-      }
-    }
-    const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType })
-      : new MediaRecorder(stream);
-
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-    };
-    recorder.onstop = () => {
-      clearTick();
-      const emit = shouldEmitRef.current;
-      const durationSec = Math.max(1, Math.round((Date.now() - startAtRef.current) / 1000));
-      // Collect the recorded audio into a single blob. Use whatever
-      // mime type the recorder was actually configured with (may
-      // differ from what we requested on some browsers).
-      const blob = new Blob(chunksRef.current, {
-        type: recorder.mimeType || "audio/webm",
-      });
-      chunksRef.current = [];
-      cleanupStream();
-      recorderRef.current = null;
-      setRecording(false);
-      setSeconds(0);
-      setCancelling(false);
-      if (emit && blob.size > 0) onRecorded(blob, durationSec);
-    };
-
-    recorderRef.current = recorder;
-    startAtRef.current = Date.now();
-    recorder.start();
-    setRecording(true);
-    setSeconds(0);
-    tickRef.current = setInterval(() => {
-      setSeconds(Math.floor((Date.now() - startAtRef.current) / 1000));
-    }, 250);
-  }, [cleanupStream, clearTick, onRecorded, recording, uploading]);
+  const rec = useRef<VoiceRecording | null>(null);
+  const press = useRef<{ at: number; x: number } | null>(null);
+  const sendWhenDone = useRef(false);
+  const uploadedUrl = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const latest = useRef({ upload, onSend });
+  latest.current = { upload, onSend };
 
   useEffect(() => {
-    return () => {
-      // Component unmount — make sure the stream is released so the tab
-      // isn't holding the microphone indefinitely.
-      clearTick();
-      cleanupStream();
-      recorderRef.current = null;
-    };
-  }, [cleanupStream, clearTick]);
+    mounted.current = true;
+    return () => { mounted.current = false; rec.current?.cancel(); };
+  }, []);
+  useEffect(() => () => { if (note) URL.revokeObjectURL(note.src); }, [note]);
+  useEffect(() => {
+    if (state !== "recording") return;
+    const t = setInterval(() => setSeconds((Date.now() - (rec.current?.startedAt ?? Date.now())) / 1000), 250);
+    return () => clearInterval(t);
+  }, [state]);
+
+  const reset = () => { setNote(null); setState("idle"); setProblem(""); setSeconds(0); setPercent(0); uploadedUrl.current = null; };
+
+  const send = useCallback(async (n: { blob: Blob; seconds: number }) => {
+    // The target chat is the one shown now, even if another is opened meanwhile.
+    const { upload: up, onSend: deliver } = latest.current;
+    setState("sending"); setProblem(""); setPercent(0);
+    try {
+      uploadedUrl.current ??= await up(n.blob, n.seconds, (p) => { if (mounted.current) setPercent(p); });
+      await deliver(uploadedUrl.current);
+      if (mounted.current) reset();
+    } catch {
+      if (!mounted.current) { toast.error("A voice note could not be sent."); return; }
+      setProblem("Couldn't send. Check your connection and try again.");
+      setState("ready");
+    }
+  }, []);
+
+  const start = async () => {
+    if (state !== "idle" || disabled) return;
+    setProblem(""); setState("starting"); setSeconds(0); setCancelling(false);
+    sendWhenDone.current = false;
+    try {
+      const r = await startVoiceRecording((blob, secs) => {
+        rec.current = null;
+        if (!mounted.current) return;
+        setCancelling(false); setHolding(false);
+        if (!blob) { setState("idle"); return; }
+        const n = { blob, seconds: secs, src: URL.createObjectURL(blob) };
+        setNote(n);
+        if (sendWhenDone.current) void send(n); else setState("ready");
+      });
+      if (!mounted.current) { r.cancel(); return; }
+      rec.current = r;
+      setState("recording");
+    } catch (e) {
+      if (!mounted.current) return;
+      setState("idle"); setHolding(false);
+      setProblem(microphoneProblem(e));
+    }
+  };
+  const finish = (andSend: boolean) => { sendWhenDone.current = andSend; rec.current?.stop(); };
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (disabled || uploading) return;
-    e.preventDefault();
-    (e.target as HTMLButtonElement).setPointerCapture?.(e.pointerId);
-    pointerDownXRef.current = e.clientX;
-    void startRecording();
+    if (disabled || state !== "idle" || e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    press.current = { at: Date.now(), x: e.clientX };
+    setHolding(true);
+    void start();
   };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!recording) return;
-    // Slide-left-to-cancel: 80 px of leftward drag flags the recording
-    // as cancelled visually. Actual cancellation happens on pointerup.
-    const dx = e.clientX - pointerDownXRef.current;
-    setCancelling(dx < -80);
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!press.current || !rec.current) return;
+    // On a phone the button can sit close to the left edge: the distance must fit there.
+    const { x } = press.current;
+    setCancelling(x - e.clientX > Math.min(80, x * 0.6));
   };
-
   const onPointerUp = () => {
-    if (!recording) return;
-    stopRecording(!cancelling);
+    const p = press.current;
+    press.current = null;
+    setHolding(false);
+    // A tap, or the microphone question took the press: keep recording hands-free.
+    if (!p || !rec.current || Date.now() - p.at < HOLD_MS || Date.now() - rec.current.startedAt < HOLD_MS) return;
+    if (cancelling) rec.current.cancel(); else finish(true);
   };
+  // The system took the touch away (a scroll, a call): keep what is being said.
+  const onPointerCancel = () => { press.current = null; setHolding(false); setCancelling(false); };
 
-  const onPointerCancel = () => {
-    if (!recording) return;
-    stopRecording(false);
-  };
-
-  const displaySeconds = `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, "0")}`;
+  const icon = "w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0";
+  const open = state === "recording" || state === "ready" || state === "sending";
 
   return (
     <>
       <button
-        type="button"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerCancel}
-        onPointerCancel={onPointerCancel}
-        disabled={disabled || uploading}
-        className="w-10 h-10 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--color-surface-overlay)] disabled:opacity-40 flex-shrink-0 touch-none"
-        aria-label="Hold to record voice note"
-        title={permissionDenied ? "Microphone permission denied" : "Hold to record"}
+        type="button" disabled={disabled} aria-busy={state === "starting"}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
+        onClick={(e) => { if (e.detail === 0) void start(); /* keyboard */ }}
+        onContextMenu={(e) => e.preventDefault()}
+        className={`${icon} touch-none select-none disabled:opacity-40`} style={{ color: C.muted }}
+        aria-label="Record voice note" title="Tap to record, or hold and let go to send"
       >
-        {uploading ? (
-          <Loader2 size={16} className="animate-spin" />
-        ) : (
-          <Mic size={16} className={recording ? "text-red-500" : undefined} />
-        )}
+        {state === "starting" ? <Loader2 size={16} className="animate-spin" /> : <Mic size={16} />}
       </button>
 
-      {recording && (
-        <div
-          className="fixed inset-x-0 bottom-24 mx-auto max-w-md z-50 flex items-center justify-between gap-3 px-4 py-3 rounded-full shadow-2xl"
-          style={{
-            background: "var(--color-modal-bg)",
-            border: "1px solid var(--color-border-medium)",
-          }}
-        >
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <span
-              className="inline-block w-2.5 h-2.5 rounded-full animate-pulse"
-              style={{ background: cancelling ? "#6b7280" : "#ef4444" }}
-            />
-            <span
-              className="text-sm font-semibold"
-              style={{ color: cancelling ? "var(--color-text-secondary)" : "var(--color-text-normal)" }}
-            >
-              {displaySeconds}
-            </span>
-            <span className="text-xs text-muted-foreground truncate">
-              {cancelling ? "Release to cancel" : "Slide left to cancel"}
-            </span>
+      {open && (
+        <div className="absolute inset-0 z-20 flex flex-col justify-center gap-1 px-3 py-2" style={{ background: C.panel, minHeight: 60 }}
+          role="group" aria-label="Voice note">
+          <div className="flex items-center gap-2">
+            {state !== "sending" && (
+              <button type="button" aria-label="Delete voice note" title="Delete" className={icon} style={{ color: C.muted }}
+                onClick={() => (rec.current ? rec.current.cancel() : reset())}>
+                <Trash2 size={16} />
+              </button>
+            )}
+            {state === "recording" && (
+              <>
+                <span className="inline-block w-2.5 h-2.5 rounded-full animate-pulse flex-shrink-0" style={{ background: cancelling ? "#6b7280" : "#ef4444" }} />
+                <span className="text-sm font-semibold tabular-nums" style={{ color: C.text }}>{formatDuration(seconds)}</span>
+                <span className="flex-1 min-w-0 truncate text-xs" style={{ color: C.muted }}>
+                  {cancelling ? "Let go to delete" : holding ? "Let go to send · slide left to delete" : "Recording"}
+                </span>
+                <button type="button" aria-label="Stop and listen" title="Stop and listen" className={icon} style={{ color: "#ef4444", border: `1px solid ${C.border}` }} onClick={() => finish(false)}>
+                  <Square size={14} />
+                </button>
+              </>
+            )}
+            {state === "ready" && note && <div className="flex-1 min-w-0"><VoicePlayer src={note.src} seconds={note.seconds} label="Your voice note" /></div>}
+            {state === "sending" && (
+              <span className="flex-1 min-w-0 flex items-center gap-2 text-sm px-2" style={{ color: C.text }} role="status">
+                <Loader2 size={16} className="animate-spin" /> Sending voice note{percent > 0 && percent < 100 ? ` ${percent}%` : "…"}
+              </span>
+            )}
+            {state !== "sending" && (
+              <button type="button" aria-label="Send voice note" title="Send" className={`${icon} text-white`} style={{ background: C.accent }}
+                onClick={() => (rec.current ? finish(true) : note && void send(note))}>
+                <Send size={14} />
+              </button>
+            )}
           </div>
-          {cancelling ? (
-            <Trash2 size={16} className="text-muted-foreground" />
-          ) : (
-            <Mic size={16} className="text-red-500" />
-          )}
+          {problem && <p className="text-[11px] px-2 text-red-500" role="alert">{problem}</p>}
         </div>
       )}
-
-      {permissionDenied && (
-        <div
-          className="fixed inset-x-0 bottom-24 mx-auto max-w-md z-50 text-center text-xs px-4 py-2 rounded-full"
-          style={{
-            background: "var(--color-modal-bg)",
-            border: "1px solid var(--color-border-medium)",
-            color: "var(--color-text-secondary)",
-          }}
-        >
-          Microphone permission denied.
+      {!open && problem && (
+        <div className="absolute inset-x-3 bottom-full mb-2 z-20 flex items-start justify-between gap-2 text-xs px-4 py-2 rounded-xl" role="alert"
+          style={{ background: C.panel, border: `1px solid ${C.border}`, color: C.text }}>
+          {problem}
+          <button type="button" className="font-bold underline flex-shrink-0" onClick={() => setProblem("")}>OK</button>
         </div>
       )}
     </>

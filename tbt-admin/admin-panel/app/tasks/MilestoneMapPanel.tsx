@@ -11,6 +11,7 @@
 // Admin / Super Admin can set how many milestones the program maps; the server
 // disables or adds milestones and never deletes one.
 
+import { uploadReviewVoiceNote, type RecordedVoice } from "@/lib/api/voiceNotes";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, Loader2, Search, Map as MapIcon, Save, Trophy, CheckCircle2, Clock, Circle, CircleDashed, SkipForward, MessageSquareText, Lock } from "lucide-react";
@@ -82,7 +83,7 @@ function StatusCell({
         onClick={onOpenSkip}
         disabled={saving}
         aria-label={`${label}: Skipped. Show reason`}
-        title={cell.skip?.reason ? `Skipped: ${cell.skip.reason}` : "Skipped"}
+        title={cell.skip?.reason ? `Skipped: ${cell.skip.reason}` : cell.skip?.voiceUrl ? "Skipped: voice note" : "Skipped"}
         className={cn("mx-auto w-[124px] h-8 rounded-full border flex items-center gap-1.5 px-2.5 text-[11px] font-bold hover:brightness-125 disabled:cursor-wait", st.cls, saving && "opacity-60")}
       >
         {saving ? <Loader2 size={13} className="animate-spin" /> : <st.Icon size={13} />} {st.label}
@@ -130,12 +131,13 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
   const [savingCell, setSavingCell] = useState<string | null>(null);
   const [skipDialog, setSkipDialog] = useState<{ memberId: string; memberName: string; milestoneId: string; label: string; cell: MilestoneMapCell } | null>(null);
 
-  async function changeStatus(memberId: string, milestoneId: string | null, label: string, status: MilestoneMapStatus, reason?: string) {
+  async function changeStatus(memberId: string, milestoneId: string | null, label: string, status: MilestoneMapStatus, skip?: { reason: string; voice: RecordedVoice | null; keepVoiceUrl: string | null }) {
     if (!milestoneId) { toast.error(NEEDS_GRAPH); return; }
     const key = `${memberId}:${milestoneId}`;
     setSavingCell(key);
     try {
-      await setStatus.mutateAsync({ memberId, milestoneId, status, reason });
+      const reasonVoiceUrl = (skip?.voice ? await uploadReviewVoiceNote(skip.voice) : skip?.keepVoiceUrl) ?? undefined;
+      await setStatus.mutateAsync({ memberId, milestoneId, status, reason: skip?.reason, reasonVoiceUrl });
       toast.success(`${label}: ${STATUS[status].label}`);
       setSkipDialog(null);
     } catch (e) {
@@ -361,7 +363,7 @@ export function MilestoneMapPanel({ programs, batches }: { programs: any[]; batc
           statuses={STATUS_ORDER.filter((s) => s !== "skipped").map((s) => ({ value: s, label: STATUS[s].label }))}
           saving={savingCell !== null}
           onClose={() => setSkipDialog(null)}
-          onSkip={(reason) => changeStatus(skipDialog.memberId, skipDialog.milestoneId, skipDialog.label, "skipped", reason)}
+          onSkip={(reason, voice, keepVoiceUrl) => changeStatus(skipDialog.memberId, skipDialog.milestoneId, skipDialog.label, "skipped", { reason, voice, keepVoiceUrl })}
           onChangeStatus={(s) => changeStatus(skipDialog.memberId, skipDialog.milestoneId, skipDialog.label, s)}
         />
       )}

@@ -1,13 +1,15 @@
 "use client";
 
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
+import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
+import { TaskFeedbackEditor } from "@/components/shared/TaskFeedbackEditor";
 import { TaskProofItems, proofItemsOf } from "@/components/shared/TaskProofItems";
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock,
-  FileText, Filter, GraduationCap, Link, Loader2, RefreshCw, Search, X,
+  AlertTriangle, Calendar, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock,
+  FileText, Filter, Pencil, GraduationCap, Link, Loader2, RefreshCw, Search,
 } from "lucide-react";
-import { toast } from "react-hot-toast";
-import { useListAllTaskSubmissions, useReviewTaskSubmission } from "@/lib/hooks/useTasks";
+import { useListAllTaskSubmissions } from "@/lib/hooks/useTasks";
 import { cn } from "@/lib/utils";
 
 // Member task submissions with batch / date-range / status / day / search filters
@@ -59,7 +61,6 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [rejectModal, setRejectModal] = useState<{ subId: string; name: string; feedback: string } | null>(null);
 
   // Debounce the free-text search so typing doesn't fire a request per keystroke.
   useEffect(() => {
@@ -81,7 +82,6 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
     search: search || undefined,
     ...(isRecent ? { order: "recent" as const, limit: PAGE_SIZE, page } : {}),
   });
-  const review = useReviewTaskSubmission();
 
   const rows: any[] = useMemo(() => data?.data ?? [], [data]);
   const meta = data?.meta;
@@ -117,26 +117,6 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
       if (next.has(key)) next.delete(key); else next.add(key);
       return next;
     });
-
-  const approve = async (subId: string) => {
-    try {
-      await review.mutateAsync({ subId, action: "approve" });
-      toast.success("Submission approved");
-    } catch (e: any) {
-      toast.error(e?.response?.data?.error || "Failed to approve");
-    }
-  };
-
-  const submitReject = async () => {
-    if (!rejectModal) return;
-    try {
-      await review.mutateAsync({ subId: rejectModal.subId, action: "reject", feedback: rejectModal.feedback.trim() || undefined });
-      toast.success("Submission rejected");
-      setRejectModal(null);
-    } catch (e: any) {
-      toast.error(e?.response?.data?.error || "Failed to reject");
-    }
-  };
 
   const datePresets = [
     { label: "Today", from: istToday(), to: istToday() },
@@ -301,9 +281,6 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
                 sub={sub}
                 expanded={expandedId === sub.id}
                 onToggle={() => setExpandedId(expandedId === sub.id ? null : sub.id)}
-                onApprove={() => approve(sub.id)}
-                onReject={() => setRejectModal({ subId: sub.id, name: memberName(sub), feedback: "" })}
-                busy={review.isPending}
               />
             ))}
           </div>
@@ -347,9 +324,6 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
                           sub={sub}
                           expanded={expandedId === sub.id}
                           onToggle={() => setExpandedId(expandedId === sub.id ? null : sub.id)}
-                          onApprove={() => approve(sub.id)}
-                          onReject={() => setRejectModal({ subId: sub.id, name: memberName(sub), feedback: "" })}
-                          busy={review.isPending}
                         />
                       ))}
                     </div>
@@ -361,47 +335,17 @@ export function SubmissionsPanel({ batches, variant = "grouped" }: { batches: an
         </div>
       )}
 
-      {/* ── Reject modal ──────────────────────────────────────────────────── */}
-      {rejectModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[300] flex items-center justify-center p-4">
-          <div className="bg-[#141414] border border-[#2a2a2a] w-full max-w-md rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-4 sm:px-7 py-4 sm:py-5 border-b border-[#2a2a2a] flex justify-between items-center bg-[#1a1a1a]">
-              <div>
-                <h3 className="font-rajdhani text-lg font-bold uppercase tracking-widest text-red-400">Reject Submission</h3>
-                <p className="text-[12px] text-[#888]">{rejectModal.name}</p>
-              </div>
-              <button onClick={() => setRejectModal(null)} className="text-[#888] hover:text-white transition-colors"><X size={20} /></button>
-            </div>
-            <div className="p-4 sm:p-7">
-              <label className="block text-[11px] font-bold text-[#888] uppercase tracking-widest mb-2 font-rajdhani">Feedback for the member (optional)</label>
-              <textarea
-                value={rejectModal.feedback}
-                onChange={(e) => setRejectModal((m) => (m ? { ...m, feedback: e.target.value } : m))}
-                rows={4}
-                placeholder="Explain what needs to be revised…"
-                className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-3 text-white outline-none focus:border-[#dc2626] text-sm resize-none"
-              />
-            </div>
-            <div className="px-4 sm:px-7 py-4 sm:py-5 border-t border-[#2a2a2a] bg-[#1a1a1a] flex justify-end gap-3">
-              <button onClick={() => setRejectModal(null)} className="px-5 py-2 rounded-lg border border-[#333] text-[#888] hover:text-white hover:border-[#555] text-[13px] font-bold font-rajdhani uppercase tracking-wider transition-all">Cancel</button>
-              <button onClick={submitReject} disabled={review.isPending} className="flex items-center gap-2 bg-red-600 text-white px-6 py-2 rounded-lg font-rajdhani font-bold text-[13px] tracking-[1.5px] uppercase hover:bg-red-700 transition-all disabled:opacity-50">
-                {review.isPending && <Loader2 size={14} className="animate-spin" />}
-                Reject
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
 
 function SubmissionRow({
-  sub, expanded, onToggle, onApprove, onReject, busy,
+  sub, expanded, onToggle,
 }: {
-  sub: any; expanded: boolean; onToggle: () => void; onApprove: () => void; onReject: () => void; busy: boolean;
+  sub: any; expanded: boolean; onToggle: () => void;
 }) {
   const st = STATUS_META[sub.status] ?? { label: sub.status, cls: "text-[#888] bg-[#888]/10" };
+  const [editingComment, setEditingComment] = useState(false);
   const canApprove = sub.status !== "approved";
   const canReject = sub.status === "pending" || sub.status === "resubmission_required";
 
@@ -499,33 +443,25 @@ function SubmissionRow({
             </div>
           )}
 
-          {sub.feedback && (
-            <div className="p-3 bg-red-900/10 border border-red-900/30 rounded-lg">
-              <p className="text-[10px] font-bold text-red-400/70 uppercase tracking-widest font-rajdhani mb-1">Admin feedback</p>
-              <p className="text-[12px] text-red-300 whitespace-pre-wrap">{sub.feedback}</p>
+          {(sub.feedback || sub.feedbackVoiceUrl) && !editingComment && (
+            <div className="p-3 bg-red-900/10 border border-red-900/30 rounded-lg space-y-2">
+              <p className="text-[10px] font-bold text-red-400/70 uppercase tracking-widest font-rajdhani">Admin feedback</p>
+              {sub.feedback && <p className="text-[12px] text-red-300 whitespace-pre-wrap break-words">{sub.feedback}</p>}
+              {sub.feedbackVoiceUrl && <VoicePlayer src={sub.feedbackVoiceUrl} label="Reviewer's voice note" />}
             </div>
           )}
 
-          {(canApprove || canReject) && (
-            <div className="flex flex-wrap gap-3">
-              {canApprove && (
-                <button
-                  onClick={onApprove} disabled={busy}
-                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-green-600 text-white text-[12px] font-bold font-rajdhani uppercase tracking-wider hover:bg-green-700 transition-all disabled:opacity-50"
-                >
-                  {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                  {sub.status === "rejected" ? "Approve instead" : "Approve"}
-                </button>
-              )}
-              {canReject && (
-                <button
-                  onClick={onReject} disabled={busy}
-                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-[#1a1a1a] border border-[#333] text-red-400 text-[12px] font-bold font-rajdhani uppercase tracking-wider hover:bg-red-900/20 hover:border-red-800 transition-all disabled:opacity-50"
-                >
-                  <X size={13} /> Reject
-                </button>
-              )}
-            </div>
+          {sub.reviewedAt && !canReject && (editingComment ? (
+            <TaskFeedbackEditor sub={sub} onDone={() => setEditingComment(false)} onCancel={() => setEditingComment(false)} />
+          ) : (
+            <button onClick={() => setEditingComment(true)}
+              className="flex items-center gap-1.5 text-[12px] font-semibold text-[#a0a0a0] hover:text-white">
+              <Pencil size={12} /> {sub.feedback || sub.feedbackVoiceUrl ? "Edit comment" : "Add comment"}
+            </button>
+          ))}
+
+          {canApprove && !editingComment && (
+            <TaskReviewBox subId={sub.id} canReject={canReject} reasonRequired={false} />
           )}
         </div>
       )}

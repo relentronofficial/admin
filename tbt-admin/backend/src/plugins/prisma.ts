@@ -801,6 +801,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       // Voice note an admin attaches to a task review comment (lib/taskReviewVoiceNote.ts).
       prisma.$executeRawUnsafe(`ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS feedback_voice_url TEXT`),
       prisma.$executeRawUnsafe(`ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS feedback_edited_at TIMESTAMPTZ`),
+      // The same on a batch day review (lib/dayReviewVoice.ts).
+      prisma.$executeRawUnsafe(`ALTER TABLE member_day_progress ADD COLUMN IF NOT EXISTS review_voice_url TEXT`),
       // CREATE TABLE statements (idempotent)
       // Lifeline audit trail — each row records one lifeline spend with task context.
       // Separate from tbt_activity_log (coin balance) so admins can query:
@@ -3435,6 +3437,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       .catch((err) => fastify.log.error({ err }, '[startup] failed to add member_milestone_progress.status'));
     await prisma.$executeRawUnsafe(`ALTER TABLE member_milestone_progress ADD COLUMN IF NOT EXISTS reason TEXT`)
       .catch((err) => fastify.log.error({ err }, '[startup] failed to add member_milestone_progress.reason'));
+    await prisma.$executeRawUnsafe(`ALTER TABLE member_milestone_progress ADD COLUMN IF NOT EXISTS reason_voice_url TEXT`)
+      .catch((err) => fastify.log.error({ err }, '[startup] failed to add member_milestone_progress.reason_voice_url'));
     // Optional stable links from an activity to a configured week / milestone.
     // NULL = previous behaviour (week from day_number, milestone from milestone_label).
     await prisma.$executeRawUnsafe(

@@ -50,6 +50,8 @@ dependencies:
   # OS-level media-session controls (lockscreen play/pause), pair with
   # `audio_service` — not needed for the initial release.
   just_audio: ^0.9.42
+  # Keeps the screen on while a voice note is recorded (a locked phone stops it).
+  wakelock_plus: ^1.3.3
   # record for hold-to-record voice notes in group + DM chats. Records
   # AAC-in-.m4a which is directly playable by just_audio / video_player.
   # Pinned to 4.4.4 — the 5.x line has a broken record_linux platform stub

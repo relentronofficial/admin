@@ -1,3 +1,4 @@
+import { mediaLabel } from '../../lib/mediaLabel.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { notifyMembers } from '../../lib/notifications.js';
 import { createAdminNotification } from '../../lib/adminNotifications.js';
@@ -270,7 +271,7 @@ export async function sendAdminChatMessageHandler(request: FastifyRequest, reply
 
   // Create in-app notification + FCM push. notifyMembers handles the fan-out
   // to AppNotification, socket, and Firebase in one call.
-  const previewSource = body?.trim() || (mediaType ? `📎 ${mediaType}` : 'sent a message');
+  const previewSource = body?.trim() || (mediaType ? mediaLabel(mediaType) : 'sent a message');
   const preview = previewSource.length > 120 ? previewSource.substring(0, 120) + '…' : previewSource;
   // /messages (not /messages/{id} — there is no such dynamic route) reads
   // `conversation` + `message` query params to open this exact conversation

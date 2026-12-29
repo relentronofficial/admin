@@ -21,6 +21,7 @@
  *   group:member_added · group:member_removed · group:updated
  */
 
+import { mediaLabel } from '../../lib/mediaLabel.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getPresenceBulk, getPresenceBulkWithDb } from '../../plugins/socket.js';
 import { notifyMembers, filterUnmutedMembers } from '../../lib/notifications.js';
@@ -811,7 +812,7 @@ export async function memberSendMessageHandler(req: FastifyRequest<{ Params: { i
         ? `${body.trim().slice(0, 120)}…`
         : body.trim()
       : mediaType
-        ? `📎 ${mediaType}`
+        ? mediaLabel(mediaType)
         : 'sent a message';
 
   const otherMemberRows = await prisma.$queryRawUnsafe<Array<{ member_id: string }>>(
@@ -2062,7 +2063,7 @@ export async function postAdminGroupMessage(
   const senderName = hydrated[0].sender?.first_name || 'TBT Admin';
   const preview = body
     ? body.length > 120 ? `${body.slice(0, 120)}…` : body
-    : mediaType ? `📎 ${mediaType}` : 'sent a message';
+    : mediaType ? mediaLabel(mediaType) : 'sent a message';
   const unmuted = await filterUnmutedMembers(server, groupId, memberIds);
   if (unmuted.length > 0) {
     void notifyMembers(server, {

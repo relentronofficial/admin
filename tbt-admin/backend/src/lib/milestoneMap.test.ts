@@ -30,7 +30,7 @@ describe('memberCells', () => {
     expect(cells).toEqual([
       { reached: true, reachedBy: 'activity', status: 'completed' },
       { reached: false, reachedBy: null, status: 'yet_to_start' },
-      { reached: false, reachedBy: null, status: 'skipped', skip: { reason: 'Has a site', by: 'Asha', at: null } },
+      { reached: false, reachedBy: null, status: 'skipped', skip: { reason: 'Has a site', voiceUrl: null, by: 'Asha', at: null } },
     ]);
   });
 });
@@ -108,6 +108,9 @@ describe('planCellStatus', () => {
   it('Skipped needs a reason of 1–500 characters', () => {
     for (const bad of [undefined, null, 5, '', '  \n ', 'x'.repeat(501)]) expect(parseSkipReason(bad).ok).toBe(false);
     expect(parseSkipReason('  Has a site ')).toEqual({ ok: true, reason: 'Has a site' });
+    // A voice note can stand in for the text, but not for an over-long one.
+    expect(parseSkipReason(' ', 'https://cdn/v.m4a')).toEqual({ ok: true, reason: null });
+    expect(parseSkipReason('x'.repeat(501), 'https://cdn/v.m4a').ok).toBe(false);
   });
   it('In progress / Not started remove an admin record', () => {
     expect(planCellStatus(rec, 'in_progress')).toEqual({ ok: true, record: 'remove', progress: 'set' });

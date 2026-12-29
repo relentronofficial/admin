@@ -11,6 +11,7 @@ import { resourceUrlError } from '../../lib/resourceUrl.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { optionalPriceProblem, validateCoursePrice } from '../../lib/coursePriceValidation.js';
 import { planEpisodeOrder, sectionPositions, parseEpisodePosition, type OrderChange } from '../../lib/episodeOrdering.js';
+import { parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
 import { storedProofItems } from '../../lib/taskProofItems.js';
 import { grantFreeCoursesToApprovedMembers } from '../../lib/approvedMemberCourses.js';
 
@@ -1567,21 +1568,28 @@ export async function listEpisodeTaskSubmissionsHandler(req: FastifyRequest, rep
   // proof_items is a raw-SQL column: every file and link the member attached.
   const ids = submissions.map((s) => s.id);
   const itemRows = ids.length
-    ? await req.server.prisma.$queryRawUnsafe<Array<{ id: string; proof_items: unknown }>>(
-        `SELECT id::text, proof_items FROM task_submissions WHERE id = ANY($1::uuid[])`, ids,
+    ? await req.server.prisma.$queryRawUnsafe<Array<{ id: string; proof_items: unknown; feedback_voice_url: string | null }>>(
+        `SELECT id::text, proof_items, feedback_voice_url FROM task_submissions WHERE id = ANY($1::uuid[])`, ids,
       )
     : [];
-  const itemsById = new Map(itemRows.map((r) => [r.id, r.proof_items]));
-  const data = submissions.map((s) => ({ ...s, proofItems: storedProofItems(itemsById.get(s.id), s.proofUrl, s.proofType) }));
+  const rawById = new Map(itemRows.map((r) => [r.id, r]));
+  const data = submissions.map((s) => ({
+    ...s,
+    proofItems: storedProofItems(rawById.get(s.id)?.proof_items, s.proofUrl, s.proofType),
+    feedbackVoiceUrl: rawById.get(s.id)?.feedback_voice_url ?? null,
+  }));
   return reply.send({ success: true, data, error: null });
 }
 
 export async function reviewEpisodeTaskSubmissionHandler(req: FastifyRequest, reply: FastifyReply) {
   const { sid } = req.params as any;
-  const body = req.body as { status: 'approved' | 'rejected'; feedback?: string };
+  const body = req.body as { status: 'approved' | 'rejected'; feedback?: string; feedbackVoiceUrl?: string | null };
   if (body.status !== 'approved' && body.status !== 'rejected') {
     return reply.status(400).send({ success: false, data: null, error: 'status must be approved or rejected' });
   }
+  const voice = parseVoiceNoteUrl(body.feedbackVoiceUrl);
+  if (!voice.ok) return reply.status(400).send({ success: false, data: null, error: voice.error });
+  const feedback = body.feedback?.trim() || null;
   const admin = await req.server.prisma.admin.findFirst({ where: { clerkId: req.user } });
 
   const existing = await req.server.prisma.taskSubmission.findUnique({
@@ -1617,11 +1625,15 @@ export async function reviewEpisodeTaskSubmissionHandler(req: FastifyRequest, re
     where: { id: sid },
     data: {
       status: body.status,
-      feedback: body.feedback ?? null,
+      feedback,
       reviewedBy: admin?.id ?? null,
       reviewedAt: new Date(),
     },
   });
+  // Raw-SQL columns, not in the Prisma model.
+  await req.server.prisma.$executeRawUnsafe(
+    `UPDATE task_submissions SET feedback_voice_url = $1, feedback_edited_at = NULL WHERE id = $2::uuid`, voice.url, sid,
+  );
 
   if (body.status === 'approved' && !alreadyApproved) {
     const task = (existing as any).task;
@@ -1662,7 +1674,7 @@ export async function reviewEpisodeTaskSubmissionHandler(req: FastifyRequest, re
     void notifyMembers(req.server, {
       memberIds: [existing.memberId],
       title: 'Task Approved ✓',
-      body: 'Your task submission has been approved.',
+      body: reviewNotificationBody('approve', feedback, !!voice.url),
       type: 'task_approved',
       actionUrl: taskActionUrl,
     });
@@ -1670,7 +1682,7 @@ export async function reviewEpisodeTaskSubmissionHandler(req: FastifyRequest, re
     void notifyMembers(req.server, {
       memberIds: [existing.memberId],
       title: 'Task Needs Revision',
-      body: body.feedback ?? 'Your task submission needs revision.',
+      body: reviewNotificationBody('reject', feedback, !!voice.url),
       type: 'task_rejected',
       actionUrl: taskActionUrl,
     });

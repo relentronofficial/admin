@@ -4,7 +4,7 @@ import { taskIdsSchema, taskInitiativeSchema, updateTaskSchema } from './schema.
 import { archivedTaskIds, archiveTasks, notArchivedWhere, restoreTasks } from '../../lib/taskArchive.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { mergeAudiences, notifyWeeklyGraphChanged, resolveTaskAudience } from '../../lib/weeklyGraphNotify.js';
-import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
+import { reviewedTaskUrl, checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
 
 export async function listTasksHandler(request: FastifyRequest, reply: FastifyReply) {
   const { programId, stepId, archived, page = 1, limit = 500 } = request.query as any;
@@ -230,8 +230,10 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
   // operator (this query 500'd on every approve/reject without it).
   const sub = await request.server.prisma.$queryRawUnsafe<any[]>(
     `SELECT ts.*, ts.status::text AS status, t.base_points as "basePoints", t.bonus_points as "bonusPoints",
-            t.is_milestone as "isMilestone", t.milestone_label as "milestoneLabel"
-     FROM task_submissions ts JOIN tasks t ON t.id = ts.task_id WHERE ts.id = $1::uuid`,
+            t.is_milestone as "isMilestone", t.milestone_label as "milestoneLabel",
+            ce.id::text AS "lessonId", ce.course_id::text AS "courseId"
+     FROM task_submissions ts JOIN tasks t ON t.id = ts.task_id
+     LEFT JOIN course_episodes ce ON ce.id = t.course_episode_id WHERE ts.id = $1::uuid`,
     subId,
   );
   if (!sub[0]) return reply.status(404).send({ success: false, data: null, error: 'Submission not found' });
@@ -315,15 +317,12 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
       }).catch(() => {});
     }
 
-    // Batch-inline tasks (batch_id set) deep-link to that exact day; program
-    // tasks (batch_id null) fall back to the batch program's own landing —
-    // still a specific, relevant page rather than the generic dashboard.
     void notifyMembers(request.server, {
       memberIds: [s.member_id],
       title: 'Task Approved ✓',
       body: reviewNotificationBody('approve', feedback?.trim() || null, !!voice.url),
       type: 'task_approved',
-      actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
+      actionUrl: reviewedTaskUrl(s),
     });
   } else {
     void notifyMembers(request.server, {
@@ -331,7 +330,7 @@ export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply
       title: 'Task Needs Revision',
       body: reviewNotificationBody('reject', feedback?.trim() || null, !!voice.url),
       type: 'task_rejected',
-      actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
+      actionUrl: reviewedTaskUrl(s),
     });
   }
 
@@ -354,7 +353,10 @@ export async function updateTaskFeedbackHandler(request: FastifyRequest, reply: 
   if (!voice.ok) return reply.status(400).send({ success: false, data: null, error: voice.error });
 
   const rows = await request.server.prisma.$queryRawUnsafe<any[]>(
-    `SELECT member_id, batch_id, day_number, status::text AS status FROM task_submissions WHERE id = $1::uuid`,
+    `SELECT ts.member_id, ts.batch_id, ts.day_number, ts.status::text AS status,
+            ce.id::text AS "lessonId", ce.course_id::text AS "courseId"
+       FROM task_submissions ts JOIN tasks t ON t.id = ts.task_id
+       LEFT JOIN course_episodes ce ON ce.id = t.course_episode_id WHERE ts.id = $1::uuid`,
     subId,
   );
   const s = rows[0];
@@ -371,7 +373,7 @@ export async function updateTaskFeedbackHandler(request: FastifyRequest, reply: 
     title: 'Comment updated on your task',
     body: editedFeedbackNotificationBody(feedback, !!voice.url),
     type: 'task_feedback_updated',
-    actionUrl: s.batch_id && s.day_number != null ? `/batch-program/${s.day_number}` : '/batch-program',
+    actionUrl: reviewedTaskUrl(s),
   });
   return reply.send({ success: true, data: { id: subId, feedback, feedbackVoiceUrl: voice.url }, error: null });
 }

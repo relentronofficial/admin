@@ -1,5 +1,7 @@
 "use client";
 
+import { chatGroupsService } from "@/lib/api/services/chatGroups.service";
+import { mediaLabel } from "@/lib/mediaLabel";
 import { LinkifiedText } from "@/components/features/chat/LinkifiedText";
 import { handleFormatShortcut, stripFormatting } from "@/components/features/chat/chatFormatting";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,8 +22,6 @@ import {
   Loader2,
   MapPin,
   MoreVertical,
-  Pause,
-  Play,
   Reply,
   Search,
   Send,
@@ -66,6 +66,8 @@ import { PollBubble } from "@/components/features/chat/PollBubble";
 import { PollComposer } from "@/components/features/chat/PollComposer";
 import { LocationBubble, LocationPicker } from "@/components/features/chat/LocationSharing";
 import { VoiceRecorder } from "@/components/features/chat/VoiceRecorder";
+import { VoicePlayer } from "@/components/features/chat/VoicePlayer";
+import { uploadChatVoiceNote } from "@/lib/api/services/voiceNotes.service";
 import { ForwardPickerSheet } from "@/components/features/chat/ForwardPickerSheet";
 import { PinStrip } from "@/components/features/chat/PinStrip";
 import { ReactorsSheet } from "@/components/features/chat/ReactorsSheet";
@@ -110,7 +112,6 @@ export default function GroupChatPage() {
 
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [uploadingAudio, setUploadingAudio] = useState(false);
   const [editing, setEditing] = useState<{ messageId: string; body: string } | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatGroupMessage | null>(null);
   const [pendingMedia, setPendingMedia] = useState<{
@@ -521,33 +522,13 @@ export default function GroupChatPage() {
     });
   }
 
-  // Voice-note recording → upload → send immediately (no caption UX for now).
-  async function onVoiceRecorded(blob: Blob, durationSec: number) {
-    if (blob.size === 0 || uploadingAudio) return;
-    setUploadingAudio(true);
-    try {
-      const { uploadChatMedia } = await import("@/lib/api/services/chatGroups.service");
-      // Prefer .webm since that's what MediaRecorder gives us on Chromium;
-      // Safari would give .mp4, and the server just stores the raw bytes
-      // with the R2 filename we send.
-      const ext = blob.type.includes("mp4") ? "mp4" : blob.type.includes("mpeg") ? "mp3" : "webm";
-      const filename = `voice-${Date.now()}.${ext}`;
-      const uploaded = await uploadChatMedia(blob, { pathPrefix: "chat-audio", filename });
-      if (!uploaded?.publicUrl) {
-        toast.error("Voice note upload failed");
-        return;
-      }
-      await send.mutateAsync({
-        mediaUrl: uploaded.publicUrl,
-        mediaType: "audio",
-      });
-      // Duration is passed for future use (e.g. adding it as message
-      // metadata) — currently the audio element derives its own duration
-      // from the file so we don't need to send it.
-      void durationSec;
-    } finally {
-      setUploadingAudio(false);
-    }
+  // Bound to this group's id, so a long upload still lands here if the member
+  // opens another chat meanwhile.
+  async function sendVoiceNote(mediaUrl: string) {
+    await chatGroupsService.sendMessage(groupId, { mediaUrl, mediaType: "audio", replyToId: replyingTo?.id });
+    setReplyingTo(null);
+    void qc.invalidateQueries({ queryKey: chatGroupKeys.mine });
+    void qc.invalidateQueries({ queryKey: chatGroupKeys.messages(groupId) });
   }
 
   async function handleForward(msg: ChatGroupMessage, toGroupIds: string[]) {
@@ -873,7 +854,7 @@ export default function GroupChatPage() {
                 {replyingTo.body
                   ? replyingTo.body.slice(0, 100)
                   : replyingTo.mediaType
-                    ? `📎 ${replyingTo.mediaType}`
+                    ? mediaLabel(replyingTo.mediaType)
                     : "…"}
               </div>
             </div>
@@ -935,7 +916,7 @@ export default function GroupChatPage() {
           </div>
         )}
 
-        <div className="flex items-end gap-2 p-3">
+        <div className="relative flex items-end gap-2 p-3">
           <AttachMenu
             disabled={sending || !!pendingMedia || !!editing}
             onFile={(file) => void onPickFile(file)}
@@ -943,9 +924,10 @@ export default function GroupChatPage() {
             onLocation={() => setSharingLocation(true)}
           />
           <VoiceRecorder
+            key={groupId}
             disabled={sending || !!pendingMedia || !!editing}
-            uploading={uploadingAudio}
-            onRecorded={onVoiceRecorded}
+            upload={uploadChatVoiceNote}
+            onSend={sendVoiceNote}
           />
           <div className="flex-1 relative">
             {mentionQuery !== null && mentionSuggestions.length > 0 && (
@@ -1387,7 +1369,7 @@ function MessageBubble({
                   {message.replyTo.deletedForEveryone
                     ? "message deleted"
                     : stripFormatting(message.replyTo.body) ||
-                      (message.replyTo.mediaType ? `📎 ${message.replyTo.mediaType}` : "…")}
+                      (message.replyTo.mediaType ? mediaLabel(message.replyTo.mediaType) : "…")}
                 </div>
               </div>
             )}
@@ -1721,7 +1703,7 @@ function MediaBlock({
     );
   }
   if (type === "audio") {
-    return <VoiceNotePlayer url={url} />;
+    return <div className="p-1.5 w-[280px] max-w-full"><VoicePlayer src={url} /></div>;
   }
   // document
   return (
@@ -1746,102 +1728,6 @@ function MediaBlock({
         <div className="text-[10px] text-muted-foreground">Download</div>
       </div>
     </a>
-  );
-}
-
-// ── Voice note player (inline audio with a decorative waveform) ─────────────
-
-function VoiceNotePlayer({ url }: { url: string }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [duration, setDuration] = useState<number | null>(null);
-  const [current, setCurrent] = useState(0);
-
-  useEffect(() => {
-    const audio = new Audio(url);
-    audioRef.current = audio;
-    audio.preload = "metadata";
-    const onLoaded = () => {
-      if (Number.isFinite(audio.duration)) setDuration(audio.duration);
-    };
-    const onTime = () => setCurrent(audio.currentTime);
-    const onEnded = () => {
-      setPlaying(false);
-      setCurrent(0);
-    };
-    audio.addEventListener("loadedmetadata", onLoaded);
-    audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("ended", onEnded);
-    return () => {
-      audio.pause();
-      audio.removeEventListener("loadedmetadata", onLoaded);
-      audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("ended", onEnded);
-      audioRef.current = null;
-    };
-  }, [url]);
-
-  function toggle() {
-    const a = audioRef.current;
-    if (!a) return;
-    if (playing) {
-      a.pause();
-      setPlaying(false);
-    } else {
-      void a.play();
-      setPlaying(true);
-    }
-  }
-
-  // Decorative sine-bar waveform. Real waveform decoding is P2; for now
-  // we render 32 bars with heights derived from a stable sine function
-  // so they don't look random or shift on re-render.
-  const bars = useMemo(() => {
-    const arr: number[] = [];
-    for (let i = 0; i < 32; i++) {
-      const h = 4 + Math.abs(Math.sin(i * 0.7)) * 14;
-      arr.push(h);
-    }
-    return arr;
-  }, []);
-
-  const progress = duration ? Math.min(1, current / duration) : 0;
-  const activeBars = Math.floor(progress * bars.length);
-
-  const displayTime = (() => {
-    const t = duration ?? 0;
-    const remaining = playing ? t - current : t;
-    const s = Math.max(0, Math.round(remaining));
-    return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
-  })();
-
-  return (
-    <div className="flex items-center gap-2 m-1.5 px-2.5 py-2 rounded-lg min-w-[220px]" style={{ background: "var(--color-bg-primary)" }}>
-      <button
-        type="button"
-        onClick={toggle}
-        className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white"
-        style={{ background: "var(--color-accent)" }}
-        aria-label={playing ? "Pause" : "Play"}
-      >
-        {playing ? <Pause size={14} /> : <Play size={14} />}
-      </button>
-      <div className="flex-1 flex items-center gap-[2px] h-6">
-        {bars.map((h, i) => (
-          <span
-            key={i}
-            className="w-[3px] rounded-full"
-            style={{
-              height: `${h}px`,
-              background: i < activeBars ? "var(--color-accent)" : "var(--color-border-medium)",
-            }}
-          />
-        ))}
-      </div>
-      <span className="text-[10px] text-muted-foreground tabular-nums flex-shrink-0">
-        {displayTime}
-      </span>
-    </div>
   );
 }
 
@@ -1931,7 +1817,7 @@ function SearchPanel({
                   <span className="text-muted-foreground">· {when}</span>
                 </div>
                 <div className="text-xs text-foreground mt-0.5 line-clamp-2">
-                  {stripFormatting(m.body) ?? (m.mediaType ? `📎 ${m.mediaType}` : "…")}
+                  {stripFormatting(m.body) ?? (m.mediaType ? mediaLabel(m.mediaType) : "…")}
                 </div>
               </button>
             );

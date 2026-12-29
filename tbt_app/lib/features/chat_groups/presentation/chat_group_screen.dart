@@ -20,6 +20,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:go_router/go_router.dart';
 
+import 'package:wakelock_plus/wakelock_plus.dart';
+import '../../../shared/audio/voice_notes.dart';
 import '../../../shared/utils/chat_links.dart';
 import '../../../core/constants/routes.dart';
 import '../../../core/exceptions/app_exception.dart';
@@ -150,6 +152,7 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
     _typingTimer?.cancel();
     _highlightTimer?.cancel();
     _recordingTicker?.cancel();
+    WakelockPlus.disable().ignore();
     _recorder.dispose();
     _composerCtl.dispose();
     _composerFocus.dispose();
@@ -471,8 +474,10 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
       await _recorder.start(
         path: path,
         encoder: AudioEncoder.aacLc,
-        bitRate: 96000,
+        bitRate: 48000,
       );
+      // A locked phone would stop the microphone.
+      WakelockPlus.enable().ignore();
       HapticFeedback.mediumImpact();
       setState(() {
         _isRecording = true;
@@ -508,6 +513,7 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
     _recordingTicker?.cancel();
     _recordingTicker = null;
     final path = await _recorder.stop();
+    WakelockPlus.disable().ignore();
     // F-10: snapshot samples before clearing.
     final amplitudes =
         _amplitudeSamples.isNotEmpty ? List<double>.from(_amplitudeSamples) : null;
@@ -549,24 +555,24 @@ class _ChatGroupScreenState extends ConsumerState<ChatGroupScreen> {
             mediaUrl: uploaded.publicUrl,
             mediaType: 'audio',
           );
-      setState(() {
-        _pendingAudioPath = null;
-        _pendingAudioSending = false;
-        _pendingAudioAmplitudes = null; // F-10
-      });
-    } catch (_) {
-      setState(() => _pendingAudioSending = false);
       if (mounted) {
+        setState(() {
+          _pendingAudioPath = null;
+          _pendingAudioSending = false;
+          _pendingAudioAmplitudes = null; // F-10
+        });
+      }
+      // Deleted only once it is sent, so a failed send can be tried again.
+      file.delete().then((_) {}, onError: (_) {});
+    } catch (_) {
+      if (mounted) {
+        setState(() => _pendingAudioSending = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Could not send voice note.'),
+              content: Text('Could not send voice note. Try again.'),
               behavior: SnackBarBehavior.floating),
         );
       }
-    } finally {
-      try {
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
     }
   }
 
@@ -3122,7 +3128,7 @@ class _AudioBubbleState extends State<_AudioBubble> {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
   Duration _pos = Duration.zero;
-  Duration _dur = Duration.zero;
+  late Duration _dur = voiceNoteDuration(widget.url) ?? Duration.zero;
   bool _playing = false;
   bool _loading = false;
   bool _initialised = false;
@@ -3141,7 +3147,7 @@ class _AudioBubbleState extends State<_AudioBubble> {
     if (!_initialised) {
       setState(() => _loading = true);
       try {
-        await _player.setUrl(widget.url);
+        await _player.setUrl(voiceNoteSource(widget.url));
         final d = _player.duration;
         if (d != null) _dur = d;
         await _player.setSpeed(_speed); // F-09
@@ -3173,11 +3179,7 @@ class _AudioBubbleState extends State<_AudioBubble> {
     }
   }
 
-  String _mmss(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
+  String _mmss(Duration d) => formatVoiceDuration(d);
 
   // F-09: cycle playback speed 1× → 1.5× → 2× → 1×.
   void _cycleSpeed() {
@@ -3605,11 +3607,7 @@ class _VoicePreviewBarState extends State<_VoicePreviewBar> {
     super.dispose();
   }
 
-  String _fmt(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
+  String _fmt(Duration d) => formatVoiceDuration(d);
 
   @override
   Widget build(BuildContext context) {

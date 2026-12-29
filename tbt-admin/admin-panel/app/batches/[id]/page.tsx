@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskReviewBox } from "@/components/shared/TaskReviewBox";
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
 import { useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -248,8 +250,6 @@ function CellModal({
 }) {
   const [journalEntry, setJournalEntry] = useState(progress?.journalEntry ?? "");
   const [completedTaskIds, setCompletedTaskIds] = useState<string[]>(progress?.completedTaskIds ?? []);
-  const [rejectNote, setRejectNote] = useState("");
-  const [showRejectForm, setShowRejectForm] = useState(false);
   const upsert = useUpsertMemberProgress();
   const approve = useApproveBatchDay();
   const reject = useRejectBatchDay();
@@ -270,27 +270,6 @@ function CellModal({
       onClose();
     } catch {
       toast.error("Failed to save progress");
-    }
-  };
-
-  const handleApprove = async () => {
-    try {
-      await approve.mutateAsync({ batchId, memberId: member.id, dayNumber });
-      toast.success("Day approved");
-      onClose();
-    } catch {
-      toast.error("Failed to approve");
-    }
-  };
-
-  const handleReject = async () => {
-    if (!rejectNote.trim()) { toast.error("Please add a review note"); return; }
-    try {
-      await reject.mutateAsync({ batchId, memberId: member.id, dayNumber, reviewNote: rejectNote.trim() });
-      toast.success("Sent back for revision");
-      onClose();
-    } catch {
-      toast.error("Failed to reject");
     }
   };
 
@@ -321,59 +300,23 @@ function CellModal({
                 <AlertCircle size={14} style={{ color: "#a78bfa" }} />
                 <p className="text-[13px] font-semibold" style={{ color: "#a78bfa" }}>Submitted for review</p>
               </div>
-              {!showRejectForm ? (
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleApprove}
-                    disabled={approve.isPending}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold text-white transition-all disabled:opacity-50"
-                    style={{ background: "#22c55e" }}
-                  >
-                    {approve.isPending ? <Loader2 size={14} className="animate-spin" /> : <ThumbsUp size={14} />}
-                    Approve
-                  </button>
-                  <button
-                    onClick={() => setShowRejectForm(true)}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold transition-all"
-                    style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444" }}
-                  >
-                    <ThumbsDown size={14} />
-                    Request Revision
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <textarea
-                    value={rejectNote}
-                    onChange={e => setRejectNote(e.target.value)}
-                    rows={3}
-                    placeholder="Explain what needs to be revised…"
-                    className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-[#dc2626] resize-none"
-                  />
-                  <div className="flex gap-2">
-                    <button onClick={() => setShowRejectForm(false)} className="flex-1 py-2 rounded-lg text-sm text-[#606060] hover:text-white transition-colors">Cancel</button>
-                    <button
-                      onClick={handleReject}
-                      disabled={reject.isPending}
-                      className="flex-1 py-2 rounded-lg text-sm font-bold text-white transition-all disabled:opacity-50"
-                      style={{ background: "#ef4444" }}
-                    >
-                      {reject.isPending ? <Loader2 size={13} className="animate-spin inline mr-1" /> : null}
-                      Send Revision
-                    </button>
-                  </div>
-                </div>
-              )}
+              <TaskReviewBox
+                subId={`day-${member.id}-${dayNumber}`}
+                submit={({ action, feedback, feedbackVoiceUrl }) => (action === "approve" ? approve : reject)
+                  .mutateAsync({ batchId, memberId: member.id, dayNumber, reviewNote: feedback, reviewVoiceUrl: feedbackVoiceUrl })}
+                onDone={onClose}
+              />
             </div>
           )}
 
-          {/* Rejection note (if previously rejected) */}
-          {status === "rejected" && progress?.reviewNote && (
-            <div className="rounded-xl border border-red-500/20 bg-red-500/08 p-3 flex items-start gap-2">
-              <XCircle size={14} className="flex-shrink-0 mt-0.5 text-red-400" />
-              <div>
-                <p className="text-[11px] font-bold text-red-400 mb-0.5">Revision note</p>
-                <p className="text-sm text-[#d0d0d0]">{progress.reviewNote}</p>
+          {/* The reviewer's message on the last review */}
+          {(status === "rejected" || status === "approved") && (progress?.reviewNote || progress?.reviewVoiceUrl) && (
+            <div className={cn("rounded-xl border p-3 flex items-start gap-2", status === "approved" ? "border-green-500/20 bg-green-500/08" : "border-red-500/20 bg-red-500/08")}>
+              {status === "approved" ? <ThumbsUp size={14} className="flex-shrink-0 mt-0.5 text-green-400" /> : <XCircle size={14} className="flex-shrink-0 mt-0.5 text-red-400" />}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className={cn("text-[11px] font-bold", status === "approved" ? "text-green-400" : "text-red-400")}>{status === "approved" ? "Approval note" : "Revision note"}</p>
+                {progress.reviewNote && <p className="text-sm text-[#d0d0d0] whitespace-pre-wrap break-words">{progress.reviewNote}</p>}
+                {progress.reviewVoiceUrl && <VoicePlayer src={progress.reviewVoiceUrl} label="Reviewer's voice note" />}
               </div>
             </div>
           )}
@@ -1019,8 +962,6 @@ export default function BatchDetailPage() {
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [cellModal, setCellModal] = useState<{ member: any; dayNumber: number; progress: any; dayContent: any } | null>(null);
   const [timelineMember, setTimelineMember] = useState<any | null>(null);
-  const [pendingRejectId, setPendingRejectId] = useState<string | null>(null);
-  const [pendingRejectNote, setPendingRejectNote] = useState("");
   const [progressFilter, setProgressFilter] = useState<"all" | "behind" | "pending_today">("all");
   const [progressView, setProgressView] = useState<"days" | "weeks">("days");
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null); // null = current week (backend default)
@@ -1778,7 +1719,6 @@ export default function BatchDetailPage() {
                 {pendingRecords.map((rec: any) => {
                   const selKey = `${rec.memberId}:${rec.dayNumber}`;
                   const isSelected = selectedPendingIds.has(selKey);
-                  const isRejecting = pendingRejectId === rec.id;
                   return (
                     <div
                       key={rec.id}
@@ -1853,65 +1793,12 @@ export default function BatchDetailPage() {
                         </div>
                       )}
 
-                      {!isRejecting ? (
-                        <div className="flex gap-2">
-                          <button
-                            onClick={async () => {
-                              try {
-                                await approveDay.mutateAsync({ batchId: id, memberId: rec.memberId, dayNumber: rec.dayNumber });
-                                setSelectedPendingIds(prev => { const n = new Set(prev); n.delete(selKey); return n; });
-                                toast.success(`Day ${rec.dayNumber} approved`);
-                              } catch { toast.error("Failed to approve"); }
-                            }}
-                            disabled={approveDay.isPending}
-                            className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold text-white transition-all disabled:opacity-50"
-                            style={{ background: "#22c55e" }}
-                          >
-                            {approveDay.isPending ? <Loader2 size={14} className="animate-spin" /> : <ThumbsUp size={14} />}
-                            Approve
-                          </button>
-                          <button
-                            onClick={() => { setPendingRejectId(rec.id); setPendingRejectNote(""); }}
-                            className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold transition-all"
-                            style={{ background: "rgba(239,68,68,0.12)", color: "#ef4444" }}
-                          >
-                            <ThumbsDown size={14} /> Request Revision
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <textarea
-                            value={pendingRejectNote}
-                            onChange={e => setPendingRejectNote(e.target.value)}
-                            rows={2}
-                            placeholder="Explain what needs to be revised…"
-                            className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-[#dc2626] resize-none"
-                            autoFocus
-                          />
-                          <div className="flex gap-2">
-                            <button onClick={() => setPendingRejectId(null)} className="flex-1 py-2 rounded-lg text-sm text-[#606060] hover:text-white transition-colors bg-[#1f1f1f]">
-                              Cancel
-                            </button>
-                            <button
-                              disabled={rejectDay.isPending}
-                              onClick={async () => {
-                                if (!pendingRejectNote.trim()) { toast.error("Add a review note"); return; }
-                                try {
-                                  await rejectDay.mutateAsync({ batchId: id, memberId: rec.memberId, dayNumber: rec.dayNumber, reviewNote: pendingRejectNote.trim() });
-                                  setSelectedPendingIds(prev => { const n = new Set(prev); n.delete(selKey); return n; });
-                                  toast.success("Sent back for revision");
-                                  setPendingRejectId(null);
-                                } catch { toast.error("Failed to reject"); }
-                              }}
-                              className="flex-1 py-2 rounded-lg text-sm font-bold text-white transition-all disabled:opacity-50"
-                              style={{ background: "#ef4444" }}
-                            >
-                              {rejectDay.isPending ? <Loader2 size={13} className="animate-spin inline mr-1" /> : null}
-                              Send Revision
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      <TaskReviewBox
+                        subId={rec.id}
+                        submit={({ action, feedback, feedbackVoiceUrl }) => (action === "approve" ? approveDay : rejectDay)
+                          .mutateAsync({ batchId: id, memberId: rec.memberId, dayNumber: rec.dayNumber, reviewNote: feedback, reviewVoiceUrl: feedbackVoiceUrl })}
+                        onDone={() => setSelectedPendingIds(prev => { const n = new Set(prev); n.delete(selKey); return n; })}
+                      />
                     </div>
                   );
                 })}

@@ -1,5 +1,9 @@
 "use client";
 
+import { VoicePlayer } from "@/components/shared/VoicePlayer";
+import { VoiceRecorder } from "@/components/shared/VoiceRecorder";
+import { uploadChatVoiceNote } from "@/lib/api/voiceNotes";
+import { mediaLabel } from "@/lib/mediaLabel";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -9,6 +13,7 @@ import {
   ChevronDown,
   Copy,
   Edit3,
+  FileText,
   Info,
   LifeBuoy,
   Loader2,
@@ -52,6 +57,24 @@ import { EpisodeLinkButton } from "@/components/chat/EpisodeLinkPicker";
 const TYPING_DEBOUNCE_MS = 2000;
 const EMOJI_SET = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 type FilterTab = "all" | "open" | "closed";
+
+/** Photo, video, voice note or file in a chat message. */
+function MessageMedia({ url, type }: { url: string; type: string | null }) {
+  if (type === "audio") return <div className="p-1.5 w-[280px] max-w-full"><VoicePlayer src={url} /></div>;
+  if (type === "image") {
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="block p-1.5">
+        <img src={url} alt="Photo" loading="lazy" className="max-h-64 max-w-full rounded-lg object-contain" />
+      </a>
+    );
+  }
+  if (type === "video") return <video src={url} controls preload="metadata" className="p-1.5 max-h-72 max-w-full" />;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3.5 pt-2 text-xs text-[#a0a0a0] hover:text-white underline">
+      <FileText size={13} /> Open attachment
+    </a>
+  );
+}
 
 // ── defaultDeadline ───────────────────────────────────────────────────────────
 
@@ -310,7 +333,7 @@ function AdminBubble({
                 {replyTo.senderType === "admin" ? "You" : replyTo.senderName}
               </div>
               <div className="text-[#888] truncate">
-                {replyTo.deletedForEveryone ? "This message was deleted" : (stripFormatting(replyTo.body) || "📎 attachment")}
+                {replyTo.deletedForEveryone ? "This message was deleted" : (stripFormatting(replyTo.body) || mediaLabel(replyTo.mediaType))}
               </div>
             </div>
           )}
@@ -318,6 +341,8 @@ function AdminBubble({
           {deleted && (
             <p className="text-sm italic text-[#666] px-3.5 py-2">This message was deleted</p>
           )}
+
+          {!deleted && message.mediaUrl && <MessageMedia url={message.mediaUrl} type={message.mediaType} />}
 
           {editing ? (
             <div className="px-2 pt-2 pb-1 space-y-1.5">
@@ -1034,6 +1059,14 @@ export default function AdminMessagesPage() {
     }, TYPING_DEBOUNCE_MS);
   }, [activeId]);
 
+  // Bound to the chat it was recorded in, even if another one is opened while it uploads.
+  const sendVoiceNote = async (conversationId: string, mediaUrl: string) => {
+    await sendMessage.mutateAsync({ conversationId, body: "", mediaUrl, mediaType: "audio", replyToId: replyTo?.id });
+    setReplyTo(null);
+    queryClient.invalidateQueries({ queryKey: ["admin", "conversations", conversationId, "messages"] });
+    queryClient.invalidateQueries({ queryKey: ["admin", "conversations"] });
+  };
+
   const handleSend = async () => {
     if (!activeId || !input.trim()) return;
     const body = input.trim();
@@ -1197,7 +1230,7 @@ export default function AdminMessagesPage() {
                     {c.lastMessage && (
                       <p className="text-[11px] text-[#888] truncate mt-0.5">
                         {c.lastMessage.senderType === "admin" ? "You: " : ""}
-                        {stripFormatting(c.lastMessage.body)}
+                        {stripFormatting(c.lastMessage.body) || (c.lastMessage.mediaType ? mediaLabel(c.lastMessage.mediaType) : "")}
                       </p>
                     )}
                     <div className="flex items-center justify-between mt-1">
@@ -1292,7 +1325,7 @@ export default function AdminMessagesPage() {
                             {replyTo.senderType === "admin" ? "You" : replyTo.senderName}
                           </span>
                           <span className="text-[10px] text-[#888] truncate block">
-                            {stripFormatting(replyTo.body) || "📎 attachment"}
+                            {stripFormatting(replyTo.body) || mediaLabel(replyTo.mediaType)}
                           </span>
                         </div>
                         <button
@@ -1316,7 +1349,7 @@ export default function AdminMessagesPage() {
                         }}
                       />
                     )}
-                    <div className="flex items-end gap-2 px-4 py-3">
+                    <div className="relative flex items-end gap-2 px-4 py-3">
                       <button
                         type="button"
                         onClick={() => setLocationOpen(true)}
@@ -1326,6 +1359,11 @@ export default function AdminMessagesPage() {
                       >
                         <MapPin size={16} />
                       </button>
+                      <VoiceRecorder
+                        key={activeId}
+                        upload={uploadChatVoiceNote}
+                        onSend={(url) => sendVoiceNote(activeId, url)}
+                      />
                       <EpisodeLinkButton value={input} onChange={handleInputChange} textareaRef={inputRef} />
                       <textarea
                         ref={inputRef}

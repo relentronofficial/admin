@@ -17,6 +17,9 @@ import '../../../features/community/presentation/video_viewer.dart';
 import '../../../shared/models/chat_message.dart';
 import '../../../shared/widgets/linkified_chat_text.dart';
 import '../../../shared/providers/me_provider.dart';
+import '../../../shared/audio/voice_note_bar.dart';
+import '../../../shared/audio/voice_note_player.dart';
+import '../../../shared/audio/voice_notes.dart';
 import '../../../shared/theme/design_constants.dart';
 import '../../../shared/theme/tbt_theme.dart';
 import '../data/messages_service.dart';
@@ -44,6 +47,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   // Uploaded-but-not-sent media.
   File? _pendingMediaFile;
   bool _pendingUploading = false;
+  bool _recordingVoice = false;
   String? _pendingMediaUrl;
   String? _pendingMediaType;
 
@@ -213,6 +217,35 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       _pendingMediaType = null;
       _pendingUploading = false;
     });
+  }
+
+  Future<void> _sendVoiceNote(File file, Duration duration) async {
+    final me = ref.read(meNotifierProvider).valueOrNull;
+    final replyingTo = _replyingTo;
+    final messages = ref.read(messagesServiceProvider);
+    final uploaded = await ref.read(chatGroupsServiceProvider).uploadMedia(file);
+    if (uploaded == null) throw Exception('upload failed');
+    final url = withVoiceNoteDuration(uploaded.publicUrl, duration);
+    final id = await messages.sendMessage(widget.conversationId, null,
+        mediaUrl: url, mediaType: 'audio', replyToId: replyingTo?.id);
+    if (!mounted) return;
+    setState(() => _replyingTo = null);
+    ref
+        .read(conversationMessagesProvider(widget.conversationId).notifier)
+        .appendSent(ChatMessage(
+          id: id,
+          senderType: 'member',
+          senderId: me?.id ?? '',
+          senderName: me?.name ?? 'You',
+          body: '',
+          createdAt: DateTime.now().toIso8601String(),
+          mediaUrl: url,
+          mediaType: 'audio',
+          replyToId: replyingTo?.id,
+          replyToBody: replyingTo?.body,
+          replyToSenderName: replyingTo?.senderName,
+        ));
+    _scrollToBottom(animated: true);
   }
 
   Future<void> _send() async {
@@ -465,7 +498,17 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               onClose: _clearPendingMedia,
             ),
 
-          _InputBar(
+          if (_recordingVoice)
+            VoiceNoteBar(
+              onSend: _sendVoiceNote,
+              onClose: () => setState(() => _recordingVoice = false),
+            )
+          else
+            _InputBar(
+            onMic: () {
+              FocusScope.of(context).unfocus();
+              setState(() => _recordingVoice = true);
+            },
             controller: _inputCtrl,
             accent: accent,
             sending: _sending,
@@ -634,7 +677,7 @@ class _ReplyBanner extends StatelessWidget {
                 Text(
                   message.body.isNotEmpty
                       ? message.body
-                      : '📎 ${message.mediaType ?? "media"}',
+                      : message.mediaType == 'audio' ? '🎤 Voice note' : '📎 ${message.mediaType ?? "media"}',
                   style: TextStyle(color: tokens.textMuted, fontSize: 11),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1006,7 +1049,8 @@ class _DmMediaContent extends StatelessWidget {
         ),
       );
     }
-    // Audio + document → tap to open externally.
+    if (type == 'audio') return VoiceNotePlayer(source: url);
+    // Document → tap to open externally.
     return GestureDetector(
       onTap: () async {
         final uri = Uri.tryParse(url);
@@ -1026,9 +1070,7 @@ class _DmMediaContent extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              type == 'audio'
-                  ? Icons.audiotrack_rounded
-                  : Icons.insert_drive_file_rounded,
+              Icons.insert_drive_file_rounded,
               color: onDark ? Colors.white : tokens.textPrimary,
               size: 18,
             ),
@@ -1097,6 +1139,7 @@ class _InputBar extends StatelessWidget {
     required this.onSend,
     required this.onAttach,
     required this.attachDisabled,
+    required this.onMic,
   });
 
   final TextEditingController controller;
@@ -1105,6 +1148,7 @@ class _InputBar extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onAttach;
   final bool attachDisabled;
+  final VoidCallback onMic;
 
   @override
   Widget build(BuildContext context) {
@@ -1125,6 +1169,11 @@ class _InputBar extends StatelessWidget {
               icon: Icon(Icons.attach_file_rounded,
                   color: context.tokens.textMuted),
               onPressed: attachDisabled ? null : onAttach,
+            ),
+            IconButton(
+              tooltip: 'Record voice note',
+              icon: Icon(Icons.mic_none_rounded, color: context.tokens.textMuted),
+              onPressed: attachDisabled || sending ? null : onMic,
             ),
             Expanded(
               child: TextField(

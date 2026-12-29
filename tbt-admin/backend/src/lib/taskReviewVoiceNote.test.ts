@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody, VOICE_NOTE_URL_MAX } from './taskReviewVoiceNote';
+import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody, reviewedTaskUrl, VOICE_NOTE_URL_MAX } from './taskReviewVoiceNote';
 
 describe('parseVoiceNoteUrl', () => {
   it('treats a missing or empty value as no voice note', () => {
@@ -58,5 +58,13 @@ describe('editedFeedbackNotificationBody', () => {
   it('says what changed', () => {
     expect(editedFeedbackNotificationBody('Fix the title', false)).toBe('Your reviewer updated their comment: Fix the title');
     expect(editedFeedbackNotificationBody(null, true)).toBe('Your reviewer updated their comment on your task. Your reviewer left you a voice note.');
+  });
+});
+
+describe('reviewedTaskUrl', () => {
+  it('opens the lesson, the batch day, or the batch program', () => {
+    expect(reviewedTaskUrl({ lessonId: 'l', courseId: 'c', batch_id: 'b', day_number: 2 })).toBe('/learning/c?lesson=l');
+    expect(reviewedTaskUrl({ batch_id: 'b', day_number: 2 })).toBe('/batch-program/2');
+    expect(reviewedTaskUrl({ batch_id: null, day_number: null })).toBe('/batch-program');
   });
 });

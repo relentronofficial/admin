@@ -8,6 +8,7 @@ import { cdnObjectUrl } from '../../lib/resourceUrl.js';
 import sharp from 'sharp';
 import crypto from 'node:crypto';
 import { uploadKey, uploadTypeProblem } from '../../lib/uploadPolicy.js';
+import { bunnyPartStore, checkComplete, checkPart, completeAudioUpload, partKey } from '../../lib/audioUpload.js';
 
 // Image MIME types that will be converted to WebP before storage
 const CONVERTIBLE_IMAGE_TYPES = new Set([
@@ -111,6 +112,56 @@ export async function uploadImageHandler(req: FastifyRequest, reply: FastifyRepl
     success: false,
     error: { code: 'SERVICE_UNAVAILABLE', message: 'No storage service configured' },
   });
+}
+
+const badRequest = (reply: FastifyReply, message: string) =>
+  reply.status(400).send({ success: false, data: null, error: { code: 'BAD_REQUEST', message } });
+
+/** The signed-in uploader (admin, or a member with their own folder) and the storage for voice note parts; replies and returns null if either is missing. */
+function audioUploadContext(req: FastifyRequest, reply: FastifyReply) {
+  const memberId = req.adminId ? null : (req.memberId ?? null);
+  if (!req.adminId && !memberId) {
+    reply.status(401).send({ success: false, data: null, error: { code: 'UNAUTHORIZED', message: 'Please sign in again.' } });
+    return null;
+  }
+  const { BUNNY_STORAGE_HOSTNAME: hostname, BUNNY_STORAGE_ZONE: zone, BUNNY_STORAGE_ACCESS_KEY: accessKey } = env;
+  if (!hostname || !zone || !accessKey || !env.BUNNY_CDN_URL) {
+    reply.status(503).send({ success: false, data: null, error: { code: 'SERVICE_UNAVAILABLE', message: 'No storage service configured' } });
+    return null;
+  }
+  return { owner: { memberId }, store: bunnyPartStore({ hostname, zone, accessKey }) };
+}
+
+// PUT /api/upload/audio-part?uploadId=&index= — one part of a long voice note (safe to repeat)
+export async function uploadAudioPartHandler(req: FastifyRequest, reply: FastifyReply) {
+  const ctx = audioUploadContext(req, reply);
+  if (!ctx) return reply;
+  const { uploadId, index } = req.query as { uploadId?: string; index?: string };
+  const body = req.body as Buffer;
+  const check = checkPart(uploadId, index, Buffer.isBuffer(body) ? body.length : 0);
+  if (!check.ok) return badRequest(reply, check.error);
+  try {
+    await ctx.store.put(partKey(ctx.owner, uploadId!, check.index), new Uint8Array(body), 'application/octet-stream', body.length);
+    return reply.send({ success: true, data: { index: check.index }, error: null });
+  } catch (err: any) {
+    req.log.error(`Voice note part failed: ${err.message}`);
+    return reply.status(502).send({ success: false, data: null, error: { code: 'UPLOAD_ERROR', message: 'Upload failed' } });
+  }
+}
+
+// POST /api/upload/audio-complete { uploadId, parts, size, contentType, filename, pathPrefix } → { publicUrl }
+export async function completeAudioUploadHandler(req: FastifyRequest, reply: FastifyReply) {
+  const ctx = audioUploadContext(req, reply);
+  if (!ctx) return reply;
+  const check = checkComplete(req.body);
+  if (!check.ok) return badRequest(reply, check.error);
+  try {
+    const key = await completeAudioUpload(ctx.store, ctx.owner, check);
+    return reply.send({ success: true, data: { publicUrl: cdnPublicUrl(key) }, error: null });
+  } catch (err: any) {
+    req.log.error(`Voice note could not be joined: ${err.message}`);
+    return reply.status(502).send({ success: false, data: null, error: { code: 'UPLOAD_ERROR', message: 'Upload failed' } });
+  }
 }
 
 function getS3Client(): S3Client {

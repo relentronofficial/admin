@@ -1,3 +1,5 @@
+import { parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
+import { setReviewVoice, withReviewVoice } from '../../lib/dayReviewVoice.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { sendPushToMember } from '../../lib/pushNotifications.js';
@@ -51,9 +53,22 @@ const saveDraftSchema = z.object({
   })).optional(),
 });
 
-const rejectSchema = z.object({
-  reviewNote: z.string().min(1, 'Review note is required'),
+// Approve: both optional. Reject: a note, a voice note, or both.
+const reviewSchema = z.object({
+  reviewNote: z.string().trim().max(5000).optional().nullable(),
+  reviewVoiceUrl: z.unknown().optional(),
 });
+
+function parseDayReview(body: unknown, action: 'approve' | 'reject'):
+  { ok: true; note: string | null; voiceUrl: string | null } | { ok: false; error: string } {
+  const parsed = reviewSchema.safeParse(body ?? {});
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid review' };
+  const voice = parseVoiceNoteUrl(parsed.data.reviewVoiceUrl);
+  if (!voice.ok) return voice;
+  const note = parsed.data.reviewNote || null;
+  if (action === 'reject' && !note && !voice.url) return { ok: false, error: 'Review note is required' };
+  return { ok: true, note, voiceUrl: voice.url };
+}
 
 // GET /api/user-batch — member's batch + day content + their progress + attendance + breaks
 export async function getMyBatchHandler(req: FastifyRequest, reply: FastifyReply) {
@@ -100,7 +115,8 @@ export async function getMyBatchHandler(req: FastifyRequest, reply: FastifyReply
     ),
     req.server.prisma.$queryRawUnsafe<any[]>(
       `SELECT task_id as "taskId", response_value as "responseValue", proof_url as "proofUrl",
-              proof_type as "proofType", status, day_number as "dayNumber"
+              proof_type as "proofType", status, day_number as "dayNumber",
+              feedback, feedback_voice_url as "feedbackVoiceUrl"
        FROM task_submissions WHERE batch_id=$1::uuid AND member_id=$2::uuid`,
       member.batchId, memberId,
     ),
@@ -231,7 +247,7 @@ export async function getMyBatchHandler(req: FastifyRequest, reply: FastifyReply
       programAllowedModules,
       totalDays,
       days,
-      progress,
+      progress: await withReviewVoice(req.server.prisma, member.batchId, progress),
       attendance,
       breaks,
       programTasks: programTasksWithTimer,
@@ -415,6 +431,7 @@ export async function submitDayHandler(
       reviewNote: null,
     },
   });
+  await setReviewVoice(req.server.prisma, record.id, null);
 
   // Server-side timer enforcement — flag any task submission where the member
   // took longer than the task's timer_seconds to submit.  We do not block the
@@ -524,6 +541,9 @@ export async function approveDayHandler(
   req: FastifyRequest<{ Params: { id: string; memberId: string; dayNumber: string } }>,
   reply: FastifyReply,
 ) {
+  const review = parseDayReview(req.body, 'approve');
+  if (!review.ok) return reply.status(400).send({ success: false, data: null, error: review.error });
+
   const admin = await req.server.prisma.admin.findFirst({ where: { clerkId: req.user }, select: { id: true } });
   const adminId = admin?.id ?? null;
   const dayNum = parseInt(req.params.dayNumber, 10);
@@ -559,9 +579,10 @@ export async function approveDayHandler(
       completedAt: new Date(),
       reviewedAt: new Date(),
       reviewedBy: adminId,
-      reviewNote: null,
+      reviewNote: review.note,
     },
   });
+  await setReviewVoice(req.server.prisma, record.id, review.voiceUrl);
 
   const batchXp = await req.server.prisma.batch.findUnique({ where: { id: req.params.id }, select: { xpPerDay: true } });
   const xpPerDay = batchXp?.xpPerDay ?? 50;
@@ -686,7 +707,7 @@ export async function approveDayHandler(
     req.server,
     req.params.memberId,
     `Day ${dayNum} Approved! 🎉`,
-    `You earned +${xpPerDay} XP. Keep going!`,
+    `You earned +${xpPerDay} XP. ${review.note || review.voiceUrl ? reviewNotificationBody('approve', review.note, !!review.voiceUrl) : 'Keep going!'}`,
     'batch_day_approved',
     { batchId: req.params.id, dayNumber: String(dayNum) },
   ).catch(() => {});
@@ -777,8 +798,8 @@ export async function rejectDayHandler(
   req: FastifyRequest<{ Params: { id: string; memberId: string; dayNumber: string } }>,
   reply: FastifyReply,
 ) {
-  const parsed = rejectSchema.safeParse(req.body);
-  if (!parsed.success) return reply.status(400).send({ success: false, data: null, error: parsed.error.issues[0]?.message });
+  const review = parseDayReview(req.body, 'reject');
+  if (!review.ok) return reply.status(400).send({ success: false, data: null, error: review.error });
 
   const admin = await req.server.prisma.admin.findFirst({ where: { clerkId: req.user }, select: { id: true } });
   const adminId = admin?.id ?? null;
@@ -809,17 +830,18 @@ export async function rejectDayHandler(
       status: 'rejected',
       isCompleted: false,
       completedAt: null,
-      reviewNote: parsed.data.reviewNote,
+      reviewNote: review.note,
       reviewedAt: new Date(),
       reviewedBy: adminId,
     },
   });
+  await setReviewVoice(req.server.prisma, record.id, review.voiceUrl);
 
   // Notify member in real-time
   req.server.io.to(`user:${req.params.memberId}`).emit('batch:day_rejected', {
     dayNumber: dayNum,
     batchId: req.params.id,
-    reviewNote: parsed.data.reviewNote,
+    reviewNote: review.note,
   });
 
   // In-app + push notification (non-blocking)
@@ -827,7 +849,7 @@ export async function rejectDayHandler(
     req.server,
     req.params.memberId,
     `Day ${dayNum} Needs Revision`,
-    parsed.data.reviewNote.slice(0, 100),
+    reviewNotificationBody('reject', review.note, !!review.voiceUrl).slice(0, 200),
     'batch_day_rejected',
     { batchId: req.params.id, dayNumber: String(dayNum) },
   ).catch(() => {});
@@ -868,6 +890,7 @@ export async function bulkApproveDaysHandler(
       where: { batchId_memberId_dayNumber: { batchId, memberId, dayNumber } },
       data: { status: 'approved', isCompleted: true, completedAt: new Date(), reviewedAt: new Date(), reviewedBy: adminId, reviewNote: null },
     });
+    await setReviewVoice(req.server.prisma, record.id, null);
 
     req.server.prisma.pointsLedger.create({
       data: { memberId, points: xpPerDayBulk, reason: `Batch day ${dayNumber} approved`, referenceType: 'batch_day', referenceId: record.id },
@@ -1075,6 +1098,7 @@ export async function getMySubmissionsHandler(req: FastifyRequest, reply: Fastif
     `SELECT ts.id, ts.task_id as "taskId", ts.response_value as "responseValue",
             ts.proof_url as "proofUrl", ts.proof_type as "proofType", ts.status,
             ts.day_number as "dayNumber", ts.feedback,
+            ts.feedback_voice_url as "feedbackVoiceUrl",
             t.title, t.base_points as "basePoints"
      FROM task_submissions ts
      JOIN tasks t ON t.id = ts.task_id

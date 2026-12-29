@@ -11,17 +11,17 @@ export type MarkStatus = 'in_progress' | 'yet_to_start' | 'skipped';
 export type MapStatus = 'completed' | MarkStatus | 'not_started';
 export const MAP_STATUSES: MapStatus[] = ['completed', 'in_progress', 'yet_to_start', 'skipped', 'not_started'];
 /** One mark; `reason` is always there for Skipped. */
-export interface MilestoneMark { status: MarkStatus; reason: string | null; by: string | null; at: Date | string | null }
+export interface MilestoneMark { status: MarkStatus; reason: string | null; voiceUrl?: string | null; by: string | null; at: Date | string | null }
 export const MAX_SKIP_REASON = 500;
 
-/** The reason a milestone was skipped: required, trimmed, at most MAX_SKIP_REASON characters. */
-export function parseSkipReason(input: unknown): { ok: true; reason: string } | { ok: false; error: string } {
+/** The reason a milestone was skipped: some text (at most MAX_SKIP_REASON characters), a voice note, or both. */
+export function parseSkipReason(input: unknown, voiceUrl: string | null = null): { ok: true; reason: string | null } | { ok: false; error: string } {
   const reason = typeof input === 'string' ? input.trim() : '';
-  if (!reason) return { ok: false, error: 'Enter a reason for skipping this milestone' };
+  if (!reason) return voiceUrl ? { ok: true, reason: null } : { ok: false, error: 'Enter a reason for skipping this milestone' };
   if (reason.length > MAX_SKIP_REASON) return { ok: false, error: `Keep the reason to ${MAX_SKIP_REASON} characters or fewer` };
   return { ok: true, reason };
 }
-export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy']; status: MapStatus; skip?: { reason: string | null; by: string | null; at: Date | string | null } }
+export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy']; status: MapStatus; skip?: { reason: string | null; voiceUrl: string | null; by: string | null; at: Date | string | null } }
 export interface MapMemberRow {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
   /** Highest milestone position reached (1-based); 0 = none reached. */
@@ -55,7 +55,7 @@ export function memberCells(
 export function markedCell(reached: boolean, reachedBy: MapCell['reachedBy'], mark: MilestoneMark | null | undefined): MapCell {
   if (reached) return { reached, reachedBy, status: 'completed' };
   const cell: MapCell = { reached, reachedBy: null, status: mark?.status ?? 'not_started' };
-  if (mark?.status === 'skipped') cell.skip = { reason: mark.reason, by: mark.by, at: mark.at };
+  if (mark?.status === 'skipped') cell.skip = { reason: mark.reason, voiceUrl: mark.voiceUrl ?? null, by: mark.by, at: mark.at };
   return cell;
 }
 
