@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+/** Tasks to archive or restore in one go. */
+export const taskIdsSchema = z.object({
+  ids: z.array(z.string().uuid('Invalid task id')).min(1, 'Choose at least one task').max(2000, 'Choose at most 2000 tasks at a time'),
+});
+
 export const taskInitiativeSchema = z.object({
   programId: z.string(),
   stepId: z.string().optional(),

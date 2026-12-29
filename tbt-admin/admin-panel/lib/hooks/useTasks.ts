@@ -36,7 +36,7 @@ export const useCreateTaskInitiative = () => {
   });
 };
 
-export const useListTasks = (params?: { programId?: string; stepId?: string }) => {
+export const useListTasks = (params?: { programId?: string; stepId?: string; archived?: boolean }) => {
   return useQuery({
     queryKey: ['tasks', params],
     // The Tasks tab searches, filters and counts on the client, so it needs every
@@ -56,6 +56,21 @@ export const useUpdateTask = () => {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tasks'] }); },
   });
 };
+
+/** Archive (hide, keeping submissions and points) or restore many tasks at once. */
+const useSetTasksArchived = (action: 'archive' | 'restore') => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]): Promise<{ changed: number; skipped: number }> => {
+      const res: any = await apiClient.post(`/api/tasks/${action}`, { ids });
+      return res.data || res;
+    },
+    // Archived tasks also leave the batch checklists and lesson task lists.
+    onSuccess: () => { queryClient.invalidateQueries(); },
+  });
+};
+export const useArchiveTasks = () => useSetTasksArchived('archive');
+export const useRestoreTasks = () => useSetTasksArchived('restore');
 
 export const useDeleteTask = () => {
   const queryClient = useQueryClient();

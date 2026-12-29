@@ -539,6 +539,8 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
       // Archived (soft-deleted) program activity: set when an admin deletes an
       // activity that has member submissions — the row and its submissions are kept.
       prisma.$executeRawUnsafe(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`).catch(() => {}),
+      // is_active before archiving, so restoring a task puts it back (lib/taskArchive.ts).
+      prisma.$executeRawUnsafe(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS archived_was_active BOOLEAN`).catch((err) => fastify.log.error({ err }, "[startup] failed to add tasks.archived_was_active")),
       prisma.$executeRawUnsafe(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS member_id UUID REFERENCES members(id) ON DELETE SET NULL`).catch(() => {}),
       prisma.$executeRawUnsafe(`ALTER TABLE member_episode_progress ADD COLUMN IF NOT EXISTS watched_segments TEXT`),
       prisma.$executeRawUnsafe(`ALTER TABLE member_xp ADD COLUMN IF NOT EXISTS episode_id UUID`),

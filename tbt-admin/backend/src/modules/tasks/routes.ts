@@ -5,6 +5,8 @@ import {
   getTaskHandler,
   updateTaskHandler,
   deleteTaskHandler,
+  archiveTasksHandler,
+  restoreTasksHandler,
   reviewTaskSubmissionHandler,
   updateTaskFeedbackHandler,
   listAllTaskSubmissionsHandler,
@@ -16,6 +18,8 @@ export async function taskRoutes(fastify: FastifyInstance) {
   fastify.get('/', listTasksHandler);
   fastify.get('/submissions', listAllTaskSubmissionsHandler);
   fastify.post('/initiative', createTaskInitiativeHandler);
+  fastify.post('/archive', archiveTasksHandler);
+  fastify.post('/restore', restoreTasksHandler);
   fastify.get('/:id', getTaskHandler);
   fastify.put('/:id', updateTaskHandler);
   fastify.delete('/:id', deleteTaskHandler);
