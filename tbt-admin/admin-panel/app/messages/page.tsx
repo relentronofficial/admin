@@ -14,6 +14,7 @@ import {
   Copy,
   Edit3,
   FileText,
+  ArrowLeft,
   Info,
   LifeBuoy,
   Loader2,
@@ -166,7 +167,7 @@ function AdminBubble({
     const menuH = 340;
     let top  = r.bottom + 4;
     let left = r.right - MENU_W;
-    if (top + menuH > window.innerHeight - 8) top = r.top - menuH - 4;
+    if (top + menuH > window.innerHeight - 8) top = Math.max(8, r.top - menuH - 4);
     left = Math.max(8, Math.min(left, window.innerWidth - MENU_W - 8));
     setMenuPos({ top, left });
     setMenuOpen(true);
@@ -302,7 +303,7 @@ function AdminBubble({
       </div>
 
       {/* Bubble wrapper */}
-      <div className={`max-w-[65%] flex flex-col relative group ${isAdmin ? "items-end" : ""}`}>
+      <div className={`max-w-[75%] sm:max-w-[65%] flex flex-col relative group ${isAdmin ? "items-end" : ""}`}>
 
         {/* Pin / Star indicators */}
         {(isPinned || isStarred) && (
@@ -352,7 +353,7 @@ function AdminBubble({
                 rows={3}
                 maxLength={5000}
                 autoFocus
-                className="w-full min-w-[220px] rounded-lg px-2.5 py-2 text-sm outline-none border text-[#f0f0f0] resize-none bg-[#0f0f0f] border-[#dc2626]/40"
+                className="w-full min-w-[190px] sm:min-w-[220px] rounded-lg px-2.5 py-2 text-sm outline-none border text-[#f0f0f0] resize-none bg-[#0f0f0f] border-[#dc2626]/40"
               />
               <div className="flex justify-end gap-2">
                 <button
@@ -423,7 +424,8 @@ function AdminBubble({
           <button
             ref={triggerRef}
             onClick={openMenu}
-            className="absolute top-0 right-0 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
+            // Touch screens can't hover: there it is always shown, beside the bubble.
+            className={`absolute top-0 right-0 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${isAdmin ? "[@media(hover:none)]:right-auto [@media(hover:none)]:-left-7" : "[@media(hover:none)]:-right-7"}`}
             style={{ background: "#141414", border: "1px solid #2a2a2a", color: "#888" }}
             aria-label="Message options"
           >
@@ -1156,10 +1158,10 @@ export default function AdminMessagesPage() {
 
   return (
     <DashboardLayout>
-      <div className="flex flex-col h-[calc(100vh-80px)]">
+      <div className="flex flex-col h-[calc(100dvh-86px)] md:h-[calc(100dvh-110px)]">
 
-        {/* Page header */}
-        <div className="flex gap-3 items-start mb-4">
+        {/* Page header (an open chat gets the whole screen on phones and tablets) */}
+        <div className={`${activeId ? "hidden lg:flex" : "flex"} gap-3 items-start mb-4`}>
           <div className="w-1 bg-[#dc2626] rounded-full min-h-[44px]" />
           <div>
             <h1 className="font-rajdhani text-2xl font-bold tracking-tight text-[#f0f0f0] uppercase">
@@ -1171,11 +1173,11 @@ export default function AdminMessagesPage() {
           </div>
         </div>
 
-        {/* Two-pane layout */}
+        {/* Two panes from lg up; below that, the list or the open chat */}
         <div className="flex flex-1 min-h-0 border border-[#2a2a2a] rounded-xl overflow-hidden bg-[#181818]">
 
           {/* ── Left pane ──────────────────────────────────────────────── */}
-          <div className="w-72 flex-shrink-0 border-r border-[#2a2a2a] flex flex-col bg-[#141414]">
+          <div className={`${activeId ? "hidden lg:flex" : "flex"} w-full lg:w-72 flex-shrink-0 lg:border-r border-[#2a2a2a] flex-col bg-[#141414]`}>
             <div className="px-3 pt-3 pb-2">
               <div className="flex items-center gap-2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-3 focus-within:border-[#dc2626] transition-all">
                 <Search size={12} className="text-[#777] shrink-0" />
@@ -1183,7 +1185,7 @@ export default function AdminMessagesPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search name or subject..."
-                  className="flex-1 bg-transparent text-[#f0f0f0] text-xs outline-none placeholder:text-[#777]"
+                  className="flex-1 min-w-0 bg-transparent text-[#f0f0f0] text-base lg:text-xs outline-none placeholder:text-[#777]"
                 />
                 {search && (
                   <button onClick={() => setSearch("")}>
@@ -1254,12 +1256,19 @@ export default function AdminMessagesPage() {
           </div>
 
           {/* ── Right pane ─────────────────────────────────────────────── */}
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className={`${activeId ? "flex" : "hidden lg:flex"} flex-1 flex-col min-w-0`}>
             {activeId && activeMeta ? (
               <>
                 {/* Thread header */}
-                <div className="px-5 py-3 border-b border-[#2a2a2a] bg-[#1a1a1a] flex items-center justify-between gap-4">
-                  <div className="min-w-0">
+                <div className="px-3 sm:px-5 py-3 border-b border-[#2a2a2a] bg-[#1a1a1a] flex items-center justify-between gap-2 sm:gap-4">
+                  <button
+                    onClick={() => setActiveId(null)}
+                    className="lg:hidden flex-shrink-0 w-10 h-10 -my-1 rounded-full flex items-center justify-center text-[#a0a0a0] hover:text-white"
+                    aria-label="Back to conversations"
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-[#f0f0f0] truncate">{activeConvo?.member?.name ?? "Member"}</p>
                     <p className="text-[11px] text-[#888] truncate">{activeMeta.subject}</p>
                   </div>
@@ -1281,7 +1290,7 @@ export default function AdminMessagesPage() {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 bg-[#0f0f0f]">
+                <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#0f0f0f]">
                   {messages.map((m: any) => (
                     <AdminBubble
                       key={m.id}
@@ -1349,7 +1358,7 @@ export default function AdminMessagesPage() {
                         }}
                       />
                     )}
-                    <div className="relative flex items-end gap-2 px-4 py-3">
+                    <div className="relative flex items-center gap-1 sm:gap-2 px-2 sm:px-4 py-3">
                       <button
                         type="button"
                         onClick={() => setLocationOpen(true)}
@@ -1378,7 +1387,7 @@ export default function AdminMessagesPage() {
                         }}
                         rows={1}
                         placeholder="Type a reply..."
-                        className="flex-1 resize-none bg-transparent text-sm text-[#f0f0f0] outline-none placeholder:text-[#777] leading-relaxed"
+                        className="flex-1 min-w-0 resize-none bg-transparent text-base lg:text-sm text-[#f0f0f0] outline-none placeholder:text-[#777] leading-relaxed"
                       />
                       <button
                         onClick={handleSend}
@@ -1401,8 +1410,19 @@ export default function AdminMessagesPage() {
               </>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center px-8 bg-[#0f0f0f]">
-                <MessageSquare size={36} className="mb-3 text-[#666]" />
-                <p className="text-sm text-[#888]">Select a conversation to start chatting</p>
+                {activeId ? (
+                  <>
+                    <Loader2 size={24} className="animate-spin text-[#777]" aria-label="Loading chat" />
+                    <button onClick={() => setActiveId(null)} className="lg:hidden mt-4 h-10 px-4 text-sm text-[#a0a0a0] hover:text-white underline">
+                      Back to conversations
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <MessageSquare size={36} className="mb-3 text-[#666]" />
+                    <p className="text-sm text-[#888]">Select a conversation to start chatting</p>
+                  </>
+                )}
               </div>
             )}
           </div>
