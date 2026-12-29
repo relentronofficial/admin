@@ -4,16 +4,17 @@ import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import {
   Plus, Pencil, Trash2, X, Loader2, CheckSquare, Star, Clock, Zap, Search,
   ChevronDown, ChevronRight, BookOpen, Calendar, ListChecks, Save, GripVertical,
-  ClipboardList, Check, Eye, RefreshCw, Map as MapIcon, Filter,
+  ClipboardList, Check, Eye, RefreshCw, Map as MapIcon, Filter, Archive, ArchiveRestore,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
-  useListTasks, useCreateTaskInitiative, useUpdateTask, useDeleteTask, TaskInitiativeInput,
+  useListTasks, useCreateTaskInitiative, useUpdateTask, useDeleteTask, useArchiveTasks, useRestoreTasks, TaskInitiativeInput,
   useListBatchTasks, useCreateBatchTask, useUpdateBatchTask, useDeleteBatchTask,
   useReorderBatchTasks, useMigrateJsonTasks, useGetAllBatchTasks,
 } from "@/lib/hooks/useTasks";
 import { SubmissionsPanel } from "./SubmissionsPanel";
 import { MilestoneMapPanel } from "./MilestoneMapPanel";
+import { ArchiveTasksDialog } from "./ArchiveTasksDialog";
 import { applyTaskFilters, groupTasks, taskMilestoneName, EMPTY_TASK_FILTERS, TASK_GROUP_BY_OPTIONS, type TaskFilters, type TaskGroupBy } from "./taskPivot";
 import {
   useListPrograms, useCreateProgram, useUpdateProgram, useDeleteProgram,
@@ -86,6 +87,10 @@ export default function TasksPage() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<any | null>(null);
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  // Kept while searching and filtering, so a selection can be built up in steps.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [taskForm, setTaskForm] = useState<Partial<TaskInitiativeInput>>(emptyTaskForm());
   const [memberSearch, setMemberSearch] = useState("");
 
@@ -109,7 +114,11 @@ export default function TasksPage() {
 
 
   // ── Hooks ─────────────────────────────────────────────────────────────────────
-  const { data: tasksData, isLoading: tasksLoading } = useListTasks(programFilter ? { programId: programFilter } : undefined);
+  const { data: tasksData, isLoading: tasksLoading } = useListTasks(
+    programFilter || showArchived
+      ? { ...(programFilter && { programId: programFilter }), ...(showArchived && { archived: true }) }
+      : undefined,
+  );
   const { data: programsData, isLoading: programsLoading } = useListPrograms();
   const { data: membersData, isLoading: membersLoading } = useListMembers(
     { page: 1, limit: 50, search: memberSearch, status: "active" },
@@ -124,6 +133,8 @@ export default function TasksPage() {
   const createTask    = useCreateTaskInitiative();
   const updateTask    = useUpdateTask();
   const deleteTask    = useDeleteTask();
+  const archiveTasks  = useArchiveTasks();
+  const restoreTasks  = useRestoreTasks();
   const createProgram = useCreateProgram();
   const updateProgram = useUpdateProgram();
   const deleteProgram = useDeleteProgram();
@@ -150,6 +161,15 @@ export default function TasksPage() {
   const proofOptions = useMemo(() => Array.from(new Set(tasks.map((t: any) => t.proofType).filter(Boolean))).sort() as string[], [tasks]);
   const activeFilterCount = Object.values(taskFilters).filter(Boolean).length;
   const setTaskFilter = <K extends keyof TaskFilters>(k: K, v: TaskFilters[K]) => setTaskFilters((f) => ({ ...f, [k]: v }));
+  // Only loaded tasks count: one deleted or archived elsewhere drops out by itself.
+  const selectedTasks = useMemo(() => tasks.filter((t: any) => selectedIds.has(t.id)), [tasks, selectedIds]);
+  const allSelected = (list: any[]) => list.length > 0 && list.every((t) => selectedIds.has(t.id));
+  const setSelected = (list: any[], on: boolean) => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    for (const t of list) { if (on) next.add(t.id); else next.delete(t.id); }
+    return next;
+  });
+  const clearSelection = () => setSelectedIds(new Set());
   const toggleGroup = (key: string) => setCollapsedGroups((prev) => {
     const next = new Set(prev);
     if (next.has(key)) next.delete(key); else next.add(key);
@@ -229,6 +249,19 @@ export default function TasksPage() {
       setTaskModalOpen(false);
     } catch (err: any) {
       toast.error(err.message || "Failed to save task");
+    }
+  };
+
+  const handleArchiveChange = async (ids: string[]) => {
+    try {
+      const { changed, skipped } = await (showArchived ? restoreTasks : archiveTasks).mutateAsync(ids);
+      const n = `${changed} task${changed === 1 ? "" : "s"}`;
+      toast.success(showArchived ? `${n} restored` : `${n} archived`);
+      if (skipped > 0) toast(`${skipped} not changed${showArchived ? "" : ": already archived, or a stage of a multi-stage process"}`);
+      setArchiveOpen(false);
+      clearSelection();
+    } catch (err: any) {
+      toast.error(err?.message || "Could not update the tasks");
     }
   };
 
@@ -523,7 +556,7 @@ export default function TasksPage() {
               <div className="relative">
                 <select
                   value={programFilter}
-                  onChange={e => setProgramFilter(e.target.value)}
+                  onChange={e => { setProgramFilter(e.target.value); clearSelection(); }}
                   className="w-full sm:w-auto bg-[#181818] border border-[#2a2a2a] rounded-lg h-10 pl-4 pr-9 text-sm text-white outline-none focus:border-[#dc2626] appearance-none cursor-pointer"
                 >
                   <option value="">All Programs</option>
@@ -531,6 +564,16 @@ export default function TasksPage() {
                 </select>
                 <ChevronDown size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666] pointer-events-none" />
               </div>
+              <button
+                onClick={() => { setShowArchived(v => !v); clearSelection(); }}
+                aria-pressed={showArchived}
+                className={cn(
+                  "flex items-center justify-center gap-2 h-10 px-4 rounded-lg border text-[12px] font-bold font-rajdhani uppercase tracking-widest transition-all",
+                  showArchived ? "border-[#dc2626] text-[#dc2626] bg-[#dc2626]/10" : "border-[#2a2a2a] text-[#a0a0a0] bg-[#181818] hover:text-white",
+                )}
+              >
+                <Archive size={14} /> {showArchived ? "Showing archived" : "Archived"}
+              </button>
             </div>
 
             {/* Pivot-style filters + group by */}
@@ -567,6 +610,17 @@ export default function TasksPage() {
                 </select>
               </div>
               <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Belongs to</label>
+                <select value={taskFilters.owner} onChange={e => setTaskFilter("owner", e.target.value as TaskFilters["owner"])}
+                  className="w-full sm:w-auto bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
+                  <option value="">Anything</option>
+                  <option value="program">A program</option>
+                  <option value="batch">A batch</option>
+                  <option value="lesson">A course lesson</option>
+                  <option value="none">Nothing (unlinked)</option>
+                </select>
+              </div>
+              <div>
                 <label className="block text-[10px] font-bold uppercase tracking-widest text-[#606060] font-rajdhani mb-1">Assigned to</label>
                 <select value={taskFilters.assigned} onChange={e => setTaskFilter("assigned", e.target.value as TaskFilters["assigned"])}
                   className="w-full sm:w-auto bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg h-9 px-2 text-sm text-white outline-none focus:border-[#dc2626]">
@@ -591,6 +645,17 @@ export default function TasksPage() {
               </div>
             </div>
 
+            {selectedTasks.length > 0 && (
+              <div className="sticky top-2 z-20 bg-[#1a1a1a] border border-[#dc2626]/40 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 shadow-xl">
+                <span className="text-[13px] text-[#f0f0f0] font-medium">{selectedTasks.length} selected</span>
+                <button onClick={clearSelection} className="text-[11px] text-[#a0a0a0] font-bold font-rajdhani uppercase tracking-widest hover:text-white">Clear selection</button>
+                <button onClick={() => setArchiveOpen(true)}
+                  className="ml-auto flex items-center gap-2 bg-[#dc2626] text-white px-4 py-2 rounded-md font-rajdhani font-bold text-[12px] tracking-widest uppercase hover:bg-red-700 transition-all">
+                  {showArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />} {showArchived ? "Restore" : "Archive"}
+                </button>
+              </div>
+            )}
+
             {programs.length === 0 && !programsLoading && (
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-5 py-4 flex items-center gap-3">
                 <BookOpen size={18} className="text-[#dc2626] shrink-0" />
@@ -608,8 +673,8 @@ export default function TasksPage() {
               ) : filteredTasks.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 gap-3">
                   <CheckSquare size={36} className="text-[#333]" />
-                  <p className="text-[#555] font-rajdhani font-bold uppercase tracking-widest text-sm">No tasks found</p>
-                  <button onClick={openCreateTask} className="text-[#dc2626] text-[12px] font-bold font-rajdhani uppercase tracking-widest hover:underline">+ Add your first task</button>
+                  <p className="text-[#555] font-rajdhani font-bold uppercase tracking-widest text-sm">{showArchived ? "No archived tasks" : "No tasks found"}</p>
+                  {!showArchived && <button onClick={openCreateTask} className="text-[#dc2626] text-[12px] font-bold font-rajdhani uppercase tracking-widest hover:underline">+ Add your first task</button>}
                 </div>
               ) : (
                 // Below xl there is no room for eight columns: Program … Milestone move
@@ -617,6 +682,10 @@ export default function TasksPage() {
                 <table className="w-full table-fixed">
                   <thead>
                     <tr className="border-b border-[#222]">
+                      <th className="w-10 pl-3 xl:pl-4 py-4 text-left">
+                        <input type="checkbox" aria-label="Select all shown tasks" title="Select all shown tasks" checked={allSelected(filteredTasks)}
+                          onChange={e => setSelected(filteredTasks, e.target.checked)} className="w-4 h-4 accent-[#dc2626] cursor-pointer align-middle" />
+                      </th>
                       {([
                         ["Day", "w-14 xl:w-20"], ["Title", ""],
                         ["Program", "hidden xl:table-cell xl:w-[14%]"], ["Proof", "hidden xl:table-cell xl:w-24"],
@@ -632,6 +701,10 @@ export default function TasksPage() {
                       <Fragment key={group.key}>
                       {groupBy && (
                         <tr className="bg-[#141414] border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a]" onClick={() => toggleGroup(group.key)}>
+                          <td className="pl-3 xl:pl-4 py-2.5" onClick={e => e.stopPropagation()}>
+                            <input type="checkbox" aria-label={`Select all in ${group.label}`} checked={allSelected(group.tasks)}
+                              onChange={e => setSelected(group.tasks, e.target.checked)} className="w-4 h-4 accent-[#dc2626] cursor-pointer align-middle" />
+                          </td>
                           {/* Two cells because the column count changes at xl */}
                           {([[3, "xl:hidden"], [8, "hidden xl:table-cell"]] as const).map(([span, show]) => (
                           <td key={span} colSpan={span} className={cn(show, "px-3 xl:px-4 py-2.5")}>
@@ -646,12 +719,17 @@ export default function TasksPage() {
                       )}
                       {!collapsedGroups.has(group.key) && group.tasks.map((task: any) => (
                       <tr key={task.id} className="border-b border-[#1e1e1e] hover:bg-[#1f1f1f] transition-colors">
+                        <td className="pl-3 xl:pl-4 py-5 align-top xl:align-middle">
+                          <input type="checkbox" aria-label={`Select ${task.title}`} checked={selectedIds.has(task.id)}
+                            onChange={e => setSelected([task], e.target.checked)} className="w-4 h-4 accent-[#dc2626] cursor-pointer align-middle" />
+                        </td>
                         <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
                           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#dc2626]/10 text-[#dc2626] text-[12px] font-bold font-rajdhani">{task.dayNumber}</span>
                         </td>
                         <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
                           <p className="text-[13px] text-[#f0f0f0] font-medium break-words">{task.title}</p>
                           {task.description && <p className="text-[11px] text-[#666] mt-0.5 line-clamp-1 break-all">{task.description}</p>}
+                          {task.submissionCount > 0 && <p className="text-[11px] text-blue-400 mt-0.5">{task.submissionCount} submission{task.submissionCount === 1 ? "" : "s"}</p>}
                           <div className="xl:hidden mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#888]">
                             <span className="px-1.5 py-0.5 rounded-md bg-[#1a1a1a] border border-[#2a2a2a] text-[10px] uppercase tracking-wider font-rajdhani font-bold">{task.proofType}</span>
                             <span className="flex items-center gap-1"><Zap size={11} className="text-yellow-500" />{task.basePoints}{task.bonusPoints > 0 && <span className="text-green-400">+{task.bonusPoints}</span>}</span>
@@ -680,10 +758,10 @@ export default function TasksPage() {
                           ) : <span className="text-[#444] text-[12px]">—</span>}
                         </td>
                         <td className="px-3 xl:px-4 py-3.5 align-top xl:align-middle">
-                          <div className="flex items-center gap-1 xl:gap-2 justify-end">
+                          {!showArchived && <div className="flex items-center gap-1 xl:gap-2 justify-end">
                             <button onClick={() => openEditTask(task)} className="p-1.5 rounded-lg text-[#666] hover:text-[#f0f0f0] hover:bg-[#2a2a2a] transition-all"><Pencil size={13} /></button>
                             <button onClick={() => setDeletingTaskId(task.id)} className="p-1.5 rounded-lg text-[#666] hover:text-red-400 hover:bg-red-900/20 transition-all"><Trash2 size={13} /></button>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                       ))}
@@ -1342,6 +1420,16 @@ export default function TasksPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {archiveOpen && (
+        <ArchiveTasksDialog
+          tasks={selectedTasks}
+          restore={showArchived}
+          pending={archiveTasks.isPending || restoreTasks.isPending}
+          onClose={() => setArchiveOpen(false)}
+          onConfirm={handleArchiveChange}
+        />
       )}
 
       {/* ── Inline Task Delete Confirm ────────────────────────────────────────────── */}

@@ -1,11 +1,12 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { notArchivedWhere } from '../../lib/taskArchive.js';
 
 export async function getMetricsHandler(request: FastifyRequest, reply: FastifyReply) {
   const [memberCount, adminCount, courseCount, taskCount] = await Promise.all([
     request.server.prisma.member.count(),
     request.server.prisma.admin.count(),
     request.server.prisma.course.count(),
-    request.server.prisma.task.count(),
+    notArchivedWhere(request.server.prisma).then((where) => request.server.prisma.task.count({ where })),
   ]);
 
   return reply.send({

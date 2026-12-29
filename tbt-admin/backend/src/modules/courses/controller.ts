@@ -1453,7 +1453,7 @@ function normalizeCompletionMode(v: unknown): CompletionMode | undefined {
 export async function listEpisodeTasksHandler(req: FastifyRequest, reply: FastifyReply) {
   const { eid } = req.params as any;
   const rawRows = await req.server.prisma.$queryRawUnsafe<{ id: string; timer_seconds: number | null; completion_mode: string }[]>(
-    `SELECT id, timer_seconds, completion_mode FROM tasks WHERE course_episode_id = $1::uuid ORDER BY sort_order ASC`,
+    `SELECT id, timer_seconds, completion_mode FROM tasks WHERE course_episode_id = $1::uuid AND deleted_at IS NULL ORDER BY sort_order ASC`,
     eid
   ).catch(() => []);
   if (!rawRows.length) return reply.send({ success: true, data: [], error: null });

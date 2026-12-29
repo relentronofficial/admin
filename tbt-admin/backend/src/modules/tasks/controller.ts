@@ -1,20 +1,19 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
-import { taskInitiativeSchema, updateTaskSchema } from './schema.js';
+import { taskIdsSchema, taskInitiativeSchema, updateTaskSchema } from './schema.js';
+import { archivedTaskIds, archiveTasks, notArchivedWhere, restoreTasks } from '../../lib/taskArchive.js';
 import { notifyMembers } from '../../lib/notifications.js';
 import { mergeAudiences, notifyWeeklyGraphChanged, resolveTaskAudience } from '../../lib/weeklyGraphNotify.js';
 import { checkFeedbackEdit, editedFeedbackNotificationBody, parseVoiceNoteUrl, reviewNotificationBody } from '../../lib/taskReviewVoiceNote.js';
 
 export async function listTasksHandler(request: FastifyRequest, reply: FastifyReply) {
-  const { programId, stepId, page = 1, limit = 500 } = request.query as any;
+  const { programId, stepId, archived, page = 1, limit = 500 } = request.query as any;
   const where: any = {};
   if (programId) where.programId = programId;
   if (stepId) where.stepId = stepId;
-  // Archived (soft-deleted) activities stay out of admin lists; deleted_at is a raw SQL column.
-  const archived = await request.server.prisma.$queryRawUnsafe<Array<{ id: string }>>(
-    `SELECT id::text AS id FROM tasks WHERE deleted_at IS NOT NULL`,
-  ).catch(() => [] as Array<{ id: string }>);
-  if (archived.length > 0) where.id = { notIn: archived.map((r) => r.id) };
+  // Archived tasks are listed only on request (?archived=true).
+  if (archived === 'true') where.id = { in: await archivedTaskIds(request.server.prisma) };
+  else Object.assign(where, await notArchivedWhere(request.server.prisma));
 
   const [tasks, total] = await Promise.all([
     request.server.prisma.task.findMany({
@@ -32,13 +31,14 @@ export async function listTasksHandler(request: FastifyRequest, reply: FastifyRe
   const taskIds = tasks.map((t) => t.id);
   let rawRows: Array<{
     id: string; timer_seconds: number | null; member_id: string | null; member_name: string | null;
-    graph_milestone_id: string | null; graph_milestone_label: string | null;
+    graph_milestone_id: string | null; graph_milestone_label: string | null; submission_count: number;
   }> = [];
   if (taskIds.length > 0) {
     rawRows = await request.server.prisma.$queryRawUnsafe<any[]>(`
       SELECT t.id, t.timer_seconds, t.member_id,
              CONCAT(m.first_name, ' ', m.last_name) AS member_name,
-             t.graph_milestone_id::text AS graph_milestone_id, gm.label AS graph_milestone_label
+             t.graph_milestone_id::text AS graph_milestone_id, gm.label AS graph_milestone_label,
+             (SELECT COUNT(*)::int FROM task_submissions ts WHERE ts.task_id = t.id) AS submission_count
       FROM tasks t
       LEFT JOIN members m ON m.id = t.member_id
       LEFT JOIN graph_milestones gm ON gm.id = t.graph_milestone_id
@@ -52,6 +52,7 @@ export async function listTasksHandler(request: FastifyRequest, reply: FastifyRe
       ...t, timerSeconds: raw?.timer_seconds ?? null, memberId: raw?.member_id ?? null, memberName: raw?.member_name ?? null,
       // Weekly Graph milestone the task is mapped to (Tasks tab filters/group-by).
       graphMilestoneId: raw?.graph_milestone_id ?? null, graphMilestoneLabel: raw?.graph_milestone_label ?? null,
+      submissionCount: raw?.submission_count ?? 0,
     };
   });
 
@@ -182,6 +183,27 @@ export async function deleteTaskHandler(request: FastifyRequest, reply: FastifyR
   void notifyWeeklyGraphChanged(request.server, audience, 'task_deleted');
   return reply.send({ success: true, data: null, error: null });
 }
+
+async function setArchived(request: FastifyRequest, reply: FastifyReply, archive: boolean) {
+  const parsed = taskIdsSchema.safeParse(request.body);
+  if (!parsed.success) {
+    return reply.status(400).send({ success: false, data: null, error: parsed.error.errors[0]?.message ?? 'Invalid input' });
+  }
+  const ids = [...new Set(parsed.data.ids)];
+  const changed = await (archive ? archiveTasks : restoreTasks)(request.server.prisma, ids);
+  request.log.info({ admin: request.user, archive, count: changed.length }, '[tasks] archive state changed');
+  if (changed.length > 0) {
+    void resolveTaskAudience(request.server.prisma, changed).then((a) =>
+      notifyWeeklyGraphChanged(request.server, a, archive ? 'task_archived' : 'task_restored'));
+  }
+  return reply.send({ success: true, data: { changed: changed.length, skipped: ids.length - changed.length }, error: null });
+}
+
+// POST /api/tasks/archive { ids } — hide tasks; submissions and points are kept
+export const archiveTasksHandler = (request: FastifyRequest, reply: FastifyReply) => setArchived(request, reply, true);
+
+// POST /api/tasks/restore { ids } — undo an archive
+export const restoreTasksHandler = (request: FastifyRequest, reply: FastifyReply) => setArchived(request, reply, false);
 
 // PUT /api/tasks/submissions/:subId/review — admin approves or rejects a single task submission
 export async function reviewTaskSubmissionHandler(request: FastifyRequest, reply: FastifyReply) {

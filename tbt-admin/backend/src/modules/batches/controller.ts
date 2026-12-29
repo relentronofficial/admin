@@ -7,6 +7,7 @@ import {
 } from './schema.js';
 import { deliverMemberReport, generateMemberReport } from '../../lib/batchReports.js';
 import { computeApprovalRate, getCurrentWeekNumber, getWeekDayRange, summarizeWeek } from '../../lib/weekChecklistLogic.js';
+import { notArchivedWhere } from '../../lib/taskArchive.js';
 import { mergeAudiences, notifyWeeklyGraphChanged, resolveTaskAudience } from '../../lib/weeklyGraphNotify.js';
 
 export async function listBatchesHandler(req: FastifyRequest, reply: FastifyReply) {
@@ -329,7 +330,7 @@ export async function cloneBatchHandler(
 
   // Clone task table rows linked to the source batch
   const sourceTasks = await req.server.prisma.task.findMany({
-    where: { batchId: req.params.id },
+    where: { batchId: req.params.id, ...(await notArchivedWhere(req.server.prisma)) },
     orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }],
   });
   if (sourceTasks.length > 0) {
@@ -795,6 +796,7 @@ export async function listBatchTasksHandler(
     where: {
       batchId: req.params.id,
       ...(dayNumber !== undefined ? { dayNumber } : {}),
+      ...(await notArchivedWhere(req.server.prisma)),
     },
     orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }],
   });
@@ -1004,19 +1006,13 @@ export async function getAllBatchTasksHandler(
   });
   if (!batch) return reply.status(404).send({ success: false, data: null, error: 'Batch not found' });
 
-  // Archived (soft-deleted) program activities stay out of the list; deleted_at is a raw SQL column.
-  const archived = batch.programId
-    ? await req.server.prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        `SELECT id::text AS id FROM tasks WHERE program_id = $1::uuid AND deleted_at IS NOT NULL`, batch.programId,
-      ).catch(() => [] as Array<{ id: string }>)
-    : [];
   const tasks = await req.server.prisma.task.findMany({
     where: {
       OR: [
         { batchId: req.params.id },
         ...(batch.programId ? [{ programId: batch.programId, batchId: null }] : []),
       ],
-      ...(archived.length > 0 ? { id: { notIn: archived.map((r) => r.id) } } : {}),
+      ...(await notArchivedWhere(req.server.prisma)),
     },
     orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }],
   });

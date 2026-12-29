@@ -8,14 +8,26 @@ export interface TaskFilters {
   /** "" = all, "__any" = has a milestone, "__none" = no milestone, else a milestone name. */
   milestone: string;
   assigned: "" | "global" | "member";
+  /** What the task is attached to; "none" = nothing, so no member can see it. */
+  owner: "" | TaskOwner;
 }
 
-export const EMPTY_TASK_FILTERS: TaskFilters = { dayFrom: "", dayTo: "", proof: "", milestone: "", assigned: "" };
+export type TaskOwner = "program" | "batch" | "lesson" | "none";
 
-export type TaskGroupBy = "" | "day" | "program" | "proof" | "milestone" | "assigned";
+export function taskOwner(t: any): TaskOwner {
+  if (t?.batchId) return "batch";
+  if (t?.programId) return "program";
+  if (t?.courseEpisodeId) return "lesson";
+  return "none";
+}
+
+export const EMPTY_TASK_FILTERS: TaskFilters = { dayFrom: "", dayTo: "", proof: "", milestone: "", assigned: "", owner: "" };
+
+export type TaskGroupBy = "" | "title" | "day" | "program" | "proof" | "milestone" | "assigned";
 
 export const TASK_GROUP_BY_OPTIONS: Array<{ value: TaskGroupBy; label: string }> = [
   { value: "", label: "No grouping" },
+  { value: "title", label: "Title" },
   { value: "day", label: "Day" },
   { value: "program", label: "Program" },
   { value: "proof", label: "Proof type" },
@@ -45,6 +57,7 @@ export function applyTaskFilters(tasks: any[], search: string, f: TaskFilters): 
     if (f.milestone === "__any" && !ms) return false;
     if (f.milestone === "__none" && ms) return false;
     if (f.milestone && f.milestone !== "__any" && f.milestone !== "__none" && ms !== f.milestone) return false;
+    if (f.owner && taskOwner(t) !== f.owner) return false;
     if (f.assigned === "global" && t.memberId) return false;
     if (f.assigned === "member" && !t.memberId) return false;
     return true;
@@ -55,6 +68,7 @@ export interface TaskGroup { key: string; label: string; tasks: any[]; points: n
 
 function groupOf(t: any, by: TaskGroupBy): { key: string; label: string; sort: string | number } {
   switch (by) {
+    case "title": { const n = (t.title || "").trim() || "Untitled"; return { key: `t${n}`, label: n, sort: n }; }
     case "day": return { key: `d${t.dayNumber}`, label: `Day ${t.dayNumber}`, sort: t.dayNumber ?? 0 };
     case "program": { const n = t.program?.name || "No program"; return { key: `p${n}`, label: n, sort: n }; }
     case "proof": { const n = t.proofType || "—"; return { key: `f${n}`, label: n, sort: n }; }
