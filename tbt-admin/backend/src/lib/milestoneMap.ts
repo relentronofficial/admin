@@ -5,10 +5,23 @@
 import type { GraphMilestoneStatus } from './weeklyGraphLogic.js';
 
 export interface MapMilestone { id: string | null; label: string; kind: 'activity' | 'revenue'; threshold: number | null }
-/** completed = reached (as the member's graph shows it); in_progress = admin/mentor-set; else not_started. */
-export type MapStatus = 'completed' | 'in_progress' | 'not_started';
-export const MAP_STATUSES: MapStatus[] = ['completed', 'in_progress', 'not_started'];
-export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy']; status: MapStatus }
+/** Statuses an admin/mentor marks on a milestone that is not reached (member_milestone_progress). */
+export type MarkStatus = 'in_progress' | 'yet_to_start' | 'skipped';
+/** completed = reached (as the member's graph shows it); a mark if one is set; else not_started. */
+export type MapStatus = 'completed' | MarkStatus | 'not_started';
+export const MAP_STATUSES: MapStatus[] = ['completed', 'in_progress', 'yet_to_start', 'skipped', 'not_started'];
+/** One mark; `reason` is always there for Skipped. */
+export interface MilestoneMark { status: MarkStatus; reason: string | null; by: string | null; at: Date | string | null }
+export const MAX_SKIP_REASON = 500;
+
+/** The reason a milestone was skipped: required, trimmed, at most MAX_SKIP_REASON characters. */
+export function parseSkipReason(input: unknown): { ok: true; reason: string } | { ok: false; error: string } {
+  const reason = typeof input === 'string' ? input.trim() : '';
+  if (!reason) return { ok: false, error: 'Enter a reason for skipping this milestone' };
+  if (reason.length > MAX_SKIP_REASON) return { ok: false, error: `Keep the reason to ${MAX_SKIP_REASON} characters or fewer` };
+  return { ok: true, reason };
+}
+export interface MapCell { reached: boolean; reachedBy: GraphMilestoneStatus['reachedBy']; status: MapStatus; skip?: { reason: string | null; by: string | null; at: Date | string | null } }
 export interface MapMemberRow {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
   /** Highest milestone position reached (1-based); 0 = none reached. */
@@ -22,27 +35,35 @@ export const MAX_MAPPED_MILESTONES = 20;
 
 /**
  * The cells for one member, in the order of `milestones` (matched by id, else label).
- * `inProgressIds`: milestone ids an admin/mentor marked In progress for this
- * member (member_milestone_progress) — only shown while the milestone is not reached.
+ * `marks`: this member's admin/mentor marks by milestone id
+ * (member_milestone_progress) — only shown while the milestone is not reached.
  */
 export function memberCells(
   milestones: MapMilestone[],
   statuses: GraphMilestoneStatus[] | null | undefined,
-  inProgressIds?: ReadonlySet<string>,
+  marks?: ReadonlyMap<string, MilestoneMark>,
 ): MapCell[] {
   const list = statuses ?? [];
   return milestones.map((m) => {
     const s = list.find((x) => (m.id && x.id ? x.id === m.id : x.label.trim().toLowerCase() === m.label.trim().toLowerCase()));
     const reached = !!s?.reached;
-    const status: MapStatus = reached ? 'completed' : m.id && inProgressIds?.has(m.id) ? 'in_progress' : 'not_started';
-    return { reached, reachedBy: reached ? s!.reachedBy : null, status };
+    return markedCell(reached, reached ? s!.reachedBy : null, m.id ? marks?.get(m.id) : undefined);
   });
+}
+
+/** One cell from whether the milestone is reached and its mark, if any. */
+export function markedCell(reached: boolean, reachedBy: MapCell['reachedBy'], mark: MilestoneMark | null | undefined): MapCell {
+  if (reached) return { reached, reachedBy, status: 'completed' };
+  const cell: MapCell = { reached, reachedBy: null, status: mark?.status ?? 'not_started' };
+  if (mark?.status === 'skipped') cell.skip = { reason: mark.reason, by: mark.by, at: mark.at };
+  return cell;
 }
 
 /**
  * What setting one map cell to `target` writes. Completed = an admin/mentor
  * record (member_graph_milestone_records, so the member's own graph shows it
- * too); In progress = a member_milestone_progress row; Not started = neither.
+ * too); In progress, Yet to start and Skipped = a member_milestone_progress row;
+ * Not started = neither.
  * A milestone reached by an approved task or reported revenue is not the
  * admin's record to undo here — it can only stay Completed.
  */
@@ -60,7 +81,7 @@ export function planCellStatus(
     };
   }
   if (target === 'completed') return { ok: true, record: lockedBy ? 'keep' : 'add', progress: 'clear' };
-  return { ok: true, record: 'remove', progress: target === 'in_progress' ? 'set' : 'clear' };
+  return { ok: true, record: 'remove', progress: target === 'not_started' ? 'clear' : 'set' };
 }
 
 /** Level = the highest milestone position reached (1-based); 0 when none. */
@@ -73,8 +94,9 @@ export function milestoneLevel(cells: MapCell[]): number {
 export function summarizeMap(milestoneCount: number, rows: Array<{ cells: MapCell[]; level: number }>) {
   const reachedPerMilestone = Array.from({ length: milestoneCount }, (_, i) => rows.filter((r) => r.cells[i]?.reached).length);
   const inProgressPerMilestone = Array.from({ length: milestoneCount }, (_, i) => rows.filter((r) => r.cells[i]?.status === 'in_progress').length);
+  const skippedPerMilestone = Array.from({ length: milestoneCount }, (_, i) => rows.filter((r) => r.cells[i]?.status === 'skipped').length);
   const membersPerLevel = Array.from({ length: milestoneCount + 1 }, (_, lvl) => rows.filter((r) => r.level === lvl).length);
-  return { reachedPerMilestone, inProgressPerMilestone, membersPerLevel };
+  return { reachedPerMilestone, inProgressPerMilestone, skippedPerMilestone, membersPerLevel };
 }
 
 /**

@@ -3695,8 +3695,11 @@ export const useUpdatePlanDuration = () => {
 // Reuses the Weekly Graph milestones: a member reaches one exactly as their own
 // graph shows it (approved linked task, reported revenue or admin record).
 
-export type MilestoneMapStatus = 'completed' | 'in_progress' | 'not_started';
-export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null; status: MilestoneMapStatus }
+export type MilestoneMapStatus = 'completed' | 'in_progress' | 'yet_to_start' | 'skipped' | 'not_started';
+export interface MilestoneMapCell { reached: boolean; reachedBy: 'activity' | 'revenue' | 'record' | null; status: MilestoneMapStatus;
+  /** Skipped cells only: why, and who marked it when. */
+  skip?: { reason: string | null; by: string | null; at: string | null };
+}
 export interface MilestoneMapMember {
   memberId: string; name: string; memberCode: string | null; batchId: string | null; batchName: string | null;
   /** Highest milestone position reached (1-based); 0 = none. */
@@ -3710,6 +3713,7 @@ export interface MilestoneMapData {
   truncated: boolean;
   reachedPerMilestone: number[];
   inProgressPerMilestone: number[];
+  skippedPerMilestone: number[];
   /** Index = level (0..N). */
   membersPerLevel: number[];
 }
@@ -3747,8 +3751,8 @@ export const useSetMilestoneCount = (programId: string) => {
 export const useSetMemberMilestoneStatus = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { memberId: string; milestoneId: string; status: MilestoneMapStatus }) =>
-      (await apiClient.put(`/api/weekly-graph/admin/members/${v.memberId}/milestones/${v.milestoneId}/status`, { status: v.status }) as any)
+    mutationFn: async (v: { memberId: string; milestoneId: string; status: MilestoneMapStatus; /** Required for Skipped. */ reason?: string }) =>
+      (await apiClient.put(`/api/weekly-graph/admin/members/${v.memberId}/milestones/${v.milestoneId}/status`, { status: v.status, reason: v.reason }) as any)
         .data as { memberId: string; milestoneId: string; cell: MilestoneMapCell },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['milestone-map'] });

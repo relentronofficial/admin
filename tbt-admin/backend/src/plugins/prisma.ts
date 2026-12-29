@@ -3430,6 +3430,11 @@ async function prismaPlugin(fastify: FastifyInstance, opts: FastifyPluginOptions
         PRIMARY KEY (member_id, milestone_id)
       )
     `).catch(() => {});
+    // Which mark it is: in_progress, yet_to_start or skipped (skipped always has a reason).
+    await prisma.$executeRawUnsafe(`ALTER TABLE member_milestone_progress ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'in_progress'`)
+      .catch((err) => fastify.log.error({ err }, '[startup] failed to add member_milestone_progress.status'));
+    await prisma.$executeRawUnsafe(`ALTER TABLE member_milestone_progress ADD COLUMN IF NOT EXISTS reason TEXT`)
+      .catch((err) => fastify.log.error({ err }, '[startup] failed to add member_milestone_progress.reason'));
     // Optional stable links from an activity to a configured week / milestone.
     // NULL = previous behaviour (week from day_number, milestone from milestone_label).
     await prisma.$executeRawUnsafe(

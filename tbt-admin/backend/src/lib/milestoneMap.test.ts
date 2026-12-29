@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapWithConcurrency, memberCells, milestoneLevel, planCellStatus, planMilestoneCount, summarizeMap, type MapCell, type MapMilestone } from './milestoneMap.js';
+import { mapWithConcurrency, memberCells, milestoneLevel, parseSkipReason, planCellStatus, planMilestoneCount, summarizeMap, type MapCell, type MapMilestone } from './milestoneMap.js';
 
 const M: MapMilestone[] = [
   { id: 'a', label: 'Ads', kind: 'activity', threshold: null },
@@ -24,9 +24,14 @@ describe('memberCells', () => {
   it('no graph → nothing reached', () => {
     expect(memberCells(M, null).every((c) => !c.reached && c.status === 'not_started')).toBe(true);
   });
-  it('shows In progress only while the milestone is not reached', () => {
-    const cells = memberCells(M, [st('a', 'Ads', true)], new Set(['a', 'b']));
-    expect(cells.map((c) => c.status)).toEqual(['completed', 'in_progress', 'not_started']);
+  it('shows a mark only while the milestone is not reached, and the reason only for Skipped', () => {
+    const mark = (status: any, reason: string | null = null) => ({ status, reason, by: 'Asha', at: null });
+    const cells = memberCells(M, [st('a', 'Ads', true)], new Map([['a', mark('skipped', 'n/a')], ['b', mark('yet_to_start')], ['c', mark('skipped', 'Has a site')]]));
+    expect(cells).toEqual([
+      { reached: true, reachedBy: 'activity', status: 'completed' },
+      { reached: false, reachedBy: null, status: 'yet_to_start' },
+      { reached: false, reachedBy: null, status: 'skipped', skip: { reason: 'Has a site', by: 'Asha', at: null } },
+    ]);
   });
 });
 
@@ -49,6 +54,7 @@ describe('summarizeMap', () => {
     const s = summarizeMap(2, [{ cells: [y, p], level: 1 }, { cells: [y, y], level: 2 }, { cells: [n, n], level: 0 }]);
     expect(s.reachedPerMilestone).toEqual([2, 1]);
     expect(s.inProgressPerMilestone).toEqual([0, 1]);
+    expect(s.skippedPerMilestone).toEqual([0, 0]);
     expect(s.membersPerLevel).toEqual([1, 1, 1]);
   });
 });
@@ -95,6 +101,13 @@ describe('planCellStatus', () => {
   const rec = { reached: true, reachedBy: 'record' as const };
   it('Completed adds an admin record and clears In progress', () => {
     expect(planCellStatus(none, 'completed')).toEqual({ ok: true, record: 'add', progress: 'clear' });
+  });
+  it('Yet to start and Skipped are marks, like In progress', () => {
+    for (const s of ['yet_to_start', 'skipped'] as const) expect(planCellStatus(rec, s)).toEqual({ ok: true, record: 'remove', progress: 'set' });
+  });
+  it('Skipped needs a reason of 1–500 characters', () => {
+    for (const bad of [undefined, null, 5, '', '  \n ', 'x'.repeat(501)]) expect(parseSkipReason(bad).ok).toBe(false);
+    expect(parseSkipReason('  Has a site ')).toEqual({ ok: true, reason: 'Has a site' });
   });
   it('In progress / Not started remove an admin record', () => {
     expect(planCellStatus(rec, 'in_progress')).toEqual({ ok: true, record: 'remove', progress: 'set' });
