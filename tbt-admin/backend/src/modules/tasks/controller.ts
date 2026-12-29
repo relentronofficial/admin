@@ -21,7 +21,8 @@ export async function listTasksHandler(request: FastifyRequest, reply: FastifyRe
       where,
       skip: (Number(page) - 1) * Number(limit),
       take: Number(limit),
-      orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }],
+      // id breaks ties: without it rows can repeat or go missing between pages.
+      orderBy: [{ dayNumber: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       include: { program: { select: { id: true, name: true } } },
     }),
     request.server.prisma.task.count({ where }),
