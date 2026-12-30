@@ -171,7 +171,10 @@ class AppBottomTabBar extends ConsumerWidget {
     if (location.startsWith(AppRoutes.dashboard)) return 0;
     if (location.startsWith(AppRoutes.wins)) return 1;
     if (location.startsWith(AppRoutes.podcasts)) return 2;
-    if (location.startsWith(AppRoutes.courses)) return 3;
+    if (location.startsWith(AppRoutes.courses) ||
+        location.startsWith(AppRoutes.mentorship)) {
+      return 3;
+    }
     if (location.startsWith(AppRoutes.profile)) return 4;
     return -1;
   }

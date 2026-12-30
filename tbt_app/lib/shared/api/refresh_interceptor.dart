@@ -83,6 +83,14 @@ class RefreshInterceptor extends Interceptor {
       return handler.next(err);
     }
 
+    // A wrong password typed into a prompt (Mentorship) is also a 401, but the
+    // session is fine: refreshing would send the guess again and lock up.
+    final body = err.response?.data;
+    final error = body is Map ? body['error'] : null;
+    if (error is Map && error['code'] == 'WRONG_PASSWORD') {
+      return handler.next(err);
+    }
+
     if (_refreshing) {
       _queue.add((err.requestOptions, handler));
       return;

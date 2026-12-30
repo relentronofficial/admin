@@ -409,7 +409,7 @@ class _QuickLinksRow extends StatelessWidget {
                   icon: Icons.school_outlined,
                   label: 'Mentorship',
                   accent: accent,
-                  onTap: () => GoRouter.of(context).push(AppRoutes.courses),
+                  onTap: () => GoRouter.of(context).push(AppRoutes.mentorship),
                 ),
               ),
               const SizedBox(width: 10),

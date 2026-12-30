@@ -44,7 +44,7 @@ class AppSideNavRail extends ConsumerWidget {
       label: 'Voice of Sakthi',
     ),
     (
-      path: AppRoutes.courses,
+      path: AppRoutes.mentorship,
       icon: Icons.school_outlined,
       activeIcon: Icons.school,
       label: 'Mentorship',
