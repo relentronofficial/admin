@@ -34,6 +34,13 @@ const String kSocketBatchDayApproved = 'batch:day_approved';
 /// Payload: `{ dayNumber: int, reviewNote: String }`.
 const String kSocketBatchDayRejected = 'batch:day_rejected';
 
+/// The weekly activity graph's weeks, milestones or records were changed.
+const String kSocketBatchGraphUpdated = 'batch:graph_updated';
+
+/// A support-call slot was published, changed, booked or freed.
+/// Payload: `{ category: String }`.
+const String kSocketSupportCallsChanged = 'support_calls:changed';
+
 /// The entire batch program was completed.
 /// Payload: `{ totalDays: int }`.
 const String kSocketBatchCompleted = 'batch:completed';

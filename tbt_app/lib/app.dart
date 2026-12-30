@@ -39,6 +39,7 @@ import 'features/webinars/presentation/webinars_screen.dart';
 import 'features/history/presentation/history_screen.dart';
 import 'features/live/presentation/live_call_screen.dart';
 import 'features/live/presentation/webinar_screen.dart';
+import 'features/mentorship/presentation/mentorship_screen.dart';
 import 'features/chat_groups/presentation/chat_group_screen.dart';
 import 'features/chat_groups/presentation/starred_messages_screen.dart';
 import 'features/messages/presentation/conversation_screen.dart';
@@ -316,6 +317,11 @@ List<RouteBase> _buildRoutes() => [
               path: AppRoutes.courses,
               name: RouteNames.courses,
               builder: (_, __) => const CoursesScreen(),
+            ),
+            GoRoute(
+              path: AppRoutes.mentorship,
+              name: RouteNames.mentorship,
+              builder: (_, __) => const MentorshipScreen(),
             ),
           ]),
           // Branch 4 — PROFILE.
@@ -935,6 +941,7 @@ class _GlobalBackGateState extends State<_GlobalBackGate> {
     AppRoutes.wins,
     AppRoutes.podcasts,
     AppRoutes.courses,
+    AppRoutes.mentorship,
     AppRoutes.profile,
   };
 

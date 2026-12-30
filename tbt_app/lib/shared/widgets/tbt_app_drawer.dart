@@ -340,10 +340,10 @@ class _TbtAppDrawerState extends ConsumerState<TbtAppDrawer>
                         4,
                         _TbtDrawerItem(
                           icon: Icons.map_rounded,
-                          label: 'Course Quest',
+                          label: 'Mentorship',
                           onTap: () {
                             Navigator.pop(context);
-                            GoRouter.of(context).push(AppRoutes.courses);
+                            GoRouter.of(context).push(AppRoutes.mentorship);
                           },
                         ),
                       ),

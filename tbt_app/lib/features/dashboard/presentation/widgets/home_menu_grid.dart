@@ -29,7 +29,7 @@ class HomeMenuGrid extends StatelessWidget {
       _MenuItem(
         title: 'Mentorship',
         icon: Icons.school_rounded,
-        onTap: () => GoRouter.of(context).push(AppRoutes.courses),
+        onTap: () => GoRouter.of(context).push(AppRoutes.mentorship),
       ),
       _MenuItem(
         title: 'Podcast',

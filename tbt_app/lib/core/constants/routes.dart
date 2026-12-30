@@ -29,6 +29,7 @@ class AppRoutes {
   static const String lessonPlayer = '/learning/:courseId/:lessonId';
   static const String courseWeeklyReport = '/learning/:courseId/weekly';
   static const String batchProgram = '/batch-program';
+  static const String mentorship = '/mentorship';
   static const String batchDay = '/batch-program/:day';
   static const String batchAttendance = '/batch-program/attendance';
   static const String products = '/Products';
@@ -130,6 +131,7 @@ class RouteNames {
   static const String lessonPlayer = 'lesson-player';
   static const String courseWeeklyReport = 'course-weekly-report';
   static const String batchProgram = 'batch-program';
+  static const String mentorship = 'mentorship';
   static const String batchDay = 'batch-day';
   static const String batchAttendance = 'batch-attendance';
   static const String products = 'products';
