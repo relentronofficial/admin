@@ -49,6 +49,9 @@ String resolveNotificationRoute({
       if (courseId != null) return '/learning/$courseId';
       return '/learning';
 
+    case 'weekly_report_reminder':
+      return '/learning';
+
     case 'badge_award':
       return '/learning/badges';
 

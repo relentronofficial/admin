@@ -14,6 +14,7 @@ import '../../../shared/models/lesson.dart';
 import '../../../shared/theme/tbt_theme.dart';
 import '../data/courses_service.dart';
 import '../providers/courses_provider.dart';
+import 'widgets/course_lock_panel.dart';
 import 'widgets/practice_arena_modal.dart';
 
 import '../../../core/constants/routes.dart';
@@ -126,6 +127,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         ref.watch(coursePendingPaymentProvider(widget.courseId)).valueOrNull;
     final sections =
         ref.watch(courseSectionsProvider(widget.courseId)).valueOrNull ?? [];
+    final locks = ref.watch(courseLocksProvider(widget.courseId)).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -200,6 +202,18 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                         },
                       ),
                     ),
+                    if (course.hasAccess &&
+                        locks != null &&
+                        (locks.weeklyReport || locks.setupForm))
+                      SliverToBoxAdapter(
+                        child: CourseLockPanel(
+                          locks: locks,
+                          courseId: widget.courseId,
+                          courseTitle: course.title,
+                          onReturn: () => ref
+                              .invalidate(courseDetailProvider(widget.courseId)),
+                        ),
+                      ),
                     if (totalLessons > 0)
                       SliverToBoxAdapter(
                         child: _ProgressSection(
@@ -1491,8 +1505,7 @@ class _WeeklyReportTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: InkWell(
         onTap: () => context.push(
-          AppRoutes.courseWeeklyReportPath(courseId),
-          extra: {'title': courseTitle},
+          AppRoutes.courseWeeklyReportPath(courseId, title: courseTitle),
         ),
         borderRadius: BorderRadius.circular(8),
         child: Container(

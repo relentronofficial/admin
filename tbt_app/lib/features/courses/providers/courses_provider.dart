@@ -112,15 +112,30 @@ final psychometricResultProvider =
 final courseWeeklyReportProvider = FutureProvider.autoDispose
     .family<CourseWeeklyReport?, String>(
   (ref, courseId) =>
-      ref.read(courseReportsServiceProvider).getMyReport(courseId),
+      ref.read(courseReportsServiceProvider).getLatestReport(courseId),
 );
+
+// ── This week's report: is it due, and what does it ask ───────────────────────
+final weeklyReportStatusProvider =
+    FutureProvider.autoDispose<WeeklyReportStatus>(
+        (ref) => ref.read(courseReportsServiceProvider).getStatus());
+
+final weeklyReportFormProvider = FutureProvider.autoDispose<WeeklyReportForm?>(
+    (ref) => ref.read(courseReportsServiceProvider).getForm());
+
+// ── What must be filled in before this course's videos play ───────────────────
+final courseLocksProvider = FutureProvider.autoDispose
+    .family<CourseLocks, String>((ref, courseId) async {
+  await ref.watch(courseDetailProvider(courseId).future);
+  return ref.read(coursesServiceProvider).getCourseLocksFromDetail(courseId);
+});
 
 // ── Course feedback history ───────────────────────────────────────────────────
 
 final courseFeedbackHistoryProvider = FutureProvider.autoDispose
-    .family<List<CourseWeeklyReport>, String>(
+    .family<List<SubmittedWeeklyReport>, String>(
   (ref, courseId) =>
-      ref.read(courseReportsServiceProvider).getFeedbackHistory(courseId),
+      ref.read(courseReportsServiceProvider).getSubmitted(courseId),
 );
 
 // ── Course access granted event (keepAlive) ───────────────────────────────────

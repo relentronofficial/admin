@@ -425,14 +425,7 @@ List<RouteBase> _buildRoutes() => [
               courseId: state.pathParameters['courseId']!,
             ),
             routes: [
-              GoRoute(
-                path: ':lessonId',
-                name: RouteNames.lessonPlayer,
-                builder: (_, state) => LessonPlayerScreen(
-                  courseId: state.pathParameters['courseId']!,
-                  lessonId: state.pathParameters['lessonId']!,
-                ),
-              ),
+              // Before ':lessonId', which would match 'weekly' too.
               GoRoute(
                 path: 'weekly',
                 name: RouteNames.courseWeeklyReport,
@@ -440,6 +433,14 @@ List<RouteBase> _buildRoutes() => [
                   courseId: state.pathParameters['courseId']!,
                   courseTitle:
                       state.uri.queryParameters['title'] ?? '',
+                ),
+              ),
+              GoRoute(
+                path: ':lessonId',
+                name: RouteNames.lessonPlayer,
+                builder: (_, state) => LessonPlayerScreen(
+                  courseId: state.pathParameters['courseId']!,
+                  lessonId: state.pathParameters['lessonId']!,
                 ),
               ),
             ],

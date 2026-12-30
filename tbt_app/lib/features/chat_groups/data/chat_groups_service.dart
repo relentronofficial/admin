@@ -441,11 +441,11 @@ class ChatGroupsService {
   }
 
   /// Sets (or clears) the disappearing-messages TTL for a group.
-  /// Pass null or 0 to disable. Admin-only on the backend.
+  /// Pass null to disable. The server allows group admins only.
   Future<void> setDisappearing(String groupId, {int? durationSeconds}) async {
     try {
       await _dio.patch<dynamic>(
-        '/api/chat-groups/admin/$groupId/disappearing',
+        '/api/chat-groups/$groupId/disappearing',
         data: {'durationSeconds': durationSeconds},
       );
     } on DioException catch (e) {

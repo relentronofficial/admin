@@ -82,6 +82,8 @@ class OnboardingContentStep {
   final Map<String, dynamic>? quizData;
   final bool? isActive;
 
+  bool get hasVideo => videoUrl != null && videoUrl!.isNotEmpty;
+
   factory OnboardingContentStep.fromJson(Map<String, dynamic> json) => OnboardingContentStep(
         id: json['id'] as String,
         stepKey: json['stepKey'] as String,
@@ -97,3 +99,10 @@ class OnboardingContentStep {
         isActive: json['isActive'] as bool?,
       );
 }
+
+/// Steps whose video still has to be watched before the application can be sent.
+List<OnboardingContentStep> unwatchedVideoSteps(
+  List<OnboardingContentStep> steps,
+  Set<String> watched,
+) =>
+    [for (final s in steps) if (s.hasVideo && !watched.contains(s.stepKey)) s];

@@ -7,6 +7,7 @@ import 'package:shimmer/shimmer.dart';
 import '../../../core/constants/routes.dart';
 import '../../../shared/models/course.dart';
 import '../providers/courses_provider.dart';
+import 'course_weekly_report_screen.dart' show WeeklyReportNotice;
 
 
 import '../../../shared/theme/theme_tokens.dart';
@@ -109,6 +110,8 @@ class _EnrollmentsList extends StatelessWidget {
       },
       child: Builder(builder: (context) {
         final listItems = <Widget>[
+          if (enrollments.isNotEmpty) _WeeklyReportBanner(enrollments: enrollments),
+
           // ── Browse all courses CTA ─────────────────────────────────────
           Padding(
             padding:
@@ -208,6 +211,61 @@ class _EnrollmentsList extends StatelessWidget {
           itemBuilder: (_, i) => listItems[i],
         );
       }),
+    );
+  }
+}
+
+// ── Weekly report due / videos locked ─────────────────────────────────────────
+
+class _WeeklyReportBanner extends ConsumerWidget {
+  const _WeeklyReportBanner({required this.enrollments});
+
+  final List<CourseEnrollment> enrollments;
+
+  /// The report is filed against one course, so ask which when there are several.
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    final picked = enrollments.length == 1
+        ? enrollments.first
+        : await showModalBottomSheet<CourseEnrollment>(
+            context: context,
+            backgroundColor: context.tokens.bgSurface,
+            builder: (ctx) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const ListTile(
+                    title: Text('Which course is your report about?'),
+                  ),
+                  for (final e in enrollments)
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: Text(e.course?.title ?? 'Untitled Course'),
+                      onTap: () => Navigator.pop(ctx, e),
+                    ),
+                ],
+              ),
+            ),
+          );
+    if (picked == null || !context.mounted) return;
+    await context.push<Object?>(AppRoutes.courseWeeklyReportPath(
+      picked.courseId,
+      title: picked.course?.title ?? '',
+    ));
+    if (context.mounted) ref.invalidate(weeklyReportStatusProvider);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(weeklyReportStatusProvider).valueOrNull;
+    if (status == null || !(status.locked || status.showReminder)) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: WeeklyReportNotice(
+        locked: status.locked,
+        onTap: () => _open(context, ref),
+      ),
     );
   }
 }
