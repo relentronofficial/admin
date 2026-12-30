@@ -9,6 +9,8 @@ const String kPrefReflections = 'tbt_reflections';
 const String kPrefRecentSearches = 'tbt_recent_searches';
 const String kPrefPendingDeepLink = 'tbt_pending_deep_link';
 const String kPrefThemeMode = 'tbt_theme_mode';
+/// Id of the sign-in that entered the Mentorship password.
+const String kPrefMentorshipUnlocked = 'tbt_mentorship_unlocked_login';
 
 // ── Cache keys (last-fetch fallback, stored in SharedPreferences as JSON) ────────
 const String kCacheMe = 'cache_me';

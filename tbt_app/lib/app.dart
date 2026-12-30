@@ -39,6 +39,7 @@ import 'features/webinars/presentation/webinars_screen.dart';
 import 'features/history/presentation/history_screen.dart';
 import 'features/live/presentation/live_call_screen.dart';
 import 'features/live/presentation/webinar_screen.dart';
+import 'features/mentorship/presentation/mentorship_lock_gate.dart';
 import 'features/mentorship/presentation/mentorship_screen.dart';
 import 'features/chat_groups/presentation/chat_group_screen.dart';
 import 'features/chat_groups/presentation/starred_messages_screen.dart';
@@ -321,7 +322,8 @@ List<RouteBase> _buildRoutes() => [
             GoRoute(
               path: AppRoutes.mentorship,
               name: RouteNames.mentorship,
-              builder: (_, __) => const MentorshipScreen(),
+              builder: (_, __) =>
+                  const MentorshipLockGate(child: MentorshipScreen()),
             ),
           ]),
           // Branch 4 — PROFILE.
@@ -455,22 +457,28 @@ List<RouteBase> _buildRoutes() => [
       ),
 
       // ── Outside shell — Batch program ──────────────────────────────────────
+      // Behind the same password as Mentorship, like user-web.
       GoRoute(
         path: AppRoutes.batchProgram,
         name: RouteNames.batchProgram,
-        builder: (_, __) => const BatchProgramScreen(),
+        builder: (_, __) => const MentorshipLockGate(
+            appBar: true, child: BatchProgramScreen()),
       ),
       GoRoute(
         path: AppRoutes.batchDay,
         name: RouteNames.batchDay,
-        builder: (_, state) => BatchDayScreen(
-          day: int.tryParse(state.pathParameters['day'] ?? '1') ?? 1,
+        builder: (_, state) => MentorshipLockGate(
+          appBar: true,
+          child: BatchDayScreen(
+            day: int.tryParse(state.pathParameters['day'] ?? '1') ?? 1,
+          ),
         ),
       ),
       GoRoute(
         path: AppRoutes.batchAttendance,
         name: RouteNames.batchAttendance,
-        builder: (_, __) => const BatchAttendanceScreen(),
+        builder: (_, __) => const MentorshipLockGate(
+            appBar: true, child: BatchAttendanceScreen()),
       ),
 
       // ── Outside shell — Member pages ───────────────────────────────────────

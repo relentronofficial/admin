@@ -40,6 +40,20 @@ class MentorshipService {
   static const _m = '/api/user/mentorship';
   static const _calls = '/api/user/support-calls';
 
+  /// Password prompt in front of Mentorship (backend: lib/mentorshipLock.ts).
+  Future<bool> hasMentorshipPassword() async =>
+      asJson(await _get('$_m/lock'))['hasPassword'] == true;
+
+  Future<void> unlockMentorship(String password) =>
+      _data('POST', '$_m/unlock', body: {'password': password});
+
+  Future<String> sendMentorshipPasswordCode() async =>
+      '${asJson(await _data('POST', '$_m/password/code'))['sentTo'] ?? ''}';
+
+  Future<void> setMentorshipPassword(String code, String password) =>
+      _data('POST', '$_m/password',
+          body: {'code': code, 'password': password});
+
   Future<MentorshipStats> stats() async =>
       MentorshipStats.fromJson(asJson(await _get('$_m/stats')));
 
