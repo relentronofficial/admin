@@ -1932,6 +1932,31 @@ export async function adminSetDisappearingHandler(
   return ok(reply, { disappearingDurationSeconds: dur });
 }
 
+/** Longest time limit a group admin may set: one year. */
+const MAX_DISAPPEARING_SECONDS = 365 * 86_400;
+
+/** The same setting from the member app. Only a member who is an admin of this group may change it. */
+export async function memberSetDisappearingHandler(
+  req: FastifyRequest<{ Params: { id: string }; Body: SetDisappearingBody }>,
+  reply: FastifyReply,
+) {
+  const { id } = req.params;
+  const raw = req.body?.durationSeconds;
+  if (raw !== null && !(Number.isInteger(raw) && Number(raw) >= 60 && Number(raw) <= MAX_DISAPPEARING_SECONDS)) {
+    return fail(reply, 400, 'BAD_REQUEST', 'Choose how long messages stay, or turn this off.');
+  }
+  const rows = await req.server.prisma.$queryRawUnsafe<Array<{ role: string }>>(
+    `SELECT role FROM chat_group_members
+     WHERE group_id = $1::uuid AND member_id = $2::uuid AND left_at IS NULL
+     LIMIT 1`,
+    id,
+    (req as any).memberId,
+  );
+  if (!rows.length) return fail(reply, 403, 'FORBIDDEN', "You aren't in this group.");
+  if (rows[0].role !== 'admin') return fail(reply, 403, 'FORBIDDEN', 'Only group admins can change this.');
+  return adminSetDisappearingHandler(req, reply);
+}
+
 // ── F-15: Group media gallery ────────────────────────────────────────────────
 
 export async function memberListGroupMediaHandler(

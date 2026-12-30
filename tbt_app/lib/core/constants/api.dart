@@ -236,9 +236,16 @@ const String kUserPsychometricResult = '/api/user/psychometric/result';
 const String kUserCourseModuleTabs = '/api/user/courses/module-tabs';
 
 // ── Course Weekly Reports ──────────────────────────────────────────────────────
-const String kCourseMyReport = '/api/course-reports/my-report';        // GET ?courseId=xxx
-const String kCourseSubmitFeedback = '/api/course-reports/feedback';   // POST { courseId, weekNumber, feedbackText }
-const String kCourseFeedbackHistory = '/api/course-reports/feedback/history'; // GET ?courseId=xxx
+const String kCourseReports = '/api/course-reports/mine';              // GET ?courseId=xxx, newest first
+const String kCourseSubmitFeedback = '/api/course-reports/feedback';   // POST { courseId, feedback, remarks? }
+const String kCourseFeedbackHistory = '/api/course-reports/feedback/mine'; // GET ?courseId=xxx
+const String kWeeklyReportStatus = '/api/course-reports/weekly-status'; // GET
+const String kWeeklyReportForm = '/api/course-reports/weekly-form';     // GET, null = free text
+const String kWeeklyReportAnswers = '/api/course-reports/weekly-answers'; // POST { courseId, week, version, answers }
+
+// ── Shopify Tech Setup Form ───────────────────────────────────────────────────
+const String kEcommerceSetupForm = '/api/user/ecommerce-setup-form';    // GET / POST
+const String kLocationCountries = '/api/location/countries';            // GET
 
 // ── Support Quota & Credit Purchases (MG-01 / MG-05) ─────────────────────────
 const String kUserSupportQuota = '/api/user/support-quota';

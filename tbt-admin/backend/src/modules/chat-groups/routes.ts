@@ -17,6 +17,7 @@ import {
   adminUnpinMessageHandler,
   adminSetAnnouncementOnlyHandler,
   adminSetDisappearingHandler,
+  memberSetDisappearingHandler,
   adminListGroupMessagesHandler,
   adminSendMessageHandler,
   adminRaiseTicketHandler,
@@ -133,6 +134,7 @@ export async function chatGroupsRoutes(fastify: FastifyInstance) {
     userScope.patch('/:id/messages/:messageId/location', memberLive.update);
     userScope.post('/:id/messages/:messageId/location/stop', memberLive.stop);
     userScope.post('/:id/messages/:messageId/raise-ticket', memberRaiseTicketHandler);
+    userScope.patch('/:id/disappearing', memberSetDisappearingHandler);
     userScope.post('/:id/mute', memberMuteGroupHandler);
     userScope.post('/:id/read', memberMarkReadHandler);
     userScope.get('/:id/search', memberSearchMessagesHandler);

@@ -93,8 +93,11 @@ class AppRoutes {
   static String courseDetailPath(String courseId) => '/learning/$courseId';
   static String lessonPlayerPath(String courseId, String lessonId) =>
       '/learning/$courseId/$lessonId';
-  static String courseWeeklyReportPath(String courseId) =>
-      '/learning/$courseId/weekly';
+  static String courseWeeklyReportPath(String courseId, {String title = ''}) =>
+      Uri(
+        path: '/learning/$courseId/weekly',
+        queryParameters: title.isEmpty ? null : {'title': title},
+      ).toString();
   static String batchDayPath(int day) => '/batch-program/$day';
   static String eventDetailPath(String id) => '/events/$id';
   static String programDetailPath(String id) => '/programs/$id';

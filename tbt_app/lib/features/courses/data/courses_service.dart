@@ -7,6 +7,9 @@ import '../../../shared/api/dio_provider.dart';
 import '../../../shared/models/course.dart';
 import '../../../shared/models/lesson.dart';
 
+/// Forms the server wants before it sends any of a course's video links.
+typedef CourseLocks = ({bool weeklyReport, bool setupForm});
+
 class EpisodeResource {
   const EpisodeResource({
     required this.id,
@@ -202,6 +205,15 @@ class CoursesService {
     } on DioException catch (e) {
       throw mapDioError(e);
     }
+  }
+
+  // From the cached detail response, like the sections below.
+  CourseLocks getCourseLocksFromDetail(String courseId) {
+    final data = _detailCache[courseId];
+    return (
+      weeklyReport: data?['weeklyReportLocked'] == true,
+      setupForm: data?['setupFormRequired'] == true,
+    );
   }
 
   // Extracts sections from the cached detail response — no extra network call.

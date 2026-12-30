@@ -12,6 +12,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../shared/audio/voice_note_player.dart';
 import '../../../core/constants/storage_keys.dart';
+import '../../../core/exceptions/app_exception.dart';
 import '../../../shared/media/interruptible_media.dart';
 import '../../../shared/media/media_interruption_coordinator.dart';
 import '../../../shared/models/lesson.dart';
@@ -23,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/courses_service.dart';
 import '../providers/courses_provider.dart';
+import 'widgets/course_lock_panel.dart';
 import 'widgets/feedback_modal.dart';
 import 'widgets/lesson_rating_sheet.dart';
 import 'widgets/mission_complete_overlay.dart';
@@ -49,6 +51,9 @@ class _LessonPlayerScreenState extends ConsumerState<LessonPlayerScreen> {
   EpisodePlayback? _playback;
   bool _loading = true;
   String? _error;
+
+  /// Set when the server holds the video back until a form is filled in.
+  CourseLocks? _locks;
 
   // Player state
   BetterPlayerController? _playerController;
@@ -179,12 +184,36 @@ class _LessonPlayerScreenState extends ConsumerState<LessonPlayerScreen> {
         _initWebView(playback);
       }
     } catch (e) {
+      final locks = e is ForbiddenException ? await _loadLocks() : null;
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _locks = locks;
+        _error = e is AppException ? e.message : 'Failed to load video';
         _loading = false;
       });
     }
+  }
+
+  /// Which form unlocks this course, or null if the refusal was for
+  /// something else.
+  Future<CourseLocks?> _loadLocks() async {
+    try {
+      final service = ref.read(coursesServiceProvider);
+      await service.getCourseDetail(widget.courseId);
+      final locks = service.getCourseLocksFromDetail(widget.courseId);
+      return locks.weeklyReport || locks.setupForm ? locks : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _locks = null;
+    });
+    _init();
   }
 
   void _initHlsPlayer(EpisodePlayback playback) {
@@ -709,7 +738,21 @@ window.addEventListener('message', function(e) {
             child: Column(
               children: [
                 _buildHeader(context),
-                _buildPlayerArea(),
+                if (_locks != null)
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: CourseLockPanel(
+                        locks: _locks!,
+                        courseId: widget.courseId,
+                        onReturn: () {
+                          ref.invalidate(courseDetailProvider(widget.courseId));
+                          _retry();
+                        },
+                      ),
+                    ),
+                  )
+                else
+                  _buildPlayerArea(),
                 if (!_loading && _playback != null)
                   _buildControlsRow(),
                 if (!_loading && _playback != null) ...[
@@ -799,19 +842,19 @@ window.addEventListener('message', function(e) {
             children: [
               const Icon(Icons.error_outline, color: Colors.redAccent, size: 36),
               const SizedBox(height: 10),
-              Text(
-                'Failed to load video',
-                style: TextStyle(color: context.tokens.textSecondary, fontSize: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
+                ),
               ),
               const SizedBox(height: 12),
               TextButton(
-                onPressed: () {
-                  setState(() {
-                    _loading = true;
-                    _error = null;
-                  });
-                  _init();
-                },
+                onPressed: _retry,
                 child: Text(
                   'Retry',
                   style: TextStyle(color: Theme.of(context).colorScheme.primary),

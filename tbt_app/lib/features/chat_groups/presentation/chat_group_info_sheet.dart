@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/exceptions/app_exception.dart';
 import '../../../shared/providers/me_provider.dart';
 import '../../../shared/theme/design_constants.dart';
 import '../../../shared/theme/theme_tokens.dart';
@@ -391,14 +392,34 @@ class _DisappearingSectionState extends State<_DisappearingSection> {
     );
     if (chosen == null) return;
     final dur = chosen == -1 ? null : chosen;
+    if (dur == widget.currentSeconds || !mounted) return;
+    // Deleting is permanent and reaches back to messages already in the group.
+    if (dur != null) {
+      final label = _options.firstWhere((o) => o.seconds == dur).label;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Turn on disappearing messages?'),
+          content: Text(
+            'Messages older than $label are deleted for everyone in this group, '
+            'including messages already sent. This cannot be undone.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _loading = true);
     try {
       await widget.svc.setDisappearing(widget.groupId, durationSeconds: dur);
       widget.onChanged();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to update setting')),
+          SnackBar(content: Text(e is AppException ? e.message : 'Failed to update setting')),
         );
       }
     } finally {
